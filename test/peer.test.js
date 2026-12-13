@@ -266,3 +266,39 @@ test('a copy for another station is not taken as the peer', async () => {
   assert.match(A.peer.status().peer.error, /kfsn station file, not kgo/);
   assert.equal(B.engine.spaces.has('greenscreen'), false, 'no KGO state was copied into KFSN');
 });
+
+// AC, Dec 13: a copy whose peer was itself, and two copies both set as node A, answered each other's polls as
+// SYNCING forever, so neither led and nothing ran. A copy that is this copy, or has this copy's letter, is not a peer.
+function misconfigured(sameCopy) {
+  const clock = { t: 1_000_000 };
+  const now = () => clock.t;
+  const nodes = [];
+  const make = () => {
+    const engine = new Engine(structuredClone(config), { now, onLog: () => {} });
+    const i = nodes.length;
+    const other = () => nodes[sameCopy ? i : 1 - i];
+    const peer = new PeerNode({ node: 'A', engine, now, exec: cmd => execCommand(engine, config.triggers, cmd),
+      transport: { sync: async b => structuredClone(other().handleSync(structuredClone(b))), apply: async b => structuredClone(other().handleApply(structuredClone(b))), promote: async b => structuredClone(other().handlePromote(structuredClone(b))) } });
+    nodes.push(peer);
+    return peer;
+  };
+  const run = async ms => { for (let i = 0; i < ms / 50; i++) { clock.t += 50; for (const n of nodes) { if (clock.t % 200 === 0) await n.poll(); else n.evaluate(); } } };
+  return { make, run, nodes };
+}
+
+test('a copy whose peer address is itself leads after the startup grace and says the peer is this copy', async () => {
+  const r = misconfigured(true);
+  const A = r.make();
+  await r.run(4000);
+  assert.equal(A.role, 'leader');
+  assert.equal(A.peer.ok, false);
+  assert.match(A.peer.error, /this copy/);
+});
+
+test('two copies both set as node A do not hold each other in syncing', async () => {
+  const r = misconfigured(false);
+  const A1 = r.make(), A2 = r.make();
+  await r.run(4000);
+  assert.equal(A1.role, 'leader'); assert.equal(A2.role, 'leader');
+  assert.match(A1.peer.error, /Both copies are set as node A/);
+});

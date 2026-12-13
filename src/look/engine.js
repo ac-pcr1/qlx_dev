@@ -318,7 +318,14 @@ export class LookEngine {
   // Empty a layer, or take some fixtures out of it. With release, the only way out of the programmer.
   // With a time (GROUP keys AT TIME 3) each entry fades from what it shows now to what is underneath, then goes.
   _clear(cmd, now) {
-    if (!cmd.targets?.length) { this.rt(cmd.space)[cmd.layer] = []; return { ok: true, message: `CLEARED ${up(cmd.layer)}` }; }
+    if (!cmd.targets?.length) {
+      // A line puts each channel in its own space's layer, so a line typed in one space can fill another's.
+      // CLEAR empties the line's space; CLEAR ALL every space. Name what CLEAR leaves elsewhere.
+      for (const s of this._spaces(cmd.space)) this.rt(s)[cmd.layer] = [];
+      if (cmd.space === 'all') return { ok: true, message: `CLEARED ${up(cmd.layer)} ALL` };
+      const left = Object.entries(this.runtime.spaces).map(([s, rt]) => [s, new Set(rt[cmd.layer].filter(e => !e.out).map(e => e.f)).size]).filter(([, n]) => n);
+      return { ok: true, message: `CLEARED ${up(cmd.layer)}${left.length ? ` · ${left.map(([s, n]) => `${n} IN ${up(s)}`).join(', ')} · CLEAR ${up(cmd.layer)} ALL` : ''}` };
+    }
     const { fixtures, errors } = expandTargets(this.show, null, cmd.targets);
     if (errors.length) return fail(errors[0]);
     const by = new Map();

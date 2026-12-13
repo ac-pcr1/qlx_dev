@@ -1259,7 +1259,8 @@
     const st = Q.state?.spaces || {};
     const man = Object.values(st).reduce((n, s) => n + (s.manual || 0), 0);
     const progSpaces = Object.entries(st).filter(([, s]) => s.programmer).map(([id]) => id);
-    const progFix = progSpaces.reduce((n, id) => n + (st[id].programmerFixtures ?? st[id].programmer), 0), live = progSpaces.some(id => st[id].onStage);
+    // LIVE only when this copy is sending: a paired copy that is still syncing holds its output.
+    const progFix = progSpaces.reduce((n, id) => n + (st[id].programmerFixtures ?? st[id].programmer), 0), live = progSpaces.some(id => st[id].onStage) && Q.state?.pair?.role !== 'syncing';
     const air = Object.entries(st).filter(([, s]) => s.onAir).map(([id]) => id.toUpperCase());
     const safe = Object.entries(st).filter(([, s]) => s.safe).map(([id]) => id.toUpperCase());
     const sv = Q.state?.saved || {};
@@ -1277,7 +1278,7 @@
     const progSlot = progFix
       ? h('span', { class: 'stat-slot on progchip' + (live ? ' live' : ''), title: `Programmer: ${progFix} fixture${progFix > 1 ? 's' : ''}${live ? ', on stage' : ''}. Kept until RECORD, CLEAR or RELEASE.` },
         h('button', { class: 'pc', onclick: async () => { if (Q.mode !== 'edit' && !await Q.setMode('edit')) return; Q.go('programmer'); } }, `PROG ${progFix}${live ? ' · LIVE' : ''}`),
-        h('button', { class: 'px', title: 'CLEAR the programmer', onclick: () => Q.send(progSpaces.map(sp => ({ op: 'clear', space: sp, layer: 'programmer' }))) }, '×'))
+        h('button', { class: 'px', title: 'CLEAR PROGRAMMER ALL', onclick: () => Q.send({ op: 'clear', space: 'all', layer: 'programmer' }) }, '×'))
       : null;
     const manSlot = man ? h('span', { class: 'stat-slot on chipm' }, `M ${man}`) : null;
     const saveSlot = !ver && sv.ok === false

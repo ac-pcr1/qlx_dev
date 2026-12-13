@@ -23,7 +23,7 @@
 //   { op: 'set',   space, layer: 'programmer'|'manual', targets, values?, presets?, time? }
 //        values: { <param>: number | { rel: points } | { preset: id } }; intensity also accepts { relPercent: n }.
 //        presets: [id, ...] = every parameter the preset holds for each fixture, as a reference (CP 5, PALETTE warm-key)
-//   { op: 'clear', space, layer, targets?, time? }       empty the layer, or take those fixtures out of it (with a
+//   { op: 'clear', space | 'all', layer, targets?, time? }  empty the layer (space 'all': every space), or take those fixtures out of it (with a
 //                                                         time they fade to what is underneath, then leave)
 //   { op: 'record', space, kind, id, mode: 'record'|'update', ... }   see program.js
 //   { op: 'record', space, kind: 'safe', mode, replace?, targets? }   the programmer as the space's work lights
@@ -184,7 +184,7 @@ export function checkCommand(show, cmd) {
     case 'clear':
       if (cmd.time != null && !cmd.targets?.length) return 'time needs targets (a timed take-out)';
       if (cmd.time != null && !timeOk(cmd.time)) return 'time must be seconds, or { up, down }';
-      return checkSpace(show, sp, false) || (LAYERS.includes(cmd.layer) ? null : 'layer must be programmer or manual') || checkTargets(cmd.targets, false);
+      return checkSpace(show, sp, !cmd.targets?.length) || (LAYERS.includes(cmd.layer) ? null : 'layer must be programmer or manual') || checkTargets(cmd.targets, false);
     case 'record': {
       const e = checkSpace(show, sp, false);
       if (e) return e;

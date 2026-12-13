@@ -253,6 +253,9 @@ export async function startLookServer(opts = {}) {
   const out = opts.sacn === false ? null : new SacnOutput({ show: engine.show, frame: () => { const now = engine.now(); engine.tick(now); return allFrames(engine.show, engine.resolved(now)); },
     unicast: opts.unicast || null, iface: opts.iface, onError: e => { health.sacnError = e.message; }, onPacket: mon ? buf => mon.ingest(buf, {}, { tap: true }) : null });
   if (mon && out) mon.ownCid = out.cid.toString('hex');
+  // Send nothing until the pair (if any) has started: a copy that starts paired syncs first and must not put its
+  // saved state on the wire at full priority meanwhile. startPair() below sets the hold for the role it starts in.
+  if (out) out.hold = true;
   // SETUP > OUTPUTS: named targets, one socket per adapter (src/look/outputs.js). outputs.json beside the data folder
   // (--data) or the show; --outputs=<file> names it. Machine settings: never in the show, never sent to a pair peer.
   const outputs = new OutputsHost({ dir: opts.data || showDir, file: opts.outputs || null, iface: opts.iface || null, out,
@@ -373,6 +376,8 @@ export async function startLookServer(opts = {}) {
   // Every command goes through engine.exec: alone or leading it runs here; following, it goes to the leader. A
   // RossTalk line, closure or OSC packet both copies receive is a "wire" input, matched between them by its key.
   const rawExec = engine.exec.bind(engine), rawReplaceDoc = engine.replaceDoc.bind(engine);
+  // This running copy. The peer API answers with it, so a peer address that comes back to this copy is caught.
+  const instanceId = crypto.randomUUID();
   let wire = null, pair = null;
   function fromWire(key, fn) { const prev = wire; wire = { key, n: 0 }; try { return fn(); } finally { wire = prev; } }
   engine.exec = (cmd, o = {}) => (pair ? pair.submit(cmd, o, wire ? `${wire.key}#${wire.n++}` : null) : rawExec(cmd, o));
@@ -403,7 +408,7 @@ export async function startLookServer(opts = {}) {
     stopPair();
     if (!pairCfg.enabled || !pairCfg.peer || !pairCfg.key) return;
     pair = new LookPair(pairCfg, {
-      engine, rawExec, rawReplaceDoc, startAs,
+      engine, rawExec, rawReplaceDoc, startAs, instance: instanceId,
       tag: { get: () => docTag, adopt: t => { docTag = t; } },
       beforeCopy: doc => snapshot(doc, 'before pair copy'),
       onRole: (role, prev, reason) => { if (pair) applyRole(); if (prev) log(`Pair: ${pairCfg.node} ${prev} -> ${role} (${reason})`); },
@@ -1301,11 +1306,13 @@ export async function startLookServer(opts = {}) {
     },
     // SETUP > PAIR. Reading the status is open (the chrome shows LEAD / FOLLOW); everything else needs the Setup PIN.
     'GET /api/pair': (q, b, req) => pairView(q, req),
-    'POST /api/pair': (q, b, req) => {
+    'POST /api/pair': async (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
       if (pairFromCli) return { ok: false, message: 'SET BY --peer ON THE COMMAND LINE' };
       const r = pairEdit(pairCfg, b?.set);
       if (!r.ok) return r;
+      // A peer address that reaches this copy would hold it in SYNC for good: refused.
+      if (r.cfg.enabled && r.cfg.peer && (await helloPeer(r.cfg.peer, r.cfg.key, { from: r.cfg.node, self: instanceId })).self) return { ok: false, message: 'PEER IS THIS COPY' };
       try { writeJsonAtomic(pairFile, r.cfg); } catch (e) { return { ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
       const following = pair && !pair.leading;
       pairCfg = r.cfg;
@@ -1320,7 +1327,8 @@ export async function startLookServer(opts = {}) {
       if (!url) return { ok: false, message: 'PEER: HOST OR HOST:PORT' };
       const key = typeof b?.key === 'string' && b.key ? b.key : pairCfg.key;
       const node = typeof b?.node === 'string' ? b.node.toUpperCase() : pairCfg.node;
-      const r = await helloPeer(url, key, { from: node });
+      const r = await helloPeer(url, key, { from: node, self: instanceId });
+      if (r.self) return { ...r, url, notes: [] };
       const notes = [];
       if (r.ok && r.node === node) notes.push(`BOTH COPIES ARE NODE ${node}`);
       if (r.version && r.version !== VERSION) notes.push(`VERSION ${r.version} THERE, ${VERSION} HERE`);
@@ -1335,9 +1343,9 @@ export async function startLookServer(opts = {}) {
     },
     // The other copy's calls (pair key).
     'POST /api/peer/hello': (q, b, req) => {
-      if (!pairCfg.enabled || !pairCfg.key) return { __status: 403, ok: false, paired: false, version: VERSION };
-      if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, paired: true, version: VERSION };
-      return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer };
+      if (!pairCfg.enabled || !pairCfg.key) return { __status: 403, ok: false, paired: false, version: VERSION, instance: instanceId };
+      if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, paired: true, version: VERSION, instance: instanceId };
+      return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer, instance: instanceId };
     },
     'POST /api/peer/sync': (q, b, req) => peerCall(req, () => pair.node.handleSync(b)),
     'POST /api/peer/apply': (q, b, req) => peerCall(req, () => pair.node.handleApply(b)),

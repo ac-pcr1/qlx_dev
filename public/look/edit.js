@@ -98,7 +98,7 @@
     h('button', { onclick: () => ask('Record stage output as look. Name:', v => `RECORD LOOK ${v} STAGE`) }, 'RECORD STAGE…'),
     h('button', { onclick: () => ask('Record programmer as overlay. Name:', v => `RECORD OVERLAY ${v}`) }, 'RECORD OVERLAY…'),
     h('button', { title: 'Update the open look from the programmer', onclick: () => Q.line('UPDATE') }, 'UPDATE'),
-    h('button', { class: 'danger', title: 'Empty the programmer (CLEAR)', onclick: () => Q.line('CLEAR') }, 'CLEAR PROG'),
+    h('button', { class: 'danger', title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
     h('button', { class: 'danger', title: 'Drop manual levels (CLEAR MANUAL)', onclick: () => Q.line('CLEAR MANUAL') }, 'CLEAR MANUAL'));
   // What the programmer holds, on the page itself (the PROG chip in the status rail says the same).
   const PINPROG_SHOWN = 12;
@@ -106,7 +106,10 @@
   function inProgrammer(st, prog) {
     const box = $('#pinprog'); if (!box) return;
     const ids = [...prog], F = Q.show.fixtures;
-    const sig = [ids.join(','), !!st.onStage, !!st.onAir].join('|');
+    // Programmer channels in other spaces (a line puts each channel in its own space): CLEAR here leaves them.
+    const elsewhere = Object.entries(Q.state?.spaces || {}).filter(([id, s]) => id !== Q.spaceOf()?.id && s.programmerFixtures)
+      .map(([id, s]) => `${s.programmerFixtures} ${U(Q.show.spaces.find(S => S.id === id)?.name || id)}`);
+    const sig = [ids.join(','), !!st.onStage, !!st.onAir, elsewhere.join(',')].join('|');
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.classList.toggle('empty', !ids.length);
@@ -121,7 +124,9 @@
         : h('div', { class: 'dim m' }, 'SELECT, THEN AT 70 OR A PALETTE'),
       h('div', { class: 'row' },
         h('button', { class: 'mini', disabled: !ids.length, title: 'Select every fixture in the programmer', onclick: () => Q.select(ids.map(fixWord).join(' + ')) }, 'SELECT THESE'),
-        h('button', { class: 'mini danger', disabled: !ids.length, title: 'Empty the programmer (CLEAR)', onclick: () => Q.line('CLEAR') }, 'CLEAR PROG')));
+        h('button', { class: 'mini danger', disabled: !ids.length, title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
+        elsewhere.length ? h('button', { class: 'mini danger', title: `Also in: ${elsewhere.join(', ')} (CLEAR PROGRAMMER ALL)`, onclick: () => Q.line('CLEAR PROGRAMMER ALL') }, 'CLEAR ALL SPACES') : null),
+      elsewhere.length ? h('div', { class: 'dim m' }, `ALSO IN ${elsewhere.join(' · ')}`) : null);
   }
   // Level wheel, as on the Dec 5 panel: press anywhere on it and drag left/right (or up/down), or scroll. Each click
   // is the step (FINE 1% / COARSE 5%); moves are sent as AT +n / AT -n on the selection, a few times a second.
