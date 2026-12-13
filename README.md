@@ -624,7 +624,7 @@ provider in [docs/LOCATIONS.md](docs/LOCATIONS.md).
 - **Launch store:** not a location: with `QLX_STORE` the shows folder (TOOLS > SHOW FILE) is already in the store. Add an `s3` location for another bucket.
 - **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (a company network check without naming it in code).
 - **Sign-in:** Google Drive and OneDrive by device code; Dropbox by a pasted code (PKCE). Tokens in `<data>/.locations/<id>.json` (mode 600) or `QLX_LOCATION_<ID>_REFRESH_TOKEN`.
-- **Panel:** OPEN SHOW and SAVE AS list every location; ones whose probe isn't answering are left out, ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
+- **Panel:** OPEN SHOW and SAVE AS list every location; one whose probe isn't answering is absent everywhere (lists, SETUP > LOCATIONS, API) with nothing naming it; ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
 - **API:** `GET /api/locations`, `GET /api/locations/files?loc=`, `POST /api/locations/save` `{loc, name, replace}` (no PIN), `POST /api/locations/open` `{loc, file}`, `/connect`, `/finish` `{loc, code}`, `/disconnect`, `/reload`, `GET`/`POST /api/locations/config` `{op: add|edit|remove|detect, loc, id}`, `POST /api/locations/test` `{loc, id}` (Setup PIN). `POST /api/show/open/read` also takes `{loc, file}` (preview, then take, as the shows folder). Panel calls: `Q.locations` (`public/look/locations.js`).
 
 ## Files
@@ -777,6 +777,14 @@ looks, overlays and FX it lists (and optionally ALL OFF), nothing else. No menus
   ids are show-wide channel numbers), and the show checker's errors; APPLY stays off until the show would load.
   MERGE adds and updates; UPDATE SPACE also removes from the imported space what the file no longer has (re-importing an
   updated Eos show); REPLACE SHOW is for whole QLX shows and station files.
+- **SAVE AS**: WHERE is the shows folder, THIS COMPUTER or any location. The FILE line follows the choice and shows the
+  full destination (folder and file name; `s3://bucket/prefix/name.qlx.json` for an S3 location). THIS COMPUTER: FOLDER
+  (type any folder; only when the browser is on the QLX machine), BROWSE… (the browser's save dialog) or DOWNLOADS.
+- **Paths** (SETUP > SYSTEM > PATHS): every file QLX writes, with its full path, size and whether it exists. COPY PATH on
+  each; OPEN FOLDER only when the browser runs on the QLX machine with a desktop (not Docker or a hosted install). Four
+  can move (Setup PIN): the state file, the trigger log, the show history folder and the shows folder; the move is kept
+  in `<show>.paths.json`. Moving the state file writes the running state to the new file first, so nothing drops. The
+  rest stay beside the show (the show file finds them by name) or are set by a start option, which wins and locks the row.
 - **History**: copies at points worth going back to: SAVE / SAVE AS, QLX start (once a session), and before OPEN,
   IMPORT, RESTORE, NEW SHOW, a pair copy and a big delete (10+ items). No copy when the show is the same as the newest
   copy; repeated SAVEs within 5 s keep one. Edit-by-edit steps are UNDO's (50 steps, in memory until restart). Newest

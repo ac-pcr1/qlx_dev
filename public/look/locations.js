@@ -145,7 +145,7 @@
         h('details', { class: 'locadv', open: !!vals.probe },
           h('summary', { class: 'k' }, 'ONLY WHEN REACHABLE'),
           field('probe', 'PROBE', { ph: 'tcp://host:443 · dns:host · https://…' }),
-          h('p', { class: 'dim m' }, 'Offered only while this answers. Use for a company network.')));
+          h('p', { class: 'dim m' }, 'Shown only while this answers.')));
     };
     draw();
     for (;;) {
@@ -190,10 +190,10 @@
     Q.toast(`${r.message} · ${showName(r.file)}`);
     return r;
   }
-  // Locations SAVE AS offers: all but probe-gated ones that aren't answering. Not ready ones come back disabled.
+  // Locations SAVE AS offers: every one the server lists. Not ready ones come back disabled with the reason.
   async function saveTargets() {
     const l = await api.list().catch(() => ({ items: [] }));
-    return (l.items || []).filter(x => x.reason !== 'UNREACHABLE');
+    return l.items || [];
   }
 
   // ---- OPEN SHOW block ----
@@ -285,7 +285,7 @@
         const x = syncShown.find(i => i.id === s.id);
         return h('tr', {}, h('td', { class: 'rowname' }, U(s.label)), h('td', { class: 'dim m locwhere' }, s.path), h('td', {}, view.detect ? statusOf(x) : h('span', { class: 'dim m' }, 'HIDDEN')));
       }) : h('tr', {}, h('td', { class: 'dim m' }, 'NONE FOUND (GOOGLE DRIVE, ONEDRIVE, DROPBOX FOR DESKTOP).'))),
-      live.some(x => x.reason === 'UNREACHABLE') ? h('p', { class: 'dim m' }, 'UNREACHABLE: probe not answering; left out of SAVE AS and OPEN SHOW.') : null));
+      null));
   }
   Q.addPage('locations', {
     async mount(root) { rootEl = root; root.replaceChildren(h('div', { class: 'pad dim m' }, 'LOADING')); await load(); draw(); },

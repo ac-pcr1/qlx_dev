@@ -700,6 +700,8 @@ export async function startLookServer(opts = {}) {
     if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
     try { return await fn(); } catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
   };
+  // The browser is on this machine (tests can say so with opts.sameMachine).
+  const isLocal = req => (opts.sameMachine ? opts.sameMachine(req) : sameMachine(req));
   // PATHS rows. scope: SHOW (beside and named after the show file) or MACHINE. movable: false says why.
   const defaultPath = id => ({ state: `${base}.state.json`, log: `${base}.log.jsonl`, history: `${base}.history`,
     shows: path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows') }[id]);
@@ -961,7 +963,7 @@ export async function startLookServer(opts = {}) {
     },
     'GET /api/show/export': q => ({ download: { name: q.get('name') && libSlug(q.get('name')) ? `${libSlug(q.get('name'))}.qlx.json` : `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
     // ---- SETTINGS > SYSTEM > PATHS (src/look/paths.js): every file QLX writes; four can move (Setup PIN).
-    'GET /api/paths': (q, b, req) => ({ ok: true, rows: pathRows(), openFolder: sameMachine(req) && hasDesktop(), base: showDir, file: pathsFile }),
+    'GET /api/paths': (q, b, req) => ({ ok: true, rows: pathRows(), openFolder: isLocal(req) && hasDesktop(), base: showDir, file: pathsFile }),
     'POST /api/paths': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       const id = String(b.id || ''), row = pathRows().find(r => r.id === id);
@@ -986,7 +988,7 @@ export async function startLookServer(opts = {}) {
       return { ok: true, message: `${MOVABLE[id].label} · ${c.path}`, rows: pathRows() };
     },
     'POST /api/paths/open': (q, b, req) => {
-      if (!sameMachine(req) || !hasDesktop()) return { ok: false, message: 'OPEN FOLDER: ONLY ON THE QLX MACHINE ITSELF' };
+      if (!isLocal(req) || !hasDesktop()) return { ok: false, message: 'OPEN FOLDER: ONLY ON THE QLX MACHINE ITSELF' };
       const row = pathRows().find(r => r.id === String(b.id || ''));
       if (!row || !row.path) return { ok: false, message: 'NO SUCH PATH' };
       const dir = row.kind === 'folder' ? row.path : path.dirname(row.path);
@@ -1001,7 +1003,22 @@ export async function startLookServer(opts = {}) {
     // quiet copy in HISTORY. SAVE AS: a name and a place: the shows folder (server), or this computer (the browser
     // downloads /api/show/export?name=). No PIN: neither changes the live show.
     'GET /api/show/saved': () => ({ ok: true, file: showPath, library: libDir, autosave: autosaveInfo(), ...saveInfo }),
-    'GET /api/show/library': () => ({ ok: true, dir: libDir, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null }),
+    // local: the browser is on this machine (SAVE AS > THIS COMPUTER can then write to a folder typed here).
+    'GET /api/show/library': (q, b, req) => { const local = isLocal(req); return { ok: true, dir: libDir, sep: path.sep, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null,
+      local, ...(local ? { home: os.homedir() } : {}) }; },
+    // SAVE AS > THIS COMPUTER > FOLDER: a copy of the show into a folder on this machine, for a browser on this machine
+    // only (anyone else gets a download). The live show and where SAVE writes are unchanged.
+    'POST /api/show/saveto': (q, b, req) => {
+      if (!isLocal(req)) return { ok: false, message: 'FOLDER: ONLY IN A BROWSER ON THE QLX MACHINE' };
+      const slug = libSlug(b.name), dir = String(b.dir ?? '').trim();
+      if (!slug) return { ok: false, message: 'NAME REQUIRED' };
+      if (!dir || !path.isAbsolute(dir)) return { ok: false, message: 'FULL FOLDER PATH REQUIRED' };
+      const file = path.join(path.resolve(dir), `${slug}.qlx.json`);
+      if (path.resolve(file) === path.resolve(showPath)) return { ok: false, message: 'THAT IS THE LIVE SHOW FILE' };
+      if (fs.existsSync(file) && !b.overwrite) return { ok: false, exists: true, file, message: `${slug.toUpperCase()}.QLX.JSON IS ALREADY THERE` };
+      try { writeJsonAtomic(file, engine.doc); } catch (e) { return { ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
+      return { ok: true, file, message: `SAVED A COPY: ${file}` };
+    },
     'POST /api/show/save': () => saveShowTo(revInfo.name || null, 'saved'),
     'POST /api/show/saveas': (q, b) => {
       const name = String(b.name ?? '').trim().slice(0, 64);
@@ -1039,10 +1056,10 @@ export async function startLookServer(opts = {}) {
       return locCall(async () => ({ ok: true, auth: locations.disconnect(String(b.loc || '')) }));
     },
     // Config (locations.json): Setup PIN. Secrets are never sent back; a blank secret on EDIT keeps the saved one.
-    'GET /api/locations/config': (q, b, req) => {
+    'GET /api/locations/config': async (q, b, req) => {
       if (!isSetup(req)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
-      try { return { ok: true, ...locations.configView() }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
+      try { return { ok: true, ...(await locations.configViewShown()) }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
     },
     'POST /api/locations/config': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };

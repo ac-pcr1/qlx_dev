@@ -95,3 +95,29 @@ test('PATHS: a start option wins and can\'t be moved from the panel; OPEN FOLDER
   assert.equal(hasDesktop({ platform: 'win32', env: {} }), true);
   assert.equal(checkNewPath('show', 'x', { base: '/tmp' }).ok, false);
 });
+
+test('SAVE AS > THIS COMPUTER > FOLDER: a copy in a typed folder, only for a browser on the QLX machine', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-saveto-'));
+  let local = true;
+  const { s, post, get, showFile } = await start(dir, { sameMachine: () => local });
+  try {
+    const lib = await get('/api/show/library');
+    assert.equal(lib.local, true);
+    assert.ok(lib.home && lib.sep);
+    const out = path.join(dir, 'my copies');
+    const r = await post('/api/show/saveto', { dir: out, name: 'Morning Show' });
+    assert.equal(r.ok, true, r.message);
+    assert.equal(r.file, path.join(out, 'morning-show.qlx.json'));
+    assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).name, s.engine.doc.name);
+    assert.equal((await post('/api/show/saveto', { dir: out, name: 'Morning Show' })).exists, true, 'asks before replacing');
+    assert.equal((await post('/api/show/saveto', { dir: out, name: 'Morning Show', overwrite: true })).ok, true);
+    assert.equal((await post('/api/show/saveto', { dir: 'relative', name: 'x' })).ok, false, 'a full path');
+    assert.equal((await post('/api/show/saveto', { dir, name: 'show' })).message, 'THAT IS THE LIVE SHOW FILE');
+    assert.equal(fs.readFileSync(showFile, 'utf8').length > 0, true);
+    local = false;
+    const lib2 = await get('/api/show/library');
+    assert.equal(lib2.local, false);
+    assert.equal(lib2.home, undefined, 'no home folder for another machine');
+    assert.equal((await post('/api/show/saveto', { dir: out, name: 'y' })).ok, false, 'not from another machine');
+  } finally { await s.close(); }
+});

@@ -28,6 +28,7 @@ needed none.
 | Output targets, adapters, protocol, RDM | SETUP > OUTPUTS | `outputs.json` (data folder or beside the show) | SETUP > SYSTEM > OUTPUTS |
 | Primary / backup pair | SETUP > PAIR | `<show>.pair.json` | SETUP > SYSTEM > PAIR |
 | Show file locations (folders, S3, Drive, OneDrive, Dropbox) | SETUP > LOCATIONS | `locations.json`, `QLX_LOCATIONS` | SETUP > SYSTEM > LOCATIONS |
+| Where QLX writes its files (show, state, log, history, shows folder, sidecars, machine files) | fixed beside the show, or start options | `<show>.paths.json` for the four that can move | SETUP > SYSTEM > PATHS: full path of every file, COPY PATH, OPEN FOLDER (same machine only), MOVE / DEFAULT (Setup PIN) |
 | Setup PIN | set by the first unlock | `<show>.access.json` (hashed) | SETUP > SYSTEM > MACHINE: status and LOCK (no CHANGE PIN yet) |
 | Listen address, ports | start options (`--host`, `--port`, `--https-port`) | command line / environment | SETUP > SYSTEM > MACHINE, read only (also ABOUT) |
 | HTTPS certificate | start options, `~/QLX/tls` | `--tls-dir` or `--cert`/`--key` | SETUP > SYSTEM > MACHINE, read only, CA download (also ABOUT) |

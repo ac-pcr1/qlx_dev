@@ -1579,3 +1579,7 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .pathtab td.ppath .sel{user-select:all}
 .pathtab td.pacts{white-space:nowrap}
 .pathtab td.pacts button+button{margin-left:4px}
+.saveas .saveas-dest{word-break:break-all;margin:2px 0 6px}
+.saveas .saveas-dest .sel{user-select:all}
+.saveas .saveas-where{flex-wrap:wrap}
+.saveas input+.seg,.saveas .seg+input{margin-top:6px}

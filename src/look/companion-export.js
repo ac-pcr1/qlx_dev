@@ -231,7 +231,7 @@ export function companionDeckExport(show, deckId, d, opts = {}) {
 export const companionSetup = base => [
   `Connection "${CONNECTION}" (${HTTP_MODULE}): Base URL ${base}`,
   `Custom variable "${STATE_VAR}" (empty): holds /api/companion for key feedback`,
-  `Custom variable "${KEY_VAR}": only where the controller asks for ${KEY_HEADER} (Launch)`,
+  `Custom variable "${KEY_VAR}": only where the server asks for ${KEY_HEADER}`,
 ];
 
 export const fileSlug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck';

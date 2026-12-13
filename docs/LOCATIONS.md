@@ -9,13 +9,13 @@ this repo. Client IDs, secrets, bucket names and internal hostnames go there or 
 | | Sync folder (`kind: folder`) | API (`gdrive`, `onedrive`, `dropbox`) |
 |---|---|---|
 | Needs | the provider's desktop client signed in | an OAuth app registered by you, one sign-in in SETUP |
-| Works on | Windows / macOS desktop installs | anything with internet: desktop, Docker, Launch |
+| Works on | Windows / macOS desktop installs | anything with internet: desktop, Docker, hosted |
 | Offline | yes (client uploads later) | no (save fails, retry) |
 | Sees | `<sync folder>/QLX` | Google: files QLX made, in `My Drive/QLX`; OneDrive / Dropbox: `Apps/<app name>` |
 | Company accounts | whatever the client allows | may need tenant admin consent |
 
 Desktop installs: use the sync folder. It is found automatically (`"detect": true`, the default) and needs no app
-registration. Headless or cloud installs (Docker, Launch): use the API kinds.
+registration. Headless or hosted installs (Docker, a cloud host): use the API kinds.
 
 ## In the panel
 
@@ -26,11 +26,12 @@ registration. Headless or cloud installs (Docker, Launch): use the API kinds.
   writing the shows folder. An existing name asks REPLACE.
 - Both offer **ADD LOCATION…**: type, fields, TEST, SAVE, then sign-in for the API kinds (device code for Google
   Drive and OneDrive, a pasted code for Dropbox). Sync folders found on this computer are one click on FOLDER.
-- **SETUP > LOCATIONS**: every location with its status (OK, NOT CONNECTED, NO CLIENT ID, UNREACHABLE…): TEST, EDIT,
+- **SETUP > LOCATIONS**: every location with its status (OK, NOT CONNECTED, NO CLIENT ID…): TEST, EDIT,
   CONNECT / DISCONNECT, REMOVE, and the switch for sync folders found here. Rows from `QLX_LOCATIONS` are read only.
 - Adding, editing, testing and sign-in need the Setup PIN (asked in place when Setup is locked). Secrets typed there
   are written to `locations.json` only and never sent back to a panel; a blank secret on EDIT keeps the saved one.
-- Locations whose probe isn't answering are left out of OPEN SHOW and SAVE AS.
+- A location whose probe isn't answering is absent everywhere: OPEN SHOW, SAVE AS, SETUP > LOCATIONS and the API.
+  Nothing in the app names it, says why it is missing or hints at what the probe is for.
 
 ## Config
 
@@ -50,8 +51,8 @@ registration. Headless or cloud installs (Docker, Launch): use the API kinds.
 
 - `id`: a-z 0-9 _ -, kept stable (sign-in tokens are stored by id). `label`: shown in SAVE AS / OPEN.
 - `"env:NAME"`: any value can be read from an environment variable.
-- `probe`: `tcp://host:port`, `dns:host` or an `http(s)://` URL. The location is listed as unavailable
-  (`UNREACHABLE`) unless it answers (checked at most once a minute). For a location that only exists on one network.
+- `probe`: `tcp://host:port`, `dns:host` or an `http(s)://` URL. The location exists only while it answers (checked at
+  most once a minute); otherwise it is left out of every list, panel and API answer. The entry stays in `locations.json`.
 - `detect`: `false` hides the sync folders found on this computer. `QLX_LOCATIONS_DETECT=0` does the same.
 - `POST /api/locations/reload` (Setup PIN) reads the config again without a restart.
 
@@ -65,7 +66,7 @@ Any S3 or S3-compatible bucket (`endpoint` for MinIO, Wasabi, a NAS). Keys: `<pr
 Credentials: `accessKeyId`/`secretAccessKey` in the config, else `"profile": "<name>"` from `~/.aws` (static keys or
 `credential_process`), else the default chain (environment, `~/.aws` default profile, web identity, container, EC2).
 
-With `QLX_STORE` set (Launch), the shows folder in TOOLS > SHOW FILE already lives in the store (the data folder is
+With `QLX_STORE` set (a hosted install), the shows folder in TOOLS > SHOW FILE already lives in the store (the data folder is
 mirrored), so the store is not listed again as a location. For another bucket, add an `s3` location with its own prefix.
 
 ## Google Drive (API)
@@ -104,18 +105,18 @@ Files are in `Apps/<app name>/`.
 ## Tokens
 
 `<data folder>/.locations/<id>.json` (mode 600): refresh token, folder id, account name; never an access token.
-`QLX_LOCATION_<ID>_REFRESH_TOKEN` supplies one instead (headless deploys). DISCONNECT deletes the file. The Launch S3
-mirror skips `locations.json` and `.locations/`, so a redeploy needs a new sign-in or the env variable.
+`QLX_LOCATION_<ID>_REFRESH_TOKEN` supplies one instead (headless deploys). DISCONNECT deletes the file. The S3 data-folder
+mirror (QLX_STORE) skips `locations.json` and `.locations/`, so a redeploy needs a new sign-in or the env variable.
 
-## A company network store from a local install
+## A store that only exists on one network
 
-A local QLX can offer a company S3 store (for example the bucket behind a Launch deployment) only when it is on that
-network: give the location a `probe` that only answers there (an internal host:port, `dns:` name). The probe only
+A local QLX can offer an S3 store that only one network reaches: give the location a `probe` that only answers on
+that network (a host:port or `dns:` name there). Off that network the location does not appear at all. The probe only
 hides or shows the location; access still needs AWS credentials that the bucket accepts:
 
-- The bucket's policy must allow a principal the local machine can use. A platform store bucket is normally open
-  only to the deployment's own role; ask the platform team for an IAM role or user for local use.
-- On the machine: `~/.aws` profile (`"profile": "…"`), ideally `credential_process` with the company's
-  short-lived credential tool, not long-lived keys.
-- Keep the bucket, prefix, region and probe host in the machine's `locations.json` or the private deploy copy.
+- The bucket's policy must allow a principal the local machine can use. A bucket that belongs to a hosted deployment is
+  normally open only to that deployment's role; ask whoever runs it for an IAM role or user for local use.
+- On the machine: `~/.aws` profile (`"profile": "…"`), ideally `credential_process` with a short-lived
+  credential tool, not long-lived keys.
+- Keep the bucket, prefix, region and probe host in the machine's `locations.json` or a private deploy copy, never in this repo.
 - Use a prefix apart from the deployed server's station folder, so its mirror never overwrites the files.

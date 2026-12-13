@@ -978,36 +978,95 @@
     Q.pages[Q.page]?.saved?.();
     Q.render();
   };
-  // SAVE AS: name + place. SHOWS FOLDER: the station's shows folder (the network store mirrors it when there is one);
-  // SAVE then writes there too. THIS COMPUTER: a .qlx.json download; the station is unchanged. Locations
-  // (public/look/locations.js): a copy written there; SAVE still writes the shows folder. ADD LOCATION… adds one.
+  // SAVE AS: name + place (AC, Dec 13: the line under WHERE is the full destination, file name included).
+  //   SHOWS FOLDER: the station's shows folder; SAVE then writes there too (mirrored when the station has a store).
+  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered), or BROWSE… where the
+  //     browser has a save dialog. Elsewhere: BROWSE…, or the browser's download folder. The station is unchanged.
+  //   Locations (public/look/locations.js): every one the server lists; not ready ones greyed with the reason; kinds
+  //     not set up greyed NOT SET UP. A location whose network check fails is not listed at all. More kinds can be added.
+  const showSlug = n => String(n || '').trim().toLowerCase().replace(/\.qlx\.json$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
+  const locFile = n => { const b = String(n || '').trim().replace(/\.qlx\.json$|\.json$/i, '').replace(/[^\p{L}\p{N}_ .()-]+/gu, '-').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.-]+$/g, '').slice(0, 64); return b ? `${b}.qlx.json` : ''; };
+  const OPTIONAL_KINDS = [['gdrive', 'GOOGLE DRIVE'], ['onedrive', 'ONEDRIVE'], ['dropbox', 'DROPBOX']];
   Q.saveShowAs = async () => {
     const [lib, locs] = await Promise.all([Q.call('GET', '/api/show/library'), Q.locations?.saveTargets?.() || []]);
-    const where = lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER · STATION';
-    const nameInp = h('input', { class: 'm', value: lib.savedAs || String(Q.show?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), style: { width: '100%' } });
-    let to = 'folder';
-    const path = h('p', { class: 'dim m' }, lib.dir || '');
-    const pick = (e, t, p) => { to = t; path.textContent = p || ''; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); };
-    const seg = h('div', { class: 'seg' },
-      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => pick(e, 'folder', lib.dir) }, where),
-      h('button', { type: 'button', title: 'Download a .qlx.json to this computer. Station unchanged.', onclick: e => pick(e, 'computer', 'DOWNLOAD') }, 'THIS COMPUTER'),
+    const sep = lib.sep || '/';
+    const join = (dir, f) => (dir ? `${String(dir).replace(/[\\/]+$/, '')}${dir.includes('\\') ? '\\' : sep}${f}` : f);
+    const picker = typeof window.showSaveFilePicker === 'function';
+    let handle = null;
+    const nameInp = h('input', { class: 'm', value: lib.savedAs || showSlug(Q.show?.name), style: { width: '100%' } });
+    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
+    let to = 'folder', compWay = lib.local ? 'folder' : 'download';
+    const dest = h('div', { class: 'm saveas-dest' });
+    const extra = h('div', {});
+    const curLoc = () => locs.find(l => `loc:${l.id}` === to);
+    const destText = () => {
+      const slug = showSlug(nameInp.value);
+      if (to === 'folder') return [join(lib.dir, `${slug || 'NAME'}.qlx.json`), lib.remote ? `MIRRORED TO ${String(lib.remote.label).toUpperCase()}` : 'SAVE WRITES HERE TOO'];
+      if (to === 'computer') {
+        if (compWay === 'folder') return [join(dirInp.value.trim() || 'FOLDER', `${slug || 'NAME'}.qlx.json`), 'A COPY ON THIS MACHINE. THE STATION IS UNCHANGED'];
+        if (compWay === 'browse') return [handle ? handle.name : `${slug || 'NAME'}.qlx.json · PICK A PLACE: BROWSE…`, 'A COPY ON THIS COMPUTER. THE STATION IS UNCHANGED'];
+        return [`DOWNLOADS (BROWSER) · ${slug || 'NAME'}.qlx.json`, 'A COPY ON THIS COMPUTER. THE STATION IS UNCHANGED'];
+      }
+      const x = curLoc();
+      return x ? [join(x.where || x.label, locFile(nameInp.value) || 'NAME.qlx.json'), 'A COPY. SAVE STILL WRITES THE SHOWS FOLDER'] : ['', ''];
+    };
+    const drawDest = () => { const [p, n] = destText(); dest.replaceChildren(h('div', { class: 'sel' }, p), n ? h('div', { class: 'dim' }, n) : null); };
+    const drawExtra = () => {
+      if (to !== 'computer') { extra.replaceChildren(); return; }
+      const way = (id, label, ok = true) => h('button', { type: 'button', class: compWay === id ? 'sel' : '', disabled: !ok, onclick: () => { compWay = id; drawExtra(); drawDest(); } }, label);
+      extra.replaceChildren(h('div', { class: 'seg' },
+        lib.local ? way('folder', 'FOLDER') : null,
+        picker ? way('browse', 'BROWSE…') : null,
+        way('download', 'DOWNLOADS')),
+      compWay === 'folder' ? dirInp : null,
+      compWay === 'browse' ? h('button', { type: 'button', onclick: async () => {
+        try { handle = await window.showSaveFilePicker({ suggestedName: `${showSlug(nameInp.value) || 'show'}.qlx.json`, types: [{ description: 'QLX show', accept: { 'application/json': ['.json'] } }] }); } catch { /* cancelled */ }
+        drawDest();
+      } }, handle ? 'CHANGE…' : 'BROWSE…') : null);
+    };
+    const pick = (e, t) => { to = t; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); drawExtra(); drawDest(); };
+    const kindsSet = new Set(locs.map(x => x.kind));
+    const seg = h('div', { class: 'seg saveas-where' },
+      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => pick(e, 'folder') }, lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER'),
+      h('button', { type: 'button', onclick: e => pick(e, 'computer') }, 'THIS COMPUTER'),
       locs.map(x => h('button', { type: 'button', disabled: !x.available, title: x.available ? x.where || '' : x.reason || '',
-        onclick: e => pick(e, `loc:${x.id}`, `${x.where || ''} · COPY: SAVE STILL WRITES THE SHOWS FOLDER`) }, x.available ? String(x.label).toUpperCase() : `${String(x.label).toUpperCase()} · ${x.reason}`)));
+        onclick: e => pick(e, `loc:${x.id}`) }, x.available ? String(x.label).toUpperCase() : `${String(x.label).toUpperCase()} · ${x.reason}`)),
+      Q.locations ? OPTIONAL_KINDS.filter(([k]) => !kindsSet.has(k)).map(([, label]) => h('button', { type: 'button', disabled: true, title: 'ADD LOCATION… (SETUP PIN)' }, `${label} · NOT SET UP`)) : null);
+    nameInp.addEventListener('input', drawDest);
+    dirInp.addEventListener('input', drawDest);
     const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
       h('div', { class: 'k' }, 'NAME'), nameInp,
-      h('div', { class: 'k' }, 'WHERE'), seg,
-      path,
+      h('div', { class: 'k' }, 'WHERE'), seg, extra,
+      h('div', { class: 'k' }, 'FILE'), dest,
       h('menu', {},
         Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: () => d.close('add') }, 'ADD LOCATION…') : null,
         h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
+    drawDest();
     nameInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
     const res = await new Promise(res => { d.onclose = () => { res(d.returnValue); d.remove(); }; document.body.append(d); d.showModal(); nameInp.focus(); nameInp.select(); });
     if (res === 'add') { if (await Q.locations.add()) return Q.saveShowAs(); return; }
     const ok = res === 'ok';
     const name = nameInp.value.trim();
     if (!ok || !name) return;
-    if (to.startsWith('loc:')) { const x = locs.find(l => `loc:${l.id}` === to); await Q.locations.saveTo(x.id, name, x.label); return; }
+    if (to.startsWith('loc:')) { const x = curLoc(); await Q.locations.saveTo(x.id, name, x.label); return; }
     if (to === 'computer') {
+      if (compWay === 'folder') {
+        const dir = dirInp.value.trim();
+        let r = await Q.call('POST', '/api/show/saveto', { dir, name });
+        if (!r.ok && r.exists && await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true)) r = await Q.call('POST', '/api/show/saveto', { dir, name, overwrite: true });
+        Q.actionResult('SAVE SHOW AS', r);
+        if (!r.ok) return r.exists ? null : Q.toast(r.message || 'NOT SAVED', true);
+        localStorage.setItem('qlx.saveas.dir', dir);
+        return Q.toast(r.message);
+      }
+      if (compWay === 'browse' && handle) {
+        try {
+          const body = await (await fetch(`/api/show/export?name=${encodeURIComponent(name)}`, { headers: Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {} })).text();
+          const w = await handle.createWritable(); await w.write(body); await w.close();
+          Q.actionResult('SAVE SHOW AS', { ok: true, message: `SAVED A COPY: ${handle.name}` });
+          return Q.toast(`SAVED A COPY: ${handle.name}`);
+        } catch (e) { Q.actionResult('SAVE SHOW AS', { ok: false, message: 'NOT SAVED' }); return Q.toast(`NOT SAVED: ${String(e?.message || e).toUpperCase()}`, true); }
+      }
       const a = h('a', { href: `/api/show/export?name=${encodeURIComponent(name)}`, download: '' }); document.body.append(a); a.click(); a.remove();
       Q.actionResult('SAVE SHOW AS', { ok: true, message: `DOWNLOAD ${name.toUpperCase()}` });
       return;
