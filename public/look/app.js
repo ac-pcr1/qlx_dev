@@ -281,7 +281,7 @@
   const NAV = {
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
-    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW']],
+    setup: [['config', 'CONFIG'], ['outputs', 'OUTPUTS'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW']],
   };
   // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
   // Phone EDIT keeps PROGRAMMER + PLAYBACK in the bottom nav; Talent and the rest stay on Views.
@@ -1568,7 +1568,7 @@
     const sel = $('#cmdspace');
     // Patch, config and the other whole-show pages are not "typed into" one space. The menu stays for
     // playback and for recording a look, where a command does not already name its target.
-    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair'].includes(Q.page);
+    const wholeShow = ['patch', 'config', 'outputs', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair'].includes(Q.page);
     if (sel) sel.hidden = wholeShow;
     if (el && Q.bar && wholeShow) {
       el.textContent = Q.page.toUpperCase();

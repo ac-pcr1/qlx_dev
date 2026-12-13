@@ -1374,6 +1374,12 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
   .setrow .setlab{grid-column:1/-1}
 }
 
+/* SETUP > OUTPUTS: LIVE grid, 512 slots per universe (32 x 16), opacity = level */
+.olive-body{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}
+.olive-u{min-width:0}
+.olive-grid{display:grid;grid-template-columns:repeat(32,10px);grid-auto-rows:10px;gap:1px}
+.olive-grid i{display:block;background:var(--live,#3ddc84);opacity:.04}
+
 /* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
    --ui-scale on <html>: COMPACT 1, STANDARD 1.12, CONTROL ROOM 1.3. Scales the chrome and the PLAYBACK boards;
    other pages keep compact sizes. COMPACT reproduces the pre-density sizes. Heights per preset are explicit. */
