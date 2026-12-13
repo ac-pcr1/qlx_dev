@@ -286,7 +286,7 @@
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
     setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
-      ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'],
+      ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
   // SETUP is the one settings place (AC, Dec 13), in three scopes. SHOW: saved in the show file. SYSTEM: this
@@ -295,13 +295,14 @@
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
     ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
-    ['system', 'SYSTEM', ['outputs', 'pair', 'locations', 'machine']],
+    ['system', 'SYSTEM', ['outputs', 'pair', 'locations', 'machine', 'paths']],
     ['user', 'USER', ['settings']],
   ];
   const scopeOf = id => Q.SETUP_SCOPES.find(([, , ids]) => ids.includes(id))?.[0] || null;
   Q.setupScope = () => scopeOf(Q.page) || session.get('qlx.setup.scope') || 'show';
   // Pages that open without the Setup PIN while in SETUP.
-  const NO_PIN = new Set(['settings']);
+  // PATHS: anyone may read and copy them; MOVE asks for the PIN.
+  const NO_PIN = new Set(['settings', 'paths']);
   // Side pages (outside the mode tabs) that still need the PIN: SHOW FILE opens, imports and replaces the show.
   const PIN_SIDE = new Set(['show']);
   const SIDE = ['about', 'diagnostics', 'redundancy', 'show', 'labs'];

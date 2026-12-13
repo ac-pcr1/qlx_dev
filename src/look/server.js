@@ -70,6 +70,7 @@ import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.j
 import { openTriggerLog, logCsv } from './log-file.js';
 import { storeFromEnv } from './store.js';
 import { Locations } from './locations.js';
+import { MOVABLE, checkNewPath, readPaths, sameMachine, hasDesktop, openFolder } from './paths.js';
 import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -125,12 +126,17 @@ export async function startLookServer(opts = {}) {
   loaded.warnings.forEach(w => warn(`warning: ${w}`));
   let warnings = loaded.warnings;
   const base = showPath.replace(/(\.qlx)?\.json$/i, '');
-  const stateFile = opts.state || `${base}.state.json`;
-  const logFile = opts.log || `${base}.log.jsonl`;
+  // SETTINGS > SYSTEM > PATHS: moved state, trigger log, show history and shows folder (<show>.paths.json). Start
+  // options (--state, --log, --library) win over it.
+  const pathsFile = `${base}.paths.json`;
+  const moved = readPaths(pathsFile);
+  const movedPath = id => (typeof moved[id] === 'string' && moved[id] ? path.resolve(path.dirname(path.resolve(showPath)), moved[id]) : null);
+  let stateFile = opts.state || movedPath('state') || `${base}.state.json`;
+  let logFile = (typeof opts.log === 'string' && opts.log) || movedPath('log') || `${base}.log.jsonl`;
   const accessFile = `${base}.access.json`;
   const settingsFile = `${base}.settings.json`;
   let appSettings = appSettingsFrom(readJson(settingsFile));
-  const triggerLog = opts.log === false ? null : openTriggerLog(logFile, { onError: e => warn(`Trigger log: ${e.message}`) });
+  let triggerLog = opts.log === false ? null : openTriggerLog(logFile, { onError: e => warn(`Trigger log: ${e.message}`) });
   // Who sent the request a command came in on (DIAGNOSTICS > TRIGGER LOG > DETAIL). Inputs (OSC, RossTalk) have none.
   const requestWho = new AsyncLocalStorage();
   let hub = null, showSeq = 1;
@@ -139,10 +145,10 @@ export async function startLookServer(opts = {}) {
   let tlsInfo = null, secure = null, tlsError = null;   // HTTPS (opts.https)
   // Show history: copies of the show at points worth going back to (see snapshot()), in <show>.history/, newest 100
   // kept. RESTORE puts one back, keeping a copy of what it replaces.
-  const histDir = `${base}.history`;
+  let histDir = movedPath('history') || `${base}.history`;
   // <show>.history/index.json: per copy, the show it was a copy of ({ show, savedAs, showFile }), written at copy time.
-  const histIndex = path.join(histDir, 'index.json');
-  const readHistIndex = () => { const x = readJson(histIndex); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
+  const histIndex = () => path.join(histDir, 'index.json');
+  const readHistIndex = () => { const x = readJson(histIndex()); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
   // Copies made before the index: the show name read from the copy itself (once; copies never change).
   const histNameCache = new Map();
   const nameInCopy = f => {
@@ -159,7 +165,7 @@ export async function startLookServer(opts = {}) {
   // Shows folder: named shows (SAVE AS, OPEN SHOW). Beside the show file, in shows/ (the folder itself when the show
   // file already lives in one called shows). With --data that is <data>/shows, which the store (QLX_STORE) mirrors.
   const showDir = path.dirname(path.resolve(showPath));
-  const libDir = opts.library || (path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows'));
+  let libDir = opts.library || movedPath('shows') || (path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows'));
   const libSlug = n => String(n ?? '').trim().toLowerCase().replace(/\.qlx\.json$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
   const libFile = n => { const f = libSlug(n); return f ? path.join(libDir, `${f}.qlx.json`) : null; };
   const listLibrary = () => {
@@ -222,7 +228,7 @@ export async function startLookServer(opts = {}) {
       idx[f] = { show: doc.name ?? null, savedAs: revInfo.name || null, showFile: path.resolve(showPath), hash };
       const have = new Set(fs.readdirSync(histDir));
       for (const k of Object.keys(idx)) if (!have.has(k)) delete idx[k];
-      try { writeJsonAtomic(histIndex, idx); } catch (e) { warn(`History index not saved: ${e.message}`); }
+      try { writeJsonAtomic(histIndex(), idx); } catch (e) { warn(`History index not saved: ${e.message}`); }
       return f;
     } catch (e) { warn(`History copy not saved: ${e.message}`); return null; }
   };
@@ -694,6 +700,38 @@ export async function startLookServer(opts = {}) {
     if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
     try { return await fn(); } catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
   };
+  // PATHS rows. scope: SHOW (beside and named after the show file) or MACHINE. movable: false says why.
+  const defaultPath = id => ({ state: `${base}.state.json`, log: `${base}.log.jsonl`, history: `${base}.history`,
+    shows: path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows') }[id]);
+  const pathRows = () => {
+    const st = (p) => { try { const x = fs.statSync(p); return { exists: true, size: x.isDirectory() ? null : x.size, at: x.mtime.toISOString() }; } catch { return { exists: false }; } };
+    const mirrored = store ? `DATA FOLDER MIRRORED TO ${String(remote()?.label || 'THE STORE').toUpperCase()}: MOVE IT WITH --data` : null;
+    const startOpt = { state: opts.state ? '--state' : null, log: typeof opts.log === 'string' ? '--log' : null, shows: opts.library ? '--library' : null, history: null }; 
+    const mov = (id, label, scope, p, note, extra = {}) => {
+      const why = startOpt[id] ? `SET AT START (${startOpt[id]})` : mirrored;
+      return { id, label, scope, kind: MOVABLE[id].kind, path: path.resolve(p), movable: !why, why, source: startOpt[id] ? 'START OPTION' : moved[id] ? 'MOVED' : 'DEFAULT', default: path.resolve(defaultPath(id)), note, ...st(p), ...extra };
+    };
+    const fixed = (id, label, scope, kind, p, why, note = null) => (p ? { id, label, scope, kind, path: path.resolve(p), movable: false, why, note, ...st(p) } : null);
+    const tlsDir = !opts.https ? null : opts.cert ? path.dirname(path.resolve(opts.cert)) : opts.tlsDir || path.join(opts.data || path.join(os.homedir(), 'QLX'), 'tls');
+    return [
+      fixed('show', 'SHOW FILE · AUTOSAVE', 'SHOW', 'file', showPath, 'SET AT START (--show, --data). OPEN AND SAVE AS CHANGE THE SHOW, NOT THIS FILE', 'EVERY CHANGE WRITTEN HERE'),
+      mov('shows', 'SHOWS FOLDER', 'MACHINE', libDir, 'SAVE AS, OPEN'),
+      mov('history', 'SHOW HISTORY', 'SHOW', histDir, 'COPIES ALREADY MADE STAY IN THE OLD FOLDER'),
+      mov('state', 'STATE', 'SHOW', stateFile, 'LIVE LEVELS, PROGRAMMER, OVERLAYS, FX. MOVED LIVE; OLD FILE KEPT'),
+      fixed('statehist', 'STATE HISTORY', 'SHOW', 'folder', `${base}.state-history`, 'FOLLOWS THE SHOW FILE', 'RESET STATE COPIES'),
+      opts.log === false ? null : mov('log', 'TRIGGER LOG', 'SHOW', logFile, 'ROLLS TO .1 .. .3 AT 5 MB; OLD FILE KEPT'),
+      fixed('rev', 'SAVE VERSION', 'SHOW', 'file', revPath, 'FOLLOWS THE SHOW FILE'),
+      fixed('settings', 'TABLET DEFAULTS', 'SHOW', 'file', settingsFile, 'FOLLOWS THE SHOW FILE'),
+      fixed('access', 'SETUP PIN, KIOSK KEYS', 'SHOW', 'file', accessFile, 'HOLDS THE SETUP PIN: STAYS BESIDE THE SHOW FILE'),
+      fixed('pair', 'PAIR', 'SHOW', 'file', pairFile, 'FOLLOWS THE SHOW FILE; START OPTIONS OVERRIDE IT'),
+      fixed('paths', 'PATHS', 'SHOW', 'file', pathsFile, 'HOLDS THESE MOVES: MUST BE FOUND BESIDE THE SHOW FILE'),
+      fixed('outputs', 'OUTPUTS', 'MACHINE', 'file', outputs.file, 'SET AT START (--outputs, --data)'),
+      fixed('locations', 'LOCATIONS', 'MACHINE', 'file', locations?.configFile?.(), 'SET AT START (QLX_LOCATIONS_FILE, --data)'),
+      fixed('tokens', 'LOCATION SIGN-INS', 'MACHINE', 'folder', locations?.tokenDir, 'BESIDE LOCATIONS; TOKENS, NOT SHOWN'),
+      fixed('viewer', 'VIEWER PACK', 'SHOW', 'folder', viewerOn ? (packDir || showPack) : null, 'SET AT START (--viewer-pack) OR <show>.viewer'),
+      fixed('tls', 'HTTPS CERTIFICATES', 'MACHINE', 'folder', tlsDir, 'SET AT START (--tls-dir, --cert)'),
+    ].filter(Boolean);
+  };
   const routes = {
     'GET /api/look': () => ({ show: summary(), state: runtimeState(), version: VERSION }),
     'GET /api/show': () => engine.doc,
@@ -922,6 +960,40 @@ export async function startLookServer(opts = {}) {
         groups: Object.keys(P.values || {}).filter(t => engine.show.groups[t]).map(t => engine.show.groups[t].number != null ? `GROUP ${engine.show.groups[t].number}` : `GROUP ${engine.show.groups[t].name}`) };
     },
     'GET /api/show/export': q => ({ download: { name: q.get('name') && libSlug(q.get('name')) ? `${libSlug(q.get('name'))}.qlx.json` : `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
+    // ---- SETTINGS > SYSTEM > PATHS (src/look/paths.js): every file QLX writes; four can move (Setup PIN).
+    'GET /api/paths': (q, b, req) => ({ ok: true, rows: pathRows(), openFolder: sameMachine(req) && hasDesktop(), base: showDir, file: pathsFile }),
+    'POST /api/paths': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      const id = String(b.id || ''), row = pathRows().find(r => r.id === id);
+      if (!row) return { ok: false, message: 'NO SUCH PATH' };
+      if (!row.movable) return { ok: false, message: row.why || 'THIS PATH CAN\'T MOVE' };
+      const target = b.reset ? defaultPath(id) : null;
+      const others = pathRows().filter(r => r.id !== id && r.path).map(r => r.path);
+      const c = checkNewPath(id, target || b.path, { base: showDir, others, forbid: [ROOT] });
+      if (!c.ok) return c;
+      if (path.resolve(c.path) === path.resolve(row.path)) return { ok: true, message: 'NO CHANGE', rows: pathRows() };
+      if (id === 'state' && fs.existsSync(c.path) && !b.overwrite) return { ok: false, exists: true, message: 'A FILE IS THERE: REPLACE IT WITH THE RUNNING STATE?' };
+      try {
+        // The running state is written to the new file before QLX switches to it: nothing is dropped. The old file stays.
+        if (id === 'state') { writeJsonAtomic(c.path, engine.state()); stateFile = c.path; savedSeq = engine.runtime.seq; }
+        else if (id === 'log') { triggerLog = openTriggerLog(c.path, { onError: e => warn(`Trigger log: ${e.message}`) }); logFile = c.path; }
+        else if (id === 'history') { histDir = c.path; histNameCache.clear(); }
+        else if (id === 'shows') { libDir = c.path; }
+        if (b.reset) delete moved[id]; else moved[id] = c.path;
+        writeJsonAtomic(pathsFile, moved);
+      } catch (e) { return { ok: false, message: `NOT MOVED: ${e.code || e.message}` }; }
+      log(`Paths: ${MOVABLE[id].label} now ${c.path}`);
+      return { ok: true, message: `${MOVABLE[id].label} · ${c.path}`, rows: pathRows() };
+    },
+    'POST /api/paths/open': (q, b, req) => {
+      if (!sameMachine(req) || !hasDesktop()) return { ok: false, message: 'OPEN FOLDER: ONLY ON THE QLX MACHINE ITSELF' };
+      const row = pathRows().find(r => r.id === String(b.id || ''));
+      if (!row || !row.path) return { ok: false, message: 'NO SUCH PATH' };
+      const dir = row.kind === 'folder' ? row.path : path.dirname(row.path);
+      if (!fs.existsSync(dir)) return { ok: false, message: 'FOLDER NOT MADE YET' };
+      (opts.openFolder || openFolder)(dir);
+      return { ok: true, message: `OPENED ${dir}` };
+    },
     'GET /api/show/history': () => ({ ok: true, dir: path.resolve(histDir), showFile: path.resolve(showPath), library: libDir,
       current: { show: engine.doc?.name ?? null, savedAs: revInfo.name || null }, items: listHistory() }),
     // AUTOSAVE: every change is written to the show file as it is made (and uploaded by the store, when there is one).

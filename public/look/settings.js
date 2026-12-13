@@ -3,6 +3,9 @@
 //     follows the TABLET DEFAULT; USE DEFAULT puts it back. Was TOOLS > SETTINGS > USER (same page id, same keys).
 //   SETUP > SYSTEM > MACHINE (page 'machine', Setup PIN): this QLX: PIN, ports, HTTPS, TABLET DEFAULTS
 //     (<show>.settings.json, /api/settings; was TOOLS > SETTINGS > APP) and where each machine file lives.
+//   SETUP > SYSTEM > PATHS (page 'paths', view without the PIN, MOVE with it): every file QLX writes, full path,
+//     COPY PATH, OPEN FOLDER (browser on the QLX machine only), MOVE / DEFAULT for state, trigger log, show history and
+//     shows folder (<show>.paths.json, /api/paths).
 //   TOOLS > LABS (page 'labs'): test tweaks that may not stay (AC, Dec 13), and the redundancy simulator.
 (() => {
   const Q = window.QLX, { h } = Q;
@@ -169,7 +172,45 @@
       defaultsPanel(USER_ROWS),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'FILES', h('span', { class: 'r dim m' }, 'NOT IN THE SHOW')),
         h('table', { class: 't' }, h('tr', {}, ['SETTING', 'FILE'].map(x => h('th', {}, x))),
-          files.filter(([, , pg]) => pg !== 'SHOW').map(([k, f]) => h('tr', {}, h('td', {}, k), h('td', { class: 'dim m locwhere' }, f))))),
+          files.filter(([, , pg]) => pg !== 'SHOW').map(([k, f]) => h('tr', {}, h('td', {}, k), h('td', { class: 'dim m locwhere' }, f)))),
+        h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { onclick: () => Q.go('paths') }, 'ALL PATHS'))),
+    ];
+  }
+
+  // ---- SETUP > SYSTEM > PATHS ----
+  let paths = null;
+  const loadPaths = async () => { paths = await Q.call('GET', '/api/paths'); };
+  const fmtBytes = n => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  const copyPath = async p => { try { await navigator.clipboard.writeText(p); Q.toast('PATH COPIED'); } catch { Q.toast(p); } };
+  const movePath = async (row, reset = false) => {
+    if (!Q.setupOk) { Q.toast('SETUP PIN', true); return; }
+    const to = reset ? null : await Q.prompt(`MOVE ${row.label}. NEW ${row.kind === 'folder' ? 'FOLDER' : 'FILE'} (FULL PATH, OR FROM THE SHOW FOLDER):`, row.path);
+    if (!reset && (to == null || to === row.path)) return;
+    let r = await Q.call('POST', '/api/paths', reset ? { id: row.id, reset: true } : { id: row.id, path: to });
+    if (!r.ok && r.exists && await Q.confirm(r.message, 'REPLACE', true)) r = await Q.call('POST', '/api/paths', { id: row.id, path: to, overwrite: true });
+    Q.actionResult(`PATHS · ${row.label}`, r);
+    if (!r.ok) { Q.toast(r.message || 'NOT MOVED', true); return; }
+    Q.toast(r.message); await loadPaths(); redraw(true);
+  };
+  function pathsPanels() {
+    if (!paths) return [h('div', { class: 'dim m' }, 'LOADING')];
+    if (!paths.ok) return [h('div', { class: 'warn m' }, U(paths.message || 'CAN\'T READ PATHS'))];
+    const row = x => h('tr', { class: x.movable ? 'movable' : '' },
+      h('td', {}, h('div', {}, x.label), h('div', { class: 'dim m' }, `${x.scope} · ${x.kind === 'folder' ? 'FOLDER' : 'FILE'}`)),
+      h('td', { class: 'm ppath' }, h('div', { class: 'sel' }, x.path),
+        x.note ? h('div', { class: 'dim' }, x.note) : null,
+        !x.movable && x.why ? h('div', { class: 'dim' }, `FIXED: ${x.why}`) : null,
+        x.source === 'MOVED' ? h('div', { class: 'dim' }, `MOVED · DEFAULT ${x.default}`) : null),
+      h('td', { class: 'dim m' }, x.exists ? (x.size != null ? fmtBytes(x.size) : 'FOLDER') : 'NOT MADE YET'),
+      h('td', { class: 'acts pacts' },
+        h('button', { onclick: () => copyPath(x.path) }, 'COPY PATH'),
+        paths.openFolder ? h('button', { disabled: !x.exists && x.kind === 'folder', onclick: async () => { const r = await Q.call('POST', '/api/paths/open', { id: x.id }); Q.toast(r.message, !r.ok); } }, 'OPEN FOLDER') : null,
+        x.movable ? h('button', { disabled: !Q.setupOk, title: Q.setupOk ? '' : 'SETUP PIN', onclick: () => movePath(x) }, 'MOVE…') : null,
+        x.movable && x.source === 'MOVED' ? h('button', { disabled: !Q.setupOk, onclick: () => movePath(x, true) }, 'DEFAULT') : null));
+    return [
+      h('div', { class: 'panel setpanel wide' }, h('div', { class: 'hd' }, 'PATHS', h('span', { class: 'r dim m' }, 'EVERY FILE QLX WRITES')),
+        h('p', { class: 'dim m' }, `MOVES: ${paths.file}. START OPTIONS WIN. MOVE NEEDS THE SETUP PIN.${paths.openFolder ? '' : ' OPEN FOLDER: ONLY IN A BROWSER ON THE QLX MACHINE.'}`),
+        h('table', { class: 't pathtab' }, h('tr', {}, ['FILE', 'PATH', 'SIZE', ''].map(x => h('th', {}, x))), paths.rows.map(row))),
     ];
   }
 
@@ -192,12 +233,13 @@
   const pages = {
     settings: () => [userPanel()],
     machine: machinePanels,
+    paths: pathsPanels,
     labs: labsPanels,
   };
   let rootEl = null, which = null, sig = '';
   function redraw(force = false) {
     if (!rootEl) return;
-    const next = JSON.stringify([which, Q.setupOk, Q.appSettings, Q.appSettingDefs, [...USER_ROWS, ...LAB_ROWS].map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet(), !!machine]);
+    const next = JSON.stringify([which, Q.setupOk, Q.appSettings, Q.appSettingDefs, [...USER_ROWS, ...LAB_ROWS].map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet(), !!machine, !!paths]);
     if (!force && next === sig) return;
     if (!force && rootEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     sig = next;
@@ -210,6 +252,7 @@
         redraw(true);
         Q.loadAppSettings().then(() => redraw());
         if (id === 'machine') { machine = null; loadMachine().then(() => redraw(true)); }
+        if (id === 'paths') { paths = null; loadPaths().then(() => redraw(true)); }
       },
       leave() { rootEl = null; },
       render() { redraw(); },

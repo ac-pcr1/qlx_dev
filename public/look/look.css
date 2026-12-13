@@ -1571,3 +1571,11 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .density-seg .dscale{font-size:.85em;color:var(--dim)}
 .density-seg .dnote{font-size:.8em;letter-spacing:.06em;color:var(--dim)}
 .density-seg button.sel .dscale,.density-seg button.sel .dnote{color:inherit;opacity:.8}
+
+/* SETUP > SYSTEM > PATHS */
+.setpanel.wide{grid-column:1/-1}
+.pathtab td{vertical-align:top}
+.pathtab td.ppath{word-break:break-all;max-width:70ch}
+.pathtab td.ppath .sel{user-select:all}
+.pathtab td.pacts{white-space:nowrap}
+.pathtab td.pacts button+button{margin-left:4px}
