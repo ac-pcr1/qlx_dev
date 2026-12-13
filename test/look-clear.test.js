@@ -64,10 +64,13 @@ test('CLEAR names the programmer left in other spaces; CLEAR PROGRAMMER ALL empt
     await c.s.close();
     c = await server(dir);
     assert.deepEqual(c.prog(), { interview: 0, flash1: 0 });
-    // A programmer that is not cleared is still there after a restart (crash recovery).
+    // A programmer that is not cleared is still there after a restart (crash recovery), parked off stage.
     c.fill();
     await c.s.close();
     c = await server(dir);
+    assert.deepEqual(c.prog(), { interview: 0, flash1: 0 });
+    assert.deepEqual(Object.fromEntries(Object.entries(c.s.engine.status()).map(([id, st]) => [id, st.parked])), { interview: 1, flash1: 1 });
+    assert.equal((await c.line('RESTORE PROGRAMMER ALL')).ok, true);
     assert.deepEqual(c.prog(), { interview: 1, flash1: 1 });
   } finally { await c.s.close(); }
 });

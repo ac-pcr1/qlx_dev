@@ -6,7 +6,7 @@
 // Commands: one shape for triggers, the command line, OSC and the panel. The list is in commands.js.
 // Changes to the show file (record, update, delete, copy, label, fields) need no PIN (AC, Dec 6): the Setup PIN
 // guards config, triggers, TSL, universes and patch on the server.
-import { checkCommand, needsSetup } from './commands.js';
+import { checkCommand, needsSetup, CONFIRM_OVER } from './commands.js';
 import { loadShow } from './show.js';
 import { baseState, baseDuration, resolve, resolveSpace, overlayLevel, overlayDone, overlayReleaseAt, gmLevel, programmerOnStage, layerValue, layerOutDone } from './resolve.js';
 import { expandTargets } from './targets.js';
@@ -39,9 +39,11 @@ const releaseBus = (R, i, now) => { if (i.rel == null) i.rel = Math.min(now, (R 
 // bus: live effects-bus instances { id, recipe, at, p0, rel, anchor, rate?, level? }; fxgm: effects grand master.
 const blankSpace = () => ({
   base: null, prev: null, overlays: [], fx: [], bus: [], busSeq: 0, fxgm: null,
-  manual: [], programmer: [], talentAssign: {}, talentRecent: {}, onAir: false, gm: null, blackout: false, safe: false,
+  manual: [], programmer: [], parked: [], talentAssign: {}, talentRecent: {}, onAir: false, gm: null, blackout: false, safe: false,
 });
 const fail = message => ({ ok: false, message });
+// A question the command line, the panel and the API all answer the same way: run the option's command.
+const askBig = (question, label, cmd) => ({ ok: false, message: question, ask: { question, options: [{ label, cmd: { ...cmd, confirmBig: true } }] } });
 const up = s => String(s).toUpperCase();
 const recipesOf = show => show.effectsBus?.recipes || {};
 
@@ -49,8 +51,11 @@ export class LookEngine {
   // doc: the show document the compiled show came from (loadShow(...).doc). Without it the show can't be edited.
   // onShowChange(doc, warnings): called after every accepted edit, to save the file.
   // logContext(): who sent the command being logged ({ ip, operator, … }) or nothing; kept on the entry as who.
-  constructor(show, { now = () => Date.now(), onLog = null, logSize = 500, doc = null, onShowChange = null, logContext = null } = {}) {
+  // onReset(stateBefore): called before RESET STATE changes anything (the server keeps a copy of the state);
+  // returning { ok: false, message } stops the reset.
+  constructor(show, { now = () => Date.now(), onLog = null, logSize = 500, doc = null, onShowChange = null, logContext = null, onReset = null } = {}) {
     this.show = show;
+    this.onReset = onReset;
     this.doc = doc;
     this.onShowChange = onShowChange;
     this.now = now;
@@ -103,7 +108,24 @@ export class LookEngine {
       const ok = e => this.show.fixtures[e.f]?.params.has(e.p) && (typeof e.v === 'number' || this.show.presets[e.v?.preset]?.values[e.f]?.[e.p] != null);
       rt.manual = (rt.manual || []).filter(ok);
       rt.programmer = (rt.programmer || []).filter(ok);
+      rt.parked = (rt.parked || []).filter(ok);
     }
+  }
+  // At start: a programmer that came back with the saved state waits parked, off stage, until RESTORE PROGRAMMER or
+  // DISCARD PROGRAMMER (AC, Dec 13). Parked entries already there stay unless the programmer has the same channel and
+  // parameter. Entries still fading out are dropped. Returns how many fixtures were parked.
+  parkProgrammer() {
+    let n = 0;
+    for (const rt of Object.values(this.runtime.spaces)) {
+      const live = (rt.programmer || []).filter(e => !e.out);
+      if (!live.length) { rt.programmer = []; continue; }
+      const key = e => `${e.f}\u0000${e.p}`, have = new Set(live.map(key));
+      rt.parked = [...(rt.parked || []).filter(e => !have.has(key(e))), ...live];
+      rt.programmer = [];
+      n += new Set(live.map(e => e.f)).size;
+    }
+    if (n) this.runtime.seq++;
+    return n;
   }
 
   // ---- output ----
@@ -148,6 +170,7 @@ export class LookEngine {
         gm: Math.round(gmLevel(rt, now)), blackout: rt.blackout, safe: rt.safe, onAir: !!rt.onAir,
         manual: rt.manual.filter(e => !e.out).length, programmer: rt.programmer.filter(e => !e.out).length,
         programmerFixtures: new Set(rt.programmer.filter(e => !e.out).map(e => e.f)).size, onStage: programmerOnStage(rt),
+        parked: new Set((rt.parked || []).map(e => e.f)).size,
         talentAssign: { ...(rt.talentAssign || {}) }, talentRecent: { ...(rt.talentRecent || {}) },
       };
     }
@@ -206,6 +229,8 @@ export class LookEngine {
       case 'talent': return this._talent(cmd);
       case 'set': return this._set(cmd, now);
       case 'clear': return this._clear(cmd, now);
+      case 'parked': return this._parked(cmd);
+      case 'reset': return this._reset(cmd, now);
       case 'record': case 'delete': case 'copy': case 'label': case 'fields': case 'config': case 'home': case 'palvalue': case 'lookchannel': case 'lookchannels': case 'move': case 'place': case 'recipe': return this._edit(cmd, now);
       case 'undo': return this._undo(this.undoStack, this.redoStack, 'UNDONE', 'NOTHING TO UNDO');
       case 'redo': return this._undo(this.redoStack, this.undoStack, 'REDONE', 'NOTHING TO REDO');
@@ -294,10 +319,14 @@ export class LookEngine {
       }
       return { rt, cur, adds };
     };
-    let n = 0;
-    for (const [sp, fx] of by) {
-      const { rt, cur, adds } = addsOf(sp, fx);
-      if (!adds.length) continue;
+    const work = [...by].map(([sp, fx]) => addsOf(sp, fx)).filter(w => w.adds.length);
+    const n = work.reduce((k, w) => k + new Set(w.adds.map(a => a.f)).size, 0);
+    if (!n) {
+      const what = [...Object.keys(cmd.values || {}), ...(cmd.presets || [])].map(up).join(' ');
+      return fail(`NO ${what} IN SELECTION`);
+    }
+    if (n > CONFIRM_OVER && !cmd.confirmBig) return askBig(`${n} CH INTO ${up(cmd.layer)}?`, `SET ${n} CH`, cmd);
+    for (const { rt, cur, adds } of work) {
       let list = rt[cmd.layer];
       for (const a of adds) {
         const e = { ...a, at: now };
@@ -306,11 +335,6 @@ export class LookEngine {
         list.push(e);
       }
       rt[cmd.layer] = list;
-      n += new Set(adds.map(a => a.f)).size;
-    }
-    if (!n) {
-      const what = [...Object.keys(cmd.values || {}), ...(cmd.presets || [])].map(up).join(' ');
-      return fail(`NO ${what} IN SELECTION`);
     }
     return { ok: true, message: `${up(cmd.layer)} ${n} FIXTURE${n > 1 ? 'S' : ''}` };
   }
@@ -345,6 +369,45 @@ export class LookEngine {
         : e));
     }
     return { ok: true, message: `${up(cmd.layer)} ${fixtures.length} OUT${timed ? ' (FADING)' : ''}` };
+  }
+
+  // A programmer parked at start: back into the programmer (the programmer wins where both hold a channel and
+  // parameter), or dropped.
+  _parked(cmd) {
+    const spaces = this._spaces(cmd.space).filter(s => this.rt(s).parked?.length);
+    const word = cmd.space === 'all' ? ' ALL' : '';
+    if (!spaces.length) return { ok: true, ignored: true, message: `NOTHING PARKED${cmd.space === 'all' ? '' : ` IN ${up(cmd.space)}`}` };
+    const n = spaces.reduce((k, s) => k + new Set(this.rt(s).parked.map(e => e.f)).size, 0);
+    if (cmd.action === 'discard') {
+      for (const s of spaces) this.rt(s).parked = [];
+      return { ok: true, message: `DISCARDED ${n} PARKED${word}` };
+    }
+    if (n > CONFIRM_OVER && !cmd.confirmBig) return askBig(`RESTORE ${n} CH INTO PROGRAMMER?`, `RESTORE ${n} CH`, cmd);
+    for (const s of spaces) {
+      const rt = this.rt(s), key = e => `${e.f}\u0000${e.p}`, have = new Set(rt.programmer.map(key));
+      rt.programmer = [...rt.parked.filter(e => !have.has(key(e))), ...rt.programmer];
+      rt.parked = [];
+    }
+    return { ok: true, message: `RESTORED ${n} TO PROGRAMMER${word}` };
+  }
+
+  // RESET STATE: every space home as RELEASE ALL takes it (with its fades), the effects bus off, the parked programmer
+  // dropped, BACK forgotten. Masters, SAFE, BLACKOUT, ON AIR and talent stay. The caller keeps a copy first (onReset).
+  _reset(cmd, now) {
+    if (!cmd.confirm) {
+      const question = 'RESET STATE · PROGRAMMER, MANUAL, OVERLAYS, FX, BUS TO HOME?';
+      return { ok: false, message: question, ask: { question, options: [{ label: 'RESET', cmd: { ...cmd, confirm: true } }] } };
+    }
+    const kept = this.onReset?.(this.state());
+    if (kept && kept.ok === false) return fail(kept.message || 'STATE NOT RESET');
+    for (const s of Object.keys(this.runtime.spaces)) {
+      this._release(s, now);
+      const rt = this.rt(s);
+      for (const i of rt.bus || []) releaseBus(recipesOf(this.show)[i.recipe], i, now);
+      rt.parked = [];
+      rt.prev = null;
+    }
+    return { ok: true, message: `STATE RESET · HOME${kept?.file ? ` · OLD STATE ${kept.file}` : ''}` };
   }
 
   // Show-file edits: worked out on the document, reloaded and checked like a file from disk, then swapped in.

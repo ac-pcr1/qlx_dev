@@ -49,7 +49,11 @@ const engine = new LookEngine(show, {
   },
 });
 const saved = readJson(stateFile);
-if (saved && engine.loadState(saved)) console.log(`Resumed state from ${stateFile}`);
+if (saved && engine.loadState(saved)) {
+  console.log(`Resumed state from ${stateFile}`);
+  const n = engine.parkProgrammer();
+  if (n) console.log(`Programmer parked: ${n} fixtures (RESTORE PROGRAMMER ALL or DISCARD PROGRAMMER ALL)`);
+}
 
 let savedSeq = engine.runtime.seq;
 const saveState = () => { if (engine.runtime.seq !== savedSeq) { savedSeq = engine.runtime.seq; try { writeJsonAtomic(stateFile, engine.state()); } catch (e) { console.error(`state: ${e.message}`); } } };

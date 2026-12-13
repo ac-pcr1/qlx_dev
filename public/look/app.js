@@ -312,7 +312,13 @@
   // Structured control commands use the server's canonical print path, just like typed commands.
   Q.send = async (cmds, { quiet = false } = {}) => {
     const list = Array.isArray(cmds) ? cmds : [cmds], k = tapKey;
-    const r = await Q.call('POST', '/api/command', { cmds: list, by: 'panel', mode: Q.mode, space: Q.space });
+    let r = await Q.call('POST', '/api/command', { cmds: list, by: 'panel', mode: Q.mode, space: Q.space });
+    // Over 50 channels (or another question): ask here, then send the answer's command.
+    if (r.ok === false && r.ask?.options?.length === 1 && list.length === 1) {
+      const o = r.ask.options[0];
+      if (await Q.confirm(r.ask.question, o.label, true)) r = await Q.call('POST', '/api/command', { cmds: [o.cmd], by: 'panel', mode: Q.mode, space: Q.space });
+      else return { ok: false, message: 'NOT SENT' };
+    }
     if (k) mark(k, r.ok === false ? 'bad' : 'sent', r.ok === false ? 1200 : 600);
     if (!quiet || r.ok === false) Q.showResult(r.echo || '', r);
     if (r.ok) flushRemount();
@@ -1281,6 +1287,14 @@
         h('button', { class: 'px', title: 'CLEAR PROGRAMMER ALL', onclick: () => Q.send({ op: 'clear', space: 'all', layer: 'programmer' }) }, '×'))
       : null;
     const manSlot = man ? h('span', { class: 'stat-slot on chipm' }, `M ${man}`) : null;
+    // A programmer that came back with the saved state at start: parked, off stage, until RESTORE or DISCARD.
+    const parked = Object.values(st).reduce((n, s) => n + (s.parked || 0), 0);
+    const parkSlot = parked
+      ? h('span', { class: 'stat-slot warn progchip', title: `Programmer from before the restart: ${parked} fixtures, not on stage. RESTORE PROGRAMMER ALL / DISCARD PROGRAMMER ALL.` },
+        h('span', { class: 'pc' }, `PARKED ${parked}`),
+        h('button', { class: 'pc', title: 'RESTORE PROGRAMMER ALL', onclick: async () => { if (await Q.confirm(`RESTORE ${parked} CH INTO PROGRAMMER?`, 'RESTORE', true)) Q.line('RESTORE PROGRAMMER ALL!'); } }, 'RESTORE'),
+        h('button', { class: 'pc', title: 'DISCARD PROGRAMMER ALL', onclick: () => Q.line('DISCARD PROGRAMMER ALL') }, 'DISCARD'))
+      : null;
     const saveSlot = !ver && sv.ok === false
       ? h('span', { class: 'stat-slot on air', title: 'The show file could not be written. SETUP > SHOW.' }, 'SHOW NOT SAVED')
       : null;
@@ -1291,7 +1305,7 @@
         onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } },
         `${pr.node} ${pr.role === 'leader' ? 'LEAD' : pr.role === 'follower' ? 'FOLLOW' : 'SYNC'} · ${pr.peer?.node || 'PEER'} ${pr.peer?.ok ? 'OK' : 'DOWN'}`)
       : null;
-    el.replaceChildren(...[pairSlot, airSlot, workSlot, progSlot, manSlot, saveSlot].filter(Boolean));
+    el.replaceChildren(...[pairSlot, airSlot, workSlot, parkSlot, progSlot, manSlot, saveSlot].filter(Boolean));
     paintLinkDiagnostics();
     const clock = $('#panelclock');
     if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

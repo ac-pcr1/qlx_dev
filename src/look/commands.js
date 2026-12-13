@@ -25,6 +25,11 @@
 //        presets: [id, ...] = every parameter the preset holds for each fixture, as a reference (CP 5, PALETTE warm-key)
 //   { op: 'clear', space | 'all', layer, targets?, time? }  empty the layer (space 'all': every space), or take those fixtures out of it (with a
 //                                                         time they fade to what is underneath, then leave)
+//        confirmBig: true runs a set that touches more than CONFIRM_OVER fixtures; without it the engine asks first.
+//   { op: 'parked', space | 'all', action: 'restore'|'discard', confirmBig? }   a programmer that came back with the
+//        saved state at start waits parked, off stage: RESTORE PROGRAMMER puts it back, DISCARD PROGRAMMER drops it
+//   { op: 'reset', confirm? }   RESET STATE: every space back to home (RELEASE ALL, bus off, parked dropped); asks
+//        first without confirm. Setup PIN. GM, SAFE, BLACKOUT, ON AIR and talent stay as they are.
 //   { op: 'record', space, kind, id, mode: 'record'|'update', ... }   see program.js
 //   { op: 'record', space, kind: 'safe', mode, replace?, targets? }   the programmer as the space's work lights
 //   { op: 'delete', kind, id }   { op: 'copy', kind, id, to }   { op: 'label', kind, id, name }
@@ -48,7 +53,10 @@ import { PARAMS, rangeOf } from './params.js';
 import { libraryNumberOk, LIBRARY_SECTIONS } from './library-numbers.js';
 
 export const PLAYBACK_OPS = new Set(['fire', 'overlay', 'release', 'back', 'fx', 'fxrate', 'bus', 'fxgm', 'buskill', 'panic', 'gm', 'blackout', 'onair', 'talent']);
-export const LAYER_OPS = new Set(['set', 'clear']);
+export const LAYER_OPS = new Set(['set', 'clear', 'parked', 'reset']);
+// A set or a restore that touches more fixtures than this asks first (AC, Dec 13). Saved deck keys and RossTalk /
+// OSC lines are set up in advance and run without the question.
+export const CONFIRM_OVER = 50;
 export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'recipe', 'undo', 'redo']);
 export const MAX_RECIPE_JSON = 200_000;
 export const MAX_PLACE_FIXTURES = 5000;
@@ -185,6 +193,9 @@ export function checkCommand(show, cmd) {
       if (cmd.time != null && !cmd.targets?.length) return 'time needs targets (a timed take-out)';
       if (cmd.time != null && !timeOk(cmd.time)) return 'time must be seconds, or { up, down }';
       return checkSpace(show, sp, !cmd.targets?.length) || (LAYERS.includes(cmd.layer) ? null : 'layer must be programmer or manual') || checkTargets(cmd.targets, false);
+    case 'parked':
+      return checkSpace(show, sp) || (['restore', 'discard'].includes(cmd.action) ? null : 'action must be restore or discard');
+    case 'reset': return null;
     case 'record': {
       const e = checkSpace(show, sp, false);
       if (e) return e;
@@ -342,4 +353,5 @@ export const editsShow = cmd => EDIT_OPS.has(cmd?.op);
 // (op 'config'). Groups and palettes need no PIN either (AC, Dec 6, 12:04). Recording and editing looks, overlays,
 // FX, groups and palettes, playback and typing levels never need it.
 // Talent people-library edits are EDIT content (KD-15), not Setup config — no PIN.
-export const needsSetup = cmd => cmd?.op === 'config' && cmd.section !== 'talent';
+// RESET STATE takes everything back to home, so it needs the PIN too (AC, Dec 13).
+export const needsSetup = cmd => (cmd?.op === 'config' && cmd.section !== 'talent') || cmd?.op === 'reset';
