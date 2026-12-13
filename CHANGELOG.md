@@ -17,6 +17,17 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 
 ## Unreleased
 
+- SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in
+  `outputs.json` (data folder, or beside the show; `--outputs=file`). Default names from the show type: TV studio =
+  ETC + PCR plus an optional third network you name; corporate ETC + LOBBY; film ETC + VIDEO VILLAGE; remote ETC.
+  The look engine is multi-homed: one socket per target, bound to its adapter's address, sending all universes or a
+  list; a target taken off sends stream terminated. REMAP changes the adapter and keeps the name; a missing adapter
+  shows DOWN and never takes another. Mode ON / BACKUP (sACN 10 below, Art-Net held) / OFF. Art-Net (ArtDmx) as a
+  second network protocol. Per-row LIVE (last frame sent to that target, 512 slots per universe). Per-target RDM
+  switch, OFF by default, only on Art-Net; sACN has none; no RDM engine yet (ON = ARMED). First start makes
+  `outputs.json` from `sacn-out.json` and keeps that file in step. API: `GET|POST /api/outputs`,
+  `GET /api/outputs/devices`, `GET /api/outputs/live?id=`. Not yet: serial (USB Pro / Open DMX) targets, the Rust
+  engine's multi-homing, OUTPUT command-line verbs.
 - SETUP > PAIR: primary/backup pair for the look server (NODE, PEER + pair key + TEST LINK, TIMING, APPLY), live without a restart. Leader/follower from the older controller's peer logic (`src/peer.js`): follower copies show and state, sends sACN 10 below, takes over after 1.5 s; HAND OVER, UNPAIR, top-bar LEAD/FOLLOW chip. `--node`/`--peer`/`--pair-key` for headless.
 - VIEWER: packs bind to station / showName (`tools/kgo3d-viewer-pack.js --station=<id>` stamps the pack, default
   out `~/QLX/viewer/<id>`). PACK / PLAIN (M) toggles the show-map floor without renaming the pack folder. Plain path

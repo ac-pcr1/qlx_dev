@@ -90,19 +90,45 @@ export function parseUnicast(spec) {
   return targets.length ? targets : null;
 }
 
+// Art-Net 4 ArtDmx (OpCode 0x5000). Port-Address = universe - 1 (sACN universe 1 is Art-Net 0:0:0), as the Rust
+// engine's --artnet does. Art-Net has no priority: a backup copy holds its Art-Net targets.
+export const ARTNET_PORT = 6454;
+export function buildArtDmx({ universe, data, sequence = 0 }) {
+  const pa = (universe - 1) & 0x7fff;
+  const len = 512;
+  const buf = Buffer.alloc(18 + len);
+  buf.write('Art-Net\0', 0, 'latin1');
+  buf.writeUInt16LE(0x5000, 8);
+  buf.writeUInt16BE(14, 10);
+  buf.writeUInt8(sequence & 0xff, 12);
+  buf.writeUInt8(0, 13);
+  buf.writeUInt8(pa & 0xff, 14);
+  buf.writeUInt8((pa >> 8) & 0x7f, 15);
+  buf.writeUInt16BE(len, 16);
+  Buffer.from(data.buffer, data.byteOffset, Math.min(len, data.length)).copy(buf, 18);
+  return buf;
+}
+
 // Sends every owned universe at a fixed rate (sACN receivers expect a steady stream; a backup takes over on
 // silence, not on a stale value). A space with "sync" tags its universes with that sync address and sends one
 // sync packet after them, so the main studio's four universes change on the same frame.
+//
+// Multi-homed (SETUP > OUTPUTS, src/look/outputs.js): one socket per output target, bound to that target's adapter
+// address (null = the OS route), each sending only its universes (null = all). setTargets([{ id, ip, protocol,
+// universes: Set | null, dest }]) rebinds; a target taken off hears stream terminated first. With no targets given
+// it sends on the OS route (with --iface as the multicast interface), as before.
 export class SacnOutput {
-  constructor({ show, frame, sourceName, unicast = null, iface, socket = null, onError = () => {}, onPacket = null }) {
+  constructor({ show, frame, sourceName, unicast = null, iface, socket = null, targets = null, onError = () => {}, onPacket = null }) {
     this.show = show;
     this.frame = frame;            // () => allFrames(...) for "now"
     this.sourceName = sourceName || show.output.sourceName;
     this.targets = parseUnicast(unicast);   // null = multicast
     this.unicast = this.targets ? this.targets.map(t => t.universes ? `${t.ip}@${[...t.universes].join('+')}` : t.ip).join(',') : null;
+    this.iface = iface || null;
     this.cid = crypto.randomBytes(16);
     this.seq = {};
     this.syncSeq = {};
+    this.artSeq = {};
     this.stats = { frames: 0, packets: 0, errors: 0, lastError: null };
     this.onError = onError;
     this.onPacket = onPacket;   // (buf) => {}: every packet as sent (the sACN monitor's view of this box's own output)
@@ -111,22 +137,73 @@ export class SacnOutput {
     // still syncing holds (sends nothing) so it never puts its own stale levels on the wire.
     this.priorityOffset = 0;
     this.hold = false;
-    if (socket) this.sock = socket;
-    else {
-      this.sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-      this.sock.on('error', e => this._err(e));
-      this.sock.bind(() => { try { this.sock.setMulticastTTL(8); if (iface) this.sock.setMulticastInterface(iface); } catch (e) { this._err(e); } });
+    // OUTPUTS mode BACKUP: sACN at backupOffset below the show's priority, Art-Net held.
+    this.backup = false;
+    this.backupOffset = 10;
+    this.outs = new Map();   // target id -> { id, ip, protocol, universes, dest, sock, ready, packets, errors, lastError }
+    if (socket) this.outs.set('', { id: '', ip: null, protocol: 'sacn', universes: null, dest: null, sock: socket, ready: true, injected: true, packets: 0, errors: 0, lastError: null });
+    else this.setTargets(targets || [{ id: '', ip: null, protocol: 'sacn', universes: null }]);
+  }
+  _err(e, o) { this.stats.errors++; this.stats.lastError = e.message; if (o) { o.errors++; o.lastError = e.message; } this.onError(e); }
+  _open(t) {
+    const o = { id: t.id, ip: t.ip || null, protocol: t.protocol || 'sacn', universes: t.universes || null, dest: t.dest || null, ready: false, packets: 0, errors: 0, lastError: null };
+    o.sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    o.sock.on('error', e => this._err(e, o));
+    o.sock.bind({ port: 0, ...(o.ip ? { address: o.ip } : {}) }, () => {
+      try {
+        if (o.protocol === 'artnet') o.sock.setBroadcast(true);
+        else { o.sock.setMulticastTTL(8); const mif = o.ip || this.iface; if (mif) o.sock.setMulticastInterface(mif); }
+        o.ready = true;
+      } catch (e) { this._err(e, o); }
+    });
+    return o;
+  }
+  _terminate(o) {
+    if (!o.ready || o.protocol !== 'sacn' || this.hold) return;
+    for (const S of Object.values(this.show.spaces)) for (const u of Object.keys(S.universes)) {
+      if (o.universes && !o.universes.has(+u)) continue;
+      const pkt = buildPacket({ cid: this.cid, sourceName: this.sourceName, priority: S.universes[u].priority, sequence: ((this.seq[u] ?? 0) + 1) & 0xff, universe: +u, data: new Uint8Array(512), terminated: true });
+      for (let i = 0; i < 3; i++) this._sendOn(o, pkt, +u);
     }
   }
-  _err(e) { this.stats.errors++; this.stats.lastError = e.message; this.onError(e); }
-  // u: the universe (or sync address) for multicast; universes: which universes the packet is about, to pick unicast
-  // targets (a sync packet goes to every target that gets one of its space's universes).
+  _closeOut(o) { if (o.injected) return; this._terminate(o); setTimeout(() => { try { o.sock.close(); } catch {} }, 100); }
+  // Rebinds to this list; a target whose address, protocol and destination are unchanged keeps its socket and counters.
+  setTargets(list) {
+    const want = new Map((list || []).map(t => [t.id, t]));
+    for (const [id, o] of this.outs) {
+      const t = want.get(id);
+      if (t && (t.ip || null) === o.ip && (t.protocol || 'sacn') === o.protocol && (t.dest || null) === o.dest) { o.universes = t.universes || null; continue; }
+      if (o.injected && !t) continue;
+      this._closeOut(o);
+      this.outs.delete(id);
+    }
+    for (const [id, t] of want) if (!this.outs.has(id)) this.outs.set(id, this._open(t));
+  }
+  targetStats() { return Object.fromEntries([...this.outs].map(([k, o]) => [k, { packets: o.packets, errors: o.errors, lastError: o.lastError, ready: o.ready }])); }
+  _sendOn(o, buf, u) {
+    if (!o.ready) return;
+    // A universe no unicast target takes stays on multicast, so receivers can move to unicast one at a time.
+    const universes = this._about || [u];
+    const to = this.targets ? this.targets.filter(t => !t.universes || universes.some(x => t.universes.has(x))).map(t => t.ip) : [];
+    if (!this.targets || universes.some(x => this._mc?.has(x))) to.push(multicastAddress(u));
+    for (const ip of to) o.sock.send(buf, SACN_PORT, ip, e => { if (e) this._err(e, o); else { o.packets++; this.stats.packets++; } });
+  }
+  // u: the universe (or sync address) for multicast; universes: which universes the packet is about, to pick targets
+  // (a sync packet goes to every target that gets one of its space's universes).
   _send(buf, u, universes = [u]) {
     if (this.onPacket) { try { this.onPacket(buf); } catch {} }
-    // A universe no unicast target takes stays on multicast, so receivers can move to unicast one at a time.
-    const to = this.targets ? this.targets.filter(t => !t.universes || universes.some(x => t.universes.has(x))).map(t => t.ip) : [];
-    if (!this.targets || universes.some(x => this._mc.has(x))) to.push(multicastAddress(u));
-    for (const ip of to) this.sock.send(buf, SACN_PORT, ip, e => { if (e) this._err(e); else this.stats.packets++; });
+    this._about = universes;
+    for (const o of this.outs.values()) {
+      if (o.protocol !== 'sacn') continue;
+      if (o.universes && !universes.some(x => o.universes.has(x))) continue;
+      this._sendOn(o, buf, u);
+    }
+    this._about = null;
+  }
+  _sendArt(o, u, data) {
+    if (!o.ready || (o.universes && !o.universes.has(u))) return;
+    this.artSeq[u] = ((this.artSeq[u] ?? 0) % 255) + 1;   // 1..255 (0 = no sequencing)
+    o.sock.send(buildArtDmx({ universe: u, data, sequence: this.artSeq[u] }), ARTNET_PORT, o.dest || '255.255.255.255', e => { if (e) this._err(e, o); else { o.packets++; this.stats.packets++; } });
   }
   // Show universes no unicast target receives: they go out multicast (empty with no --unicast).
   _refreshMulticast() { this._mc = new Set(this.unsent()); }   // once a frame: the patch can change while running
@@ -142,12 +219,15 @@ export class SacnOutput {
     if (this.hold) return frames;
     this._refreshMulticast();
     this.stats.frames++;
-    const pri = p => (this.priorityOffset && p != null ? Math.max(0, p - this.priorityOffset) : p);
+    const off = Math.max(this.priorityOffset || 0, this.backup ? this.backupOffset : 0);
+    const pri = p => (off && p != null ? Math.max(0, p - off) : p);
+    const art = off ? [] : [...this.outs.values()].filter(o => o.protocol === 'artnet');
     for (const S of Object.values(this.show.spaces)) {
       const sync = S.sync || 0;
       for (const [u, data] of Object.entries(frames[S.id] || {})) {
         this.seq[u] = ((this.seq[u] ?? -1) + 1) & 0xff;
         this._send(buildPacket({ cid: this.cid, sourceName: this.sourceName, priority: pri(S.universes[u].priority), sequence: this.seq[u], universe: +u, data, syncAddress: sync }), +u);
+        for (const o of art) this._sendArt(o, +u, data);
       }
       if (sync) {
         this.syncSeq[sync] = ((this.syncSeq[sync] ?? -1) + 1) & 0xff;
@@ -169,5 +249,5 @@ export class SacnOutput {
       for (let i = 0; i < 3; i++) this._send(pkt, +u);
     }
   }
-  close() { this.stop(); setTimeout(() => { try { this.sock.close(); } catch {} }, 100); }
+  close() { this.stop(); setTimeout(() => { for (const o of this.outs.values()) try { o.sock.close(); } catch {} }, 100); }
 }
