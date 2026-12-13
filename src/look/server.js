@@ -15,6 +15,7 @@
 // Options: --port=8080 --host=, --rosstalk=7788 --closures=7789 --osc=8000 (0 = off), --no-sacn, --unicast=ip[,ip@1+2,ip@3-6] (one or more receivers, each all universes or only those after @), --iface=,
 // --no-tsl, --no-sacn-monitor (or --sacn-monitor with --no-sacn), --no-viewer, --viewer-pack=dir, --state=file, --log=file, --setup-pin=nnnn (or QLX_SETUP_PIN), --setup-timeout=30 (minutes),
 // --https-port=8443, --no-https, --cert=file --key=file (own certificate), --tls-dir=dir (default ~/QLX/tls), --version.
+// Store (Launch, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
 // Pair (primary/backup, SETUP > PAIR, src/look/pair.js): --node=A|B --peer=host[:port] --pair-key=… (or QLX_PAIR_KEY)
 // override <show>.pair.json for this run.
 //
@@ -64,6 +65,7 @@ import { inspectShowMode, profileCatalog, resolveQlxProfileBin } from './qlx-pro
 import { applyPatch, resolveQlxPatchBin, reviewPatch } from './qlx-patch.js';
 import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.js';
 import { openTriggerLog, logCsv } from './log-file.js';
+import { storeFromEnv } from './store.js';
 import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -104,6 +106,9 @@ export async function startLookServer(opts = {}) {
   const shows = opts.shows || path.join(ROOT, 'shows');
   const demoArg = typeof opts.show === 'string' && /^demo:/i.test(opts.show) ? opts.show.slice(5) : null;
   const noShowArg = !opts.show && station == null;
+  // The data folder's store (S3, opts.store): its copies come down before the show is read or imported.
+  const store = opts.data ? opts.store || null : null;
+  if (store) await store.restore();
   let showPath = demoArg != null ? prepareDemoShow(demoArg, { into: opts.data || shows, dir: opts.examples, log })
     : opts.show || (station != null ? stationShow(String(station), { log, dir: opts.data || null }) : null);
   if (noShowArg) {
@@ -197,6 +202,7 @@ export async function startLookServer(opts = {}) {
 
   // ---- sACN and TSL out ----
   const health = { started: Date.now(), version: VERSION };
+  if (store) Object.defineProperty(health, 'store', { enumerable: true, get: () => store.status() });
   // sACN monitor (the SACN page): listens on 5568 for every source on the show's universes, the discovery group
   // and any universe a page asks to watch. On by default with sACN out; --no-sacn-monitor turns it off,
   // --sacn-monitor turns it on with sACN out off (watching another console).
@@ -565,7 +571,7 @@ export async function startLookServer(opts = {}) {
     started: new Date(health.started).toISOString(), uptime: Math.round((Date.now() - health.started) / 1000),
     show: { name: engine.show.name, file: showPath || null, station: station ?? null },
     ports: { http: server.address()?.port ?? null, https: secure?.address()?.port ?? null, rosstalk: rtPort || null, closures: ccPort || null, osc: oscPort || null },
-    sacn: !!out, tsl: !!tsl, viewer: viewerOn, update: updates.status(),
+    sacn: !!out, tsl: !!tsl, viewer: viewerOn, update: updates.status(), store: store ? store.status() : null,
     https: tlsInfo && { port: secure?.address()?.port ?? null, ca: tlsInfo.caName, fingerprint: tlsInfo.caFingerprint, own: !tlsInfo.caDer, expires: tlsInfo.expires,
       names: [...tlsInfo.names.dns, ...tlsInfo.names.ips], outside: tlsInfo.outside, error: tlsError },
   });
@@ -1341,17 +1347,19 @@ export async function startLookServer(opts = {}) {
   }
   const close = () => new Promise(ok => {
     clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); if (pair) { pair.close(); pair = null; }
+    const stored = store ? store.flush() : Promise.resolve();
     rt?.close(); cc?.close(); osc?.close(); out?.close(); mon?.close(); tsl?.close();
     for (const c of hub.clients) c.socket.destroy();
     secure?.closeAllConnections?.(); secure?.close();
-    server.close(() => ok());
+    server.close(() => stored.then(ok, ok));
   });
   startPair();
+  store?.start();
   if (pair) log(`  Pair: copy ${pairCfg.node}, peer ${pairCfg.peer}, failover ${pairCfg.failoverMs} ms`);
   log(`QLX look server ${VERSION}: ${engine.show.name} on http://localhost:${port}/${secure ? ` and https://localhost:${secure.address().port}/` : ''}`);
   log(`  RossTalk TCP ${rtPort || 'off'}, closures UDP ${ccPort || 'off'}, OSC UDP ${oscPort || 'off'}, sACN ${out ? 'on' : 'off'}, sACN monitor ${mon ? 'on' : 'off'}, TSL ${tsl ? 'on' : 'off'}`);
   log(viewerOn ? `  Viewer /viewer (pack: ${packDir || 'none, rig from show map · plain toggle in HUD'}), sACN view /sacn` : '  Viewer off, sACN view /sacn');
-  return { server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, reload, handleOsc, remoteLine, pairStatus, get pair() { return pair; } };
+  return { server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, store, reload, handleOsc, remoteLine, pairStatus, get pair() { return pair; } };
 }
 
 // ---- command line entry (also the Windows / Mac single-file build: tools/sea/) ----
@@ -1359,8 +1367,10 @@ export function main(argv) {
   const a = parseArgs(argv);
   if (a.version) { console.log(`QLX ${VERSION}`); return null; }
   const num = v => (v === undefined ? undefined : +v);
+  // QLX_STORE (Launch): the data folder kept in that S3 store. Unset: no store, nothing changes.
+  const store = a.data && typeof a.data === 'string' ? storeFromEnv(process.env, a.data) : (process.env.QLX_STORE ? (console.warn('QLX_STORE needs --data. Store off.'), null) : null);
   return startLookServer({
-    show: a.show, station: a.station, data: a.data, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),
+    show: a.show, station: a.station, data: a.data, store, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),
     sacn: a['no-sacn'] ? false : undefined, sacnMonitor: a['no-sacn-monitor'] ? false : a['sacn-monitor'] ? true : undefined, viewer: a['no-viewer'] ? false : undefined, viewerPack: a['viewer-pack'] ?? process.env.QLX_VIEWER_PACK, tsl: a['no-tsl'] ? false : undefined, unicast: a.unicast, iface: a.iface, state: a.state, log: a.log,
     node: a.node, peer: a.peer, pairKey: a['pair-key'] ?? process.env.QLX_PAIR_KEY,
     setupPin: a['setup-pin'] ?? process.env.QLX_SETUP_PIN, setupTimeout: a['setup-timeout'], updateCheck: !a['no-update-check'],
