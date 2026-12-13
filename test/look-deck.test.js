@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MODELS, autoFill, autoFillPage, autoFillOne, keyLive, keyCommand, keyLabel, companionSheet } from '../src/look/deck.js';
+import { MODELS, autoFill, autoFillPage, autoFillOne, autoFillDeck, autoFillDeckInto, rankSpaces, moveKey, DECK_MAX_PAGES, keyLive, keyCommand, keyLabel, companionSheet } from '../src/look/deck.js';
 import { loadShow } from '../src/look/show.js';
 import { startLookServer } from '../src/look/server.js';
 
@@ -99,6 +99,176 @@ test('AUTO FILL ONE PAGE: looks + ALL OFF, ON AIR, BLACKOUT on the selected page
   const m = autoFillPage([{ name: 'PAGE 1', keys: {} }], 0, show, 'interview', 'mini', { onePage: true });
   assert.equal(m.pages.length, 1);
   assert.equal(m.left, mini.left);
+});
+
+// A main space and six small ones, as a big studio with satellite rooms: 85 looks, 220 overlays, 6 FX in the main
+// space; 4 looks each in the others. Generic ids: nothing here is from a real show.
+function mainAndSubs() {
+  const show = { spaces: { a: { name: 'Room A' }, big: { name: 'Big Room' } }, fixtures: {}, looks: {}, overlays: {}, fx: {} };
+  for (let i = 0; i < 85; i++) show.looks[`bl${i}`] = { space: 'big', number: 85 - i };
+  for (let i = 0; i < 220; i++) show.overlays[`bo${i}`] = { space: 'big', number: i + 1 };
+  for (let i = 0; i < 6; i++) show.fx[`bf${i}`] = { space: 'big', number: i + 1 };
+  for (let i = 0; i < 200; i++) show.fixtures[`bx${i}`] = { space: 'big' };
+  for (const s of ['b', 'c', 'd', 'e', 'f']) show.spaces[s] = { name: `Room ${s.toUpperCase()}` };
+  show.spaces._hidden = { name: 'hidden' };
+  for (const s of ['a', 'b', 'c', 'd', 'e', 'f']) { for (let i = 0; i < 4; i++) show.looks[`r${s}l${i}`] = { space: s, number: i + 1 }; show.fixtures[`r${s}x`] = { space: s }; }
+  return show;
+}
+const deckChecks = (pages, model) => { // every key on the deck and every page key inside the deck
+  const n = MODELS[model].cols * MODELS[model].rows;
+  for (const [p, pg] of pages.entries()) for (const [k, key] of Object.entries(pg.keys)) {
+    assert.ok(Number(k) < n, `page ${p + 1} key ${k} on the deck`);
+    if (key.do === 'page') assert.ok(key.page >= 0 && key.page < pages.length, `page ${p + 1} key ${k} -> ${key.page}`);
+  }
+};
+
+test('AUTO FILL DECK (MAIN + SPACES): AC\'s 3 x 5 layout, generic', () => {
+  // the shape of AC's hand-built deck (Dec 13): a big space with 4 looks, 3 overlays, 2 FX; small spaces after it
+  const show = { spaces: { big: { name: 'Big' } }, fixtures: {}, looks: {}, overlays: {}, fx: {} };
+  for (let i = 0; i < 4; i++) show.looks[`l${i}`] = { space: 'big', number: i + 1 };
+  for (let i = 0; i < 3; i++) show.overlays[`o${i}`] = { space: 'big', number: i + 1 };
+  for (let i = 0; i < 2; i++) show.fx[`f${i}`] = { space: 'big', number: i + 1 };
+  for (let i = 0; i < 20; i++) show.fixtures[`x${i}`] = { space: 'big' };
+  show.spaces.green = { name: 'Green' }; show.spaces.talk = { name: 'Talk' };
+  for (let i = 0; i < 5; i++) show.looks[`t${i}`] = { space: 'talk', number: i + 1 };
+  const r = autoFillDeck(show, 'mk2');
+  assert.deepEqual(r.pages.map(p => p.name), ['BIG', 'GREEN', 'TALK', 'SPACES']);
+  assert.equal(r.hub, 3);
+  const big = r.pages[0].keys;
+  assert.deepEqual([0, 1, 2, 3].map(k => big[k].id), ['l0', 'l1', 'l2', 'l3']);
+  assert.equal(big[4], undefined, 'overlays start a new row');
+  assert.deepEqual([5, 6, 7, 8, 9].map(k => big[k].id), ['o0', 'o1', 'o2', 'f0', 'f1']);
+  assert.deepEqual(big[10], { do: 'page', page: 3, label: 'SPACES' });
+  assert.deepEqual([11, 12, 13, 14].map(k => big[k].do), ['fxstop', 'release', 'onair', 'blackout']);
+  const talk = r.pages[2].keys;
+  assert.deepEqual([0, 1, 2, 3, 4].map(k => talk[k].id), ['t0', 't1', 't2', 't3', 't4']);
+  assert.equal(talk[11], undefined, 'no FX: no STOP ALL FX');
+  assert.deepEqual(talk[10], { do: 'page', page: 3, label: 'SPACES' });
+  assert.deepEqual([12, 13, 14].map(k => talk[k].do), ['release', 'onair', 'blackout']);
+  assert.deepEqual(r.pages[3].keys, { 0: { do: 'page', page: 1, label: 'GREEN' }, 1: { do: 'page', page: 2, label: 'TALK' }, 2: { do: 'page', page: 0, label: 'DECK' } });
+  // overlays tagged "main" sit with the looks, and stay overlays
+  show.overlays.o2.tags = ['Main'];
+  const t = autoFillDeck(show, 'mk2').pages[0].keys;
+  assert.deepEqual(t[4], { do: 'overlay', id: 'o2' });
+  assert.deepEqual([5, 6].map(k => t[k].id), ['o0', 'o1']);
+});
+
+test('AUTO FILL DECK: sample show passes the show checker; one space has no SPACES page or key', () => {
+  const doc = sample(), show = loadShow(doc).show;
+  assert.deepEqual(rankSpaces(show), ['interview', 'flash1']);
+  const r = autoFillDeck(show, 'mk2');
+  assert.equal(r.left, 0);
+  assert.deepEqual(loadShow({ ...doc, decks: { pcr: { name: 'PCR', model: 'mk2', pages: r.pages } } }).errors, []);
+  for (const m of Object.keys(MODELS)) {
+    const x = autoFillDeck(show, m);
+    assert.deepEqual(loadShow({ ...doc, decks: { d: { model: m, pages: x.pages } } }).errors, [], m);
+  }
+  const one = { spaces: { s: { name: 'Stage' } }, looks: { x: { space: 's' } }, overlays: {}, fx: {} };
+  const o = autoFillDeck(one, 'mk2');
+  assert.equal(o.hub, null);
+  assert.equal(o.pages.length, 1);
+  assert.deepEqual(o.pages[0].keys[0], { do: 'look', id: 'x' });
+  assert.ok(!Object.values(o.pages[0].keys).some(k => k.do === 'page'));
+});
+
+test('AUTO FILL DECK: main space + six small ones on a 3 x 5 deck; content picked to fit 30 pages', () => {
+  const show = mainAndSubs(), r = autoFillDeck(show, 'mk2');
+  assert.deepEqual(rankSpaces(show), ['big', 'a', 'b', 'c', 'd', 'e', 'f'], 'largest first, then show order; _ spaces skipped');
+  assert.deepEqual(r.include, { look: true, fx: true, overlay: false }, 'overlays dropped: all of them would not fit');
+  assert.equal(r.left, 0);
+  assert.ok(r.fits && r.pages.length <= DECK_MAX_PAGES);
+  deckChecks(r.pages, 'mk2');
+  const big = r.plan[0];
+  assert.equal(big.items, 91);
+  const bigPages = r.pages.slice(big.first, big.first + big.pages);
+  assert.equal(bigPages[0].keys[0].id, 'bl84', 'by library number');
+  bigPages.forEach((pg, q) => assert.equal(pg.keys[9].page, big.first + (q + 1) % big.pages, 'MORE/BACK cycles inside the space'));
+  assert.equal(bigPages[0].name, `BIG ROOM 1/${big.pages}`);
+  const hub = r.pages[r.hub].keys;
+  assert.deepEqual(Object.values(hub).map(k => k.label), ['ROOM A', 'ROOM B', 'ROOM C', 'ROOM D', 'ROOM E', 'ROOM F', 'DECK']);
+  for (const x of r.plan.slice(1)) { assert.equal(x.pages, 1); assert.equal(r.pages[x.first].name, x.name); assert.equal(r.pages[x.first].keys[10].page, r.hub); }
+});
+
+test('AUTO FILL DECK: everything asked for; over 30 pages cuts the largest space from the tail and counts it', () => {
+  const show = mainAndSubs(), r = autoFillDeck(show, 'mk2', { include: { look: true, fx: true, overlay: true } });
+  assert.equal(r.pages.length, DECK_MAX_PAGES);
+  assert.ok(r.fits);
+  assert.equal(r.plan[0].left, 85 + 6 + 220 - r.plan[0].items);
+  assert.ok(r.left > 0 && r.plan.slice(1).every(x => x.left === 0), 'small spaces untouched');
+  const kept = r.pages.slice(0, r.plan[0].pages).flatMap(pg => Object.values(pg.keys));
+  assert.equal(kept.filter(k => k.do === 'look').length, 85, 'looks kept; overlays and FX cut from the tail');
+  deckChecks(r.pages, 'mk2');
+});
+
+test('AUTO FILL DECK: more spaces than keys spill SPACES onto more pages', () => {
+  const show = mainAndSubs(), r = autoFillDeck(show, 'mini');
+  const h = r.hub;
+  assert.deepEqual([r.pages[h].name, r.pages[h + 1].name], ['SPACES', 'SPACES 2']);
+  assert.deepEqual(r.pages[h].keys[5], { do: 'page', page: h + 1, label: 'MORE ▶' });
+  assert.deepEqual(r.pages[h + 1].keys[5], { do: 'page', page: h, label: '◀ BACK' });
+  assert.equal(Object.values(r.pages[h].keys).length + Object.values(r.pages[h + 1].keys).length - 2, 7, '6 spaces + DECK');
+  assert.ok(r.pages.length <= DECK_MAX_PAGES);
+  deckChecks(r.pages, 'mini');
+});
+
+test('AUTO FILL DECK into a deck: REPLACE makes the deck; ADD keeps every page and appends, page keys shifted', () => {
+  const doc = sample(), show = loadShow(doc).show;
+  const pages = [{ name: 'MINE', keys: { 0: { do: 'look', id: 'day' }, 1: { do: 'page', page: 1 } } }, { name: 'TWO', keys: { 0: { do: 'page', page: 0 } } }];
+  const before = JSON.stringify(pages);
+  const rep = autoFillDeckInto(pages, show, 'mk2', 'replace');
+  assert.deepEqual(rep.pages, autoFillDeck(show, 'mk2').pages);
+  const add = autoFillDeckInto(pages, show, 'mk2', 'add');
+  assert.equal(JSON.stringify(pages), before, 'input not changed');
+  assert.deepEqual(add.pages.slice(0, 2), pages);
+  assert.equal(add.added, rep.pages.length);
+  assert.equal(add.hub, 2 + rep.hub);
+  assert.deepEqual(add.pages[2].keys[10], { do: 'page', page: add.hub, label: 'SPACES' });
+  assert.deepEqual(add.pages[add.hub].keys, { 0: { do: 'page', page: add.plan[1].first, label: 'FLASH 1' }, 1: { do: 'page', page: 2, label: 'DECK' } });
+  assert.deepEqual(loadShow({ ...doc, decks: { pcr: { model: 'mk2', pages: add.pages } } }).errors, []);
+  const full = Array.from({ length: 29 }, (_, i) => ({ name: `P${i}`, keys: {} }));
+  assert.equal(autoFillDeckInto(full, show, 'mk2', 'add').fits, false, 'ADD past 30 pages: not applied');
+});
+
+test('drag to rearrange: onto a key swaps, onto an empty key moves, input unchanged', () => {
+  const keys = { 0: { do: 'look', id: 'day' }, 1: { do: 'look', id: 'night' }, 4: { do: 'release', space: 'interview' } };
+  const before = JSON.stringify(keys);
+  assert.deepEqual(moveKey(keys, 0, 1), { 0: { do: 'look', id: 'night' }, 1: { do: 'look', id: 'day' }, 4: { do: 'release', space: 'interview' } });
+  assert.deepEqual(moveKey(keys, 4, 7), { 0: { do: 'look', id: 'day' }, 1: { do: 'look', id: 'night' }, 7: { do: 'release', space: 'interview' } });
+  assert.deepEqual(moveKey(keys, '1', '0'), moveKey(keys, 0, 1), 'object keys as strings');
+  assert.deepEqual(moveKey(keys, 2, 0), keys, 'nothing on the dragged key: no change');
+  assert.deepEqual(moveKey(keys, 1, 1), keys);
+  assert.equal(JSON.stringify(keys), before);
+  const doc = sample();
+  doc.decks = { pcr: { model: 'mk2', pages: [{ name: 'A', keys: moveKey(keys, 4, 14) }] } };
+  assert.deepEqual(loadShow(doc).errors, []);
+});
+
+test('COMPANION MAP: an unsaved deck is an error the panel shows; saved after AUTO FILL DECK, the sheet downloads', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-deck-'));
+  const showFile = path.join(tmp, 'show.qlx.json');
+  fs.writeFileSync(showFile, JSON.stringify(sample()));
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
+  try {
+    const at = p => `http://127.0.0.1:${s.port}${p}`;
+    const key = (await (await fetch(at('/api/setup/unlock'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: '1234' }) })).json()).key;
+    const none = await fetch(at('/api/deck/companion?deck=new'));
+    assert.equal(none.headers.get('content-disposition'), null);
+    assert.deepEqual(await none.json(), { ok: false, message: 'NO SUCH DECK' });
+    const pages = autoFillDeck(s.engine.show, 'mk2').pages;
+    const r = await (await fetch(at('/api/command'), { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-mode': 'setup', 'x-qlx-setup': key },
+      body: JSON.stringify({ cmds: [{ op: 'config', section: 'decks', key: 'new', value: { name: 'NEW', model: 'mk2', pages } }], by: 'test' }) })).json();
+    assert.equal(r.ok, true, r.message);
+    const md = await fetch(at('/api/deck/companion?deck=new'));
+    assert.match(md.headers.get('content-disposition'), /filename="companion-new\.md"/);
+    const text = await md.text();
+    assert.match(text, /## Page 1: INTERVIEW/);
+    assert.match(text, new RegExp(`## Page ${pages.length}: SPACES`));
+    assert.match(text, new RegExp(`Companion: go to page ${pages.length}`));
+  } finally { await s.close(); }
+  // the panel: companion links go through the save-first sheet, not a bare navigation
+  const ui = fs.readFileSync('public/look/deck.js', 'utf8');
+  assert.match(ui, /querySelectorAll\('a\[href\^="\/api\/deck\/companion"\]'\)/);
+  assert.match(ui, /uses the saved deck\. Save deck/);
 });
 
 test('STOP ALL FX key: checked, labelled, armed while FX run, stops every FX in its space', () => {
