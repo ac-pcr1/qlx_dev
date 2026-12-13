@@ -1023,6 +1023,7 @@
   const LINK_BAR_SHOW_TOP = 1080;
   const TAB_PACK_SLACK = 48;
   let linkChipInBar = true;
+  const navScale = () => 1 + ((window.QLXDensity?.scaleOf(Q.density?.()) || 1) - 1) / 2;
   let stableNavVisible = 0;
   const linkDiagnosticsTucked = () => !linkChipInBar;
   const syncLinkChipWidthHysteresis = () => {
@@ -1032,8 +1033,10 @@
     }
     const w = $('#top')?.clientWidth || 0;
     if (w <= 0) return;
-    if (linkChipInBar && w < LINK_BAR_HIDE_TOP) linkChipInBar = false;
-    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP) linkChipInBar = true;
+    // The chrome grows with DENSITY, so the widths that tuck the LINK chip grow with it.
+    const k = navScale();  // 1 + (scale - 1) / 2: only part of the bar grows with the scale
+    if (linkChipInBar && w < LINK_BAR_HIDE_TOP * k) linkChipInBar = false;
+    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP * k) linkChipInBar = true;
   };
   const linkDiagnosticsMenuItem = () => ({
     label: linkDiagnosticsLabel(false),
@@ -1173,7 +1176,7 @@
       paintLinkDiagnostics();
       packChrome();
       if (linkChipInBar && nav.dataset.overflow === '1') linkChipInBar = false;
-      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP) {
+      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP * navScale()) {
         linkChipInBar = true;
         paintLinkDiagnostics();
         packChrome();
@@ -1331,6 +1334,8 @@
       build();
     }
     document.body.classList.toggle('full', !!Q.full && !Q.phone && Q.mode === 'run' && Q.page === 'playback');
+    document.body.classList.toggle('playback', !Q.phone && Q.mode === 'run' && Q.page === 'playback');
+    Q.paintUndersize?.();
     paintFeedback();
     $('#aboutnav')?.classList.toggle('upd', !!(Q.about?.update?.newer || Q.about?.update?.branchBehind));
     const view = $('#viewicon'); if (view) view.hidden = Q.about?.viewer !== true;
@@ -1754,7 +1759,19 @@
     Q.feedback(`DENSITY · ${DENSITY.PRESETS[d].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
     Q.render?.(true);
   };
+  Q.stepDensity = dir => Q.setDensity(DENSITY.step(Q.density(), dir));
   Q.applyDensity();
+  // PLAYBACK minimum viewport (design phase 4). Below DENSITY.PLAY_MIN a non-blocking banner names the size; the
+  // playback page keeps its minimum width and scrolls rather than squeezing the boards. SETUP and EDIT are not affected.
+  Q.paintUndersize = () => {
+    const on = document.body.classList.contains('playback');
+    const text = on ? DENSITY.undersizeText(innerWidth, innerHeight, { full: !!Q.full, density: Q.density() }) : '';
+    let el = document.getElementById('undersize');
+    if (!text) { el?.remove(); return; }
+    if (!el) { el = h('div', { id: 'undersize', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
+    if (el.textContent !== text) el.textContent = text;
+  };
+  addEventListener('resize', () => Q.paintUndersize());
   Q.ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   Q.installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
   if (window.isSecureContext && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -303,6 +303,15 @@ document.addEventListener('keydown', e => {
   if (e.defaultPrevented) return;
   const t = e.target;
   const inField = t && t.closest?.('input, textarea, select, [contenteditable], dialog');
+  // Ctrl+Alt+F FULL SCREEN, Ctrl+Alt+= / Ctrl+Alt+- DENSITY up / down, Ctrl+Alt+0 DENSITY DEFAULT (HELP > KEYS).
+  // Matched on e.code so the keyboard layout does not matter.
+  if (e.ctrlKey && e.altKey && !e.metaKey && !inField) {
+    const c = e.code;
+    if (c === 'KeyF' && !Q.phone) { e.preventDefault(); Q.setFull?.(!Q.full); return; }
+    const dir = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 }[c];
+    if (dir) { e.preventDefault(); Q.stepDensity?.(dir); return; }
+    if (c === 'Digit0' || c === 'Numpad0') { e.preventDefault(); Q.setDensity?.(null); return; }
+  }
   // Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo (show edits only). Fields keep their own undo.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !inField) {
     const k = e.key.toLowerCase();

@@ -470,9 +470,9 @@ body.full .board > *{flex:none}
 /* Full-screen uses the same order and gives the shot grid the extra width. */
 body.full .board .bh{font-size:clamp(14px,1.8cqi,26px)}
 body.full .board .airbtn,body.full .board .safebtn{font-size:clamp(11px,1.1cqi,16px);padding:.5em 1em}
-body.full .board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,clamp(150px,18cqi,240px)),1fr))}
-body.full .board .lk button{font-size:clamp(16px,2cqi,26px);min-height:clamp(64px,11cqi,128px)}
-body.full .board .go button{font-size:clamp(13px,1.4cqi,18px);min-height:44px}
+body.full .board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(var(--look-min),clamp(150px,18cqi,240px))),1fr))}
+body.full .board .lk button{font-size:max(calc(16px * var(--ui-scale,1)),clamp(16px,2cqi,26px));min-height:max(var(--look-h),clamp(64px,11cqi,128px))}
+body.full .board .go button{font-size:max(calc(13px * var(--ui-scale,1)),clamp(13px,1.4cqi,18px));min-height:max(var(--take-h),44px)}
 body.full .board .sub button,body.full .board .mini{min-height:clamp(34px,3cqi,44px)}
 body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 
@@ -1375,30 +1375,41 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 }
 
 /* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
-   --ui-scale on <html>: COMPACT 1, STANDARD 1.12, CONTROL ROOM 1.3. Scales the chrome and the PLAYBACK boards;
-   other pages keep compact sizes. COMPACT reproduces the pre-density sizes. Heights per preset are explicit. */
-:root{--ui-scale:1;--look-h:56px;--take-h:0px;--tile-h:34px;--tile-min:128px;--chip-h:18px;--mode-h:26px;--tool-h:28px}
-html[data-density="standard"]{--chrome-top:44px;--look-h:60px;--take-h:44px;--tile-h:40px;--tile-min:136px;--chip-h:20px;--mode-h:30px;--tool-h:32px}
-html[data-density="control-room"]{--chrome-top:48px;--look-h:64px;--take-h:48px;--tile-h:48px;--tile-min:150px;--chip-h:22px;--mode-h:36px;--tool-h:36px}
+   --ui-scale on <html>: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2. Scales the chrome and the PLAYBACK boards;
+   other pages keep compact sizes. Every size below is its COMPACT size times --ui-scale, so COMPACT reproduces the
+   pre-density sizes and the larger steps scale keys, tiles, tabs and the TAKE row by the same factor. */
+:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
+html[data-density="compact"]{--take-h:0px}
 html{font-size:calc(14px * var(--ui-scale,1))}
-/* chrome */
-#top .appmark{font-size:calc(15px * var(--ui-scale,1))}
-#chrome #top .modes button{min-height:var(--mode-h);font-size:calc(11px * var(--ui-scale,1))}
-#nav button,#nav .navlink,#nav .lock{font-size:calc(12px * var(--ui-scale,1))}
-html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 calc(8px * var(--ui-scale,1))}
-.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:calc(9px * var(--ui-scale,1))}
-.chrome-tool{min-height:var(--tool-h);font-size:calc(11px * var(--ui-scale,1))}
+/* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
+   the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
+#top .appmark{font-size:1.0714rem}
+#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+#nav button,#nav .navlink,#nav .lock{font-size:.8571rem}
+html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 .5714rem}
+.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}
+.chrome-tool{min-height:var(--tool-h);font-size:.7857rem}
 .showchip{height:var(--tool-h)}
-.showchip b,.showchip .ver,.showchip .pend{font-size:calc(11px * var(--ui-scale,1))}
+.showchip b,.showchip .ver,.showchip .pend{font-size:.7857rem}
+#linkchip{min-height:var(--tool-h);font-size:.7143rem}
+#linkchip::before{width:.5rem;height:.5rem}
+#panelclock{font-size:.7143rem}
+/* PLAYBACK space filter row (PLAYBACK · spaces · FULL SCREEN) */
+.playpage #pfilter{font-size:1rem}
+.playpage #pfilter .hd{font-size:.7857rem}
+.playpage #pfilter button{padding:.5714rem .8571rem}
+.playpage #pfilter .fullbtn{font-size:.7857rem}
 /* PLAYBACK zone A: space and tally */
 .board .bh{font-size:calc(13px * var(--ui-scale,1))}
 .board .airbtn,.board .safebtn{font-size:calc(10px * var(--ui-scale,1));padding:calc(4px * var(--ui-scale,1)) calc(9px * var(--ui-scale,1))}
 /* zone B: PROGRAM / NEXT */
 .shot-status{font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.3cqi * var(--ui-scale,1)),calc(18px * var(--ui-scale,1)))}
 /* zone C: looks + TAKE / BACK / RELEASE */
-.play-shots{display:grid;gap:8px;min-width:0}
-.board .lk button{min-height:var(--look-h);font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
-.board .go button{min-height:var(--take-h);font-size:calc(13px * var(--ui-scale,1))}
+.play-shots{display:grid;gap:var(--play-gap);min-width:0}
+.board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--look-min)),1fr));gap:var(--play-gap)}
+.board .lk button{min-height:var(--look-h);padding:calc(8px * var(--ui-scale,1)) calc(12px * var(--ui-scale,1));font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
+.board .go{gap:calc(6px * var(--ui-scale,1))}
+.board .go button{min-height:var(--take-h);padding:calc(12px * var(--ui-scale,1));font-size:calc(13px * var(--ui-scale,1))}
 /* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
    TAKE, the look grid, GM or the preview). */
 .play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
@@ -1412,13 +1423,13 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 .layer-tab .n{min-width:2ch;text-align:right;color:var(--mut)}
 .layer-tab.live .n{color:var(--tx)}
 /* Live layers on a hidden tab still show: a dot in the layer colour. Space is kept so the tab never resizes. */
-.layer-tab::after{content:'';width:7px;height:7px;border-radius:50%;background:var(--layer-color);visibility:hidden}
+.layer-tab::after{content:'';width:calc(7px * var(--ui-scale,1));height:calc(7px * var(--ui-scale,1));border-radius:50%;background:var(--layer-color);visibility:hidden}
 .layer-tab.live:not(.sel)::after{visibility:visible}
 .layer-panes{display:grid;min-width:0}
 .layer-panes>.layer-pane{grid-area:1/1;min-width:0}
 .layer-panes>.layer-pane.off{visibility:hidden}
 .board .sub.layer-pane{display:grid;gap:8px;align-content:start;align-items:stretch}
-.board .layer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr));gap:6px;min-width:0}
+.board .layer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr));gap:calc(6px * var(--ui-scale,1));min-width:0}
 @container (max-width:479px){.board .layer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (min-width:480px) and (max-width:900px){.board .layer-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .board .layer-grid button.run-layer{display:grid;align-content:center;gap:2px;width:100%;min-width:0;min-height:var(--tile-h);padding:calc(6px * var(--ui-scale,1)) calc(10px * var(--ui-scale,1));font:600 calc(11px * var(--ui-scale,1)) var(--mono);text-align:left;white-space:normal;overflow-wrap:anywhere}
@@ -1448,3 +1459,37 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 body.full .board .layer-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--tile-min),clamp(140px,16cqi,220px))),1fr))}
 body.full .board .layer-grid button.run-layer{min-height:max(var(--tile-h),clamp(44px,5cqi,72px));font-size:max(calc(11px * var(--ui-scale,1)),clamp(12px,1.3cqi,18px))}
 body.full .layer-tab{min-height:clamp(32px,3cqi,44px);font-size:max(calc(11px * var(--ui-scale,1)),clamp(11px,1.1cqi,15px))}
+
+/* ---------- PLAYBACK minimum viewport (design phase 4) ----------
+   RUN > PLAYBACK keeps a 1024 px minimum width: below it #page scrolls sideways instead of squeezing the boards.
+   #undersize (app.js Q.paintUndersize) names the window size below 1024x600. It takes no clicks. SETUP and EDIT have
+   no minimum. */
+body.playback .playpage{min-width:1024px;box-sizing:border-box}
+#undersize{position:fixed;top:calc(var(--chrome-h) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
+  padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
+  color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+body.full #undersize{top:6px}
+/* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
+   stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
+body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
+body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
+body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
+
+/* ---------- PLAYBACK focus and contrast (design phase 6) ----------
+   Keyboard focus shows on every PLAYBACK control. Outlines take no layout space, so nothing moves. */
+.board .lk button:focus-visible,.board .go button:focus-visible,.board .layer-grid button:focus-visible,
+.board .layer-acts button:focus-visible,.layer-tab:focus-visible,.play-masters button:focus-visible,
+.board .airbtn:focus-visible,.channel-caption .preview-toggle:focus-visible,.playpage #pfilter button:focus-visible{
+  outline:calc(2px * var(--ui-scale,1)) solid var(--sel);outline-offset:2px}
+.layer-tab:focus-visible{outline-offset:-2px}
+/* prefers-contrast: LIVE and PGM read without relying on tint. */
+@media (prefers-contrast: more){
+  .board .sub .run-layer.on{border-width:2px;color:#fff}
+  .board .fx-controls .run-layer.on .fx-name::after,.board .bus-controls .run-layer.on .fx-name::after{color:#fff;text-decoration:underline;text-underline-offset:2px}
+  .shot-badge{border-width:2px}
+  .shot-badge.program{color:#000;background:#fff;border-color:#fff}
+  .shot-badge.next{color:#fff}
+  .layer-tab.sel{color:#fff;border-bottom-width:3px}
+  .layer-tab.live:not(.sel)::after{outline:1px solid #fff}
+  .board .airbtn.on{outline:2px solid #fff;outline-offset:-2px}
+}
