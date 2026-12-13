@@ -2,21 +2,7 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
-## 0.5.6 (2026-12-11)
-- Windows/Mac desktop shell: `QLX.exe` now matches `qlx-engine` version at release time (0.5.5’s Setup installer shipped a 0.5.2 shell, which quit immediately with no window).
-- `release.js` and CI version test keep Tauri `Cargo.toml` / `tauri.conf.json` aligned with the engine.
-
-## 0.5.5 (2026-12-11)
-- FX BUS: wash STEP COLOURS no longer jumps back to DRIFT when dismissing the step colour picker.
-- Command line (Eos): `AT / n` scales intensity to *n*% of each channel’s current level; `AT n` and `AT n %` remain absolute; `AT ±n%` proportional syntax is unchanged.
-- Native patch: inactive fixture profile catalog (read-only browse of shipped profiles).
-
-## 0.5.4 (2026-12-11)
-- FX BUS recipe editor: wash drift/step/hold styles, step colour pickers, motion soft keys, animated preview, starter recipes, and save/fire separation.
-- Look engine: bus recipe compile (`satLow`/`satHigh`, rate key merge, wash→chase steps on save); Rust parity for hue wash saturation, random fixture order, recipe `op`, and bus merge defaults.
-
-## Unreleased
-
+## 0.5.7 (2026-12-13)
 - SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in
   `outputs.json` (data folder, or beside the show; `--outputs=file`). Default names from the show type: TV studio =
   ETC + PCR plus an optional third network you name; corporate ETC + LOBBY; film ETC + VIDEO VILLAGE; remote ETC.
@@ -32,8 +18,33 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 - UI density: TOOLS > SETTINGS > USER > DENSITY, COMPACT / STANDARD / CONTROL ROOM (`--ui-scale` 1 / 1.5 / 2, per browser in `qlx.ui.density`; every chrome and PLAYBACK size, look columns included, is its COMPACT size times the scale). Scales the chrome and PLAYBACK; desktop shell defaults to STANDARD, a browser to COMPACT. ABOUT shows VIEWPORT and DENSITY.
 - RUN > PLAYBACK zones: looks + TAKE, then OVERLAYS / FX / FX BUS tabs over one pane (live count per tab, dot on a hidden tab with live layers), then GM / FXGM / BLACKOUT / WORK LIGHTS, then the channel preview (collapsible; collapsed by default in CONTROL ROOM). Overlay and FX tiles are a grid (2 / 3 / auto columns by board width) and grow in FULL SCREEN. Same commands as before. Design: docs/handoff/qlx-tauri-ui-design.md.
 - DENSITY steps raised to COMPACT 1 / STANDARD 1.5 / CONTROL ROOM 2; look keys, TAKE row, tabs, tiles and the top chrome all scale (CONTROL ROOM: 5 look columns on a 1920 board). TAKE / BACK / RELEASE stay pinned on screen when the looks scroll. RUN > PLAYBACK keeps a 1024 px minimum width and shows a banner below 1024×600. Focus outline on PLAYBACK controls, high-contrast LIVE / PGM, Ctrl+Alt+F FULL SCREEN and Ctrl+Alt+= / - / 0 DENSITY (HELP > KEYS).
-
 - SETUP > PAIR: primary/backup pair for the look server (NODE, PEER + pair key + TEST LINK, TIMING, APPLY), live without a restart. Leader/follower from the older controller's peer logic (`src/peer.js`): follower copies show and state, sends sACN 10 below, takes over after 1.5 s; HAND OVER, UNPAIR, top-bar LEAD/FOLLOW chip. `--node`/`--peer`/`--pair-key` for headless.
+- Decks: EXPORT COMPANION writes a Companion 5.x page import file from a deck page; EXPORT COMPANION · ALL PAGES writes one
+  Companion full file per deck. AUTO FILL DECK (MAIN + SPACES template) with a MAIN key on every page of the other
+  spaces, AUTO FILL for the selected page only (ONE PAGE), a STOP ALL FX key on pages with FX, drag to rearrange,
+  COMPANION MAP fix.
+- SETUP > SHOW: OPEN for QLX shows, IMPORT for other consoles' exports, SAVE / SAVE AS on a standard save model;
+  KIND is now SHOW TYPE, set on the SHOW WIZARD page. SETUP > OUTPUTS shows NOT SET · <default type> until one is set.
+- Viewer: footcandle pins and heat map (MAP key H). Room builder and plan editor: viewer packs for any space, NEW SHOW
+  FROM EOS.
+- Import: grandMA2 and grandMA3 XML alongside Eos. OPEN replaces the live show in one step.
+- Network hosting: `QLX_STORE` keeps the show in an S3 store across redeploys.
+
+## 0.5.6 (2026-12-11)
+- Windows/Mac desktop shell: `QLX.exe` now matches `qlx-engine` version at release time (0.5.5’s Setup installer shipped a 0.5.2 shell, which quit immediately with no window).
+- `release.js` and CI version test keep Tauri `Cargo.toml` / `tauri.conf.json` aligned with the engine.
+
+## 0.5.5 (2026-12-11)
+- FX BUS: wash STEP COLOURS no longer jumps back to DRIFT when dismissing the step colour picker.
+- Command line (Eos): `AT / n` scales intensity to *n*% of each channel’s current level; `AT n` and `AT n %` remain absolute; `AT ±n%` proportional syntax is unchanged.
+- Native patch: inactive fixture profile catalog (read-only browse of shipped profiles).
+
+## 0.5.4 (2026-12-11)
+- FX BUS recipe editor: wash drift/step/hold styles, step colour pickers, motion soft keys, animated preview, starter recipes, and save/fire separation.
+- Look engine: bus recipe compile (`satLow`/`satHigh`, rate key merge, wash→chase steps on save); Rust parity for hue wash saturation, random fixture order, recipe `op`, and bus merge defaults.
+
+## Earlier notes (shipped by 0.5.6)
+
 - VIEWER: packs bind to station / showName (`tools/kgo3d-viewer-pack.js --station=<id>` stamps the pack, default
   out `~/QLX/viewer/<id>`). PACK / PLAIN (M) toggles the show-map floor without renaming the pack folder. Plain path
   reads `fixtures.<id>.map.trim` (head ft) and `map.aim` (plan °); click + SAVE (Setup) writes them. 3D drag deferred.
