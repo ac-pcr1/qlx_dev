@@ -672,6 +672,7 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .showfile-meta button.sf-kind{cursor:pointer;font:700 10px var(--mono);letter-spacing:.06em}
 .showfile-meta button.sf-kind.unset{color:var(--warn);border-color:var(--warn)}
 .showfile-meta .sf-about{flex-basis:100%;font-size:11px}
+.showfile-meta .sf-path{flex-basis:100%;min-width:0;word-break:break-all}
 .saveas .seg,.show-open .histlist{margin:4px 0 8px}
 .showfile-actions{display:flex;flex:1 1 420px;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
 .showfile-actions .act.on{border-color:var(--live)}

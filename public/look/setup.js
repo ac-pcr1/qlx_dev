@@ -1561,9 +1561,6 @@
     const side = h('div', { class: 'showside' },
       wizard,
       showHelp,
-      h('div', { class: 'panel thisshow' }, h('div', { class: 'toolbar showpath-bar' }, h('span', { class: 'ttl' }, 'ON DISK'),
-        h('span', { class: 'count m path-clip', title: sv.file || '' }, sv.file || '—')),
-        h('p', { class: 'dim m' }, 'LIVE SHOW FILE. AUTOSAVED ON EVERY CHANGE.')),
       h('div', { class: 'panel' }, h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'HISTORY'), h('span', { class: 'count' }, `${hist.length} COPIES`)),
         h('p', { class: 'dim m' }, 'COPIES ON SAVE AND BEFORE EDITS, OPENS, IMPORTS, RESTORES: LAST 100. NAMED VERSIONS KEPT.'),
         h('div', { class: 'histlist' }, h('table', { class: 't' }, hist.length ? [...hist.filter(x => x.named), ...hist.filter(x => !x.named)].map(x => h('tr', { class: x.named ? 'named' : '' },
@@ -1579,7 +1576,6 @@
               Q.toast(r.message); Q.doc = null; redrawShow();
             } }])))) : [h('tr', {}, h('td', { class: 'dim m' }, 'NO COPIES YET'))]))));
 
-    const diskFile = sv.file ? String(sv.file).replace(/^.*[/\\]/, '') : '';
     const openImport = () => {
       const importPreview = imp && impFile
         ? h('div', { class: 'ioimp-prev' },
@@ -1629,7 +1625,7 @@
             doc.showKind ? `KIND: ${kindLabel(doc.showKind)}` : 'KIND NOT SET'),
           h('span', { class: 'sf-bit dim m', title: 'Spaces · fixtures · palettes · looks' }, `${spaces.length} SP · ${sectCount(doc.fixtures)} FIX · ${presets.length} PRE · ${sectCount(doc.looks)} LK`),
           h('span', { class: 'sf-bit dim m', title: locText(doc.location) ? `Location · ${locText(doc.location)}` : 'Location' }, U(locText(doc.location) || '—')),
-          h('span', { class: 'sf-bit dim m', title: sv.file ? `Show file · ${sv.file}` : 'Show file' }, diskFile || '—'),
+          h('span', { class: 'sf-bit sf-path dim m', title: 'Show file (autosaved)' + (sv.library ? ` · shows folder ${sv.library}` : '') }, `FILE ${sv.file || '—'}`),
           h('span', { id: 'autosaveline', class: 'sf-auto m', title: AUTOSAVE_TIP(sv.autosave), 'data-remote': sv.autosave?.remote ? U(sv.autosave.remote.label) : '' }, ''),
           h('span', { id: 'savedline', class: 'savedline sf-saved m', title: SAVED_TIP }, ''),
           doc._about ? h('span', { class: 'sf-about dim m' }, U(doc._about)) : null),
