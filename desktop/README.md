@@ -13,6 +13,29 @@ Uses **Tauri 2** (WKWebView on Mac, WebView2 on Windows) — lighter than Electr
 
 If an engine is already running on the port, the shell attaches without spawning another.
 
+## Window
+
+- Minimum 1280 × 720 (logical px), lowered to the monitor's work area on a smaller screen.
+- Size, position and maximized state are saved on close and restored at start (`tauri-plugin-window-state`).
+  First run (no saved state) opens maximized. To start fresh, delete `.window-state.json` in the app config folder
+  (Windows: `%APPDATA%\io.wds.qlx.desktop`).
+- Text size: TOOLS > SETTINGS > USER > DENSITY (COMPACT 1×, STANDARD 1.5×, CONTROL ROOM 2×), or Ctrl+Alt+= and Ctrl+Alt+- . The shell defaults to STANDARD.
+- `QLX_ZOOM` (0.5 to 3.0) sets the WebView zoom when Windows display scaling leaves the panel too small:
+
+```bat
+set QLX_ZOOM=1.25
+QLX.exe
+```
+
+PowerShell:
+
+```powershell
+$env:QLX_ZOOM = "1.25"
+.\QLX.exe
+```
+
+ABOUT > HTTPS AND APP shows the viewport and pixel ratio the panel sees.
+
 ## Dev
 
 ```sh

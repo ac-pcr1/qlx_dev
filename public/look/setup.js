@@ -1053,7 +1053,7 @@
     { id: 'other', label: 'OTHER', blurb: 'Custom show format; patch and presets after CREATE.', demoId: null,
       spaces: [{ name: 'Space 1', from: 1, to: 1 }] },
   ];
-  const kindLabel = id => SHOW_KINDS.find(k => k.id === id)?.label || (id ? U(id) : 'UNSET');
+  const kindLabel = id => SHOW_KINDS.find(k => k.id === id)?.label || (id ? U(id) : 'NOT SET');
   const kindBlurb = id => SHOW_KINDS.find(k => k.id === id)?.blurb || '';
   const locText = loc => {
     if (!loc) return '';
@@ -1084,7 +1084,7 @@
   let showView = 'main'; // main | wizard (own page)
   let wizardOpen = false, wizardStep = 0, wiz = kindDefaults('tv-studio'), wizDemos = null, wizBusy = false, wizErr = null;
   const WIZ_STEPS = [
-    { id: 'kind', label: 'KIND' },
+    { id: 'kind', label: 'SHOW TYPE' },
     { id: 'start', label: 'START' },
     { id: 'identity', label: 'NAME / PLACE' },
     { id: 'universes', label: 'UNIVERSES' },
@@ -1422,7 +1422,7 @@
     const wizardBody = () => {
       if (W.id === 'kind') {
         return h('div', { class: 'wizbody' },
-          h('p', { class: 'dim m' }, 'What kind of show is being built? This sets format metadata and the wizard defaults (demo template, spaces, universes).'),
+          h('p', { class: 'dim m' }, 'SHOW TYPE: SETS THE WIZARD DEFAULTS (DEMO TEMPLATE, SPACES, UNIVERSES).'),
           h('div', { class: 'showkinds' }, SHOW_KINDS.map(k => h('button', {
             class: 'chip' + (wiz.kind === k.id ? ' sel' : ''), title: k.blurb, onclick: () => setKind(k.id),
           }, k.label))),
@@ -1438,7 +1438,7 @@
             class: 'wizdemo' + (wiz.demoId === x.id ? ' sel' : ''),
             onclick: () => { wiz.demoId = x.id; redrawShow(); },
           }, h('b', {}, U(x.name)), h('span', { class: 'dim m' }, `${x.spaces} SP · ${x.fixtures} FIX · ${x.presets} PRE · ${x.looks} LK`),
-            h('span', { class: 'dim m' }, x.description || ''))) : h('div', { class: 'dim m' }, 'NO DEMO FOR THIS KIND — USE EMPTY SKELETON.'))
+            h('span', { class: 'dim m' }, x.description || ''))) : h('div', { class: 'dim m' }, 'NO DEMO FOR THIS SHOW TYPE: USE EMPTY SKELETON.'))
             : h('p', { class: 'dim m' }, 'Empty: name, location and universe allocation only. Patch and presets come next after CREATE.'));
       }
       if (W.id === 'identity') {
@@ -1515,7 +1515,7 @@
         !(Q.show?.firstStart || Q.setupOk) ? h('p', { class: 'wizwarn m' }, 'SETUP IS LOCKED. UNLOCK FROM THE TOP BAR, THEN CREATE SHOW.') : null,
         wizErr ? h('div', { class: 'wizerr m', role: 'alert' }, wizErr) : null,
         h('div', { class: 'kv wizsum' },
-          h('span', {}, 'KIND'), h('b', {}, kindLabel(wiz.kind)),
+          h('span', {}, 'SHOW TYPE'), h('b', {}, kindLabel(wiz.kind)),
           h('span', {}, 'NAME'), h('b', {}, U(wiz.name || '—')),
           h('span', {}, 'LOCATION'), h('b', {}, U([wiz.venue, wiz.site].filter(Boolean).join(' · ') || '—')),
           h('span', {}, 'START'), h('b', {}, wiz.start === 'demo' ? `DEMO ${U(pickedDemo?.name || wiz.demoId || '')}` : 'EMPTY SKELETON'),
@@ -1588,12 +1588,11 @@
       document.body.append(d);
       d.showModal();
     };
-    // Kind: the show format (TV studio, film set…), set here. Not the save state.
-    const pickKind = async () => {
-      const k = await Q.choose('SHOW KIND (FORMAT):', [{ id: '', label: 'CANCEL' }, ...SHOW_KINDS.map(K => ({ id: K.id, label: K.label, cls: K.id === doc.showKind ? 'on' : '' }))]);
+    // Show type (TV studio, film set…; field showKind), set on the SHOW WIZARD page. Not the save state.
+    const setShowKind = async k => {
       if (!k || k === doc.showKind) return;
       const r = await saveShowField('showKind', k);
-      Q.actionResult('SHOW KIND', r);
+      Q.actionResult('SHOW TYPE', r);
       if (!r.ok) Q.toast(r.message, true);
     };
     // EXPORT: what leaves this show as a file. Other console formats: not built.
@@ -1612,8 +1611,8 @@
     const showFile = h('div', { class: 'panel showfile showfile-pinned show-ov' },
       h('div', { class: 'toolbar ov-head' },
         h('span', { class: 'sf-name', title: doc.name || '' }, U(doc.name || 'UNTITLED')),
-        h('button', { type: 'button', class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show kind (format: TV studio, film set…). Not the save state. Click to set.', onclick: pickKind },
-          doc.showKind ? `KIND: ${kindLabel(doc.showKind)}` : 'KIND NOT SET'),
+        h('span', { class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show type. Set on SHOW WIZARD.' },
+          doc.showKind ? `SHOW TYPE: ${kindLabel(doc.showKind)}` : 'SHOW TYPE NOT SET'),
         impBusy || opening ? h('span', { class: 'dim m' }, 'READING FILE…') : null),
       h('div', { class: 'showfile-actions' },
         h('button', { class: 'act' + (opening ? ' sel' : ''), disabled: opening, title: 'Open a QLX show file (.qlx.json) as the live show. Preview, then OPEN. Current show copied to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
@@ -1621,7 +1620,7 @@
         h('button', { class: 'act', title: 'Show file to this computer', onclick: openExport }, 'EXPORT…'),
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
         h('button', { class: 'act', title: 'Name and place: shows folder (station / network store) or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
-        h('button', { class: 'act', title: 'Own page: new show, this show\'s location', onclick: openWizardPage }, 'SHOW WIZARD…'),
+        h('button', { class: 'act', title: 'Own page: new show, this show\'s type and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
         chooser, openChooser),
       h('div', { class: 'ov-body' },
         h('div', { class: 'kv ov-kv' },
@@ -1643,11 +1642,14 @@
       h('span', { class: 'ttl' }, ttl), h('span', { class: 'count sf-name' }, U(doc.name || 'UNTITLED')),
       h('button', { class: 'act', onclick: back }, 'BACK TO SHOW')));
     if (showView === 'wizard') {
-      // SHOW WIZARD page: THIS SHOW (location of the live show) + NEW SHOW (guided create).
+      // SHOW WIZARD page: THIS SHOW (kind + location of the live show) + NEW SHOW (guided create).
+      const thisKind = h('div', { class: 'panel showkind' },
+        h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'THIS SHOW · SHOW TYPE'), h('span', { class: 'count' }, doc.showKind ? kindLabel(doc.showKind) : 'NOT SET')),
+        h('div', { class: 'showkinds' }, SHOW_KINDS.map(K => h('button', { class: 'chip' + (K.id === doc.showKind ? ' sel' : ''), title: K.blurb, onclick: () => setShowKind(K.id) }, K.label))));
       const thisShow = h('div', { class: 'panel showlocs' },
         h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'THIS SHOW · LOCATION'), h('span', { class: 'count' }, locText(doc.location) ? U(locText(doc.location)) : 'NOT SET')),
         locForm);
-      root.replaceChildren(h('div', { class: 'pad showpage showwizpage' }, pageBar('SHOW WIZARD', closeWizardPage), thisShow, wizard, chooser, openChooser));
+      root.replaceChildren(h('div', { class: 'pad showpage showwizpage' }, pageBar('SHOW WIZARD', closeWizardPage), thisKind, thisShow, wizard, chooser, openChooser));
       return savedLine(true);
     }
     if (imp) {

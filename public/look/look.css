@@ -311,7 +311,6 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .board .go .take{flex:2 1 8rem}
 .board .go .take.armed{background:var(--play-accent);border-color:var(--play-accent);color:var(--bg)}
 .board .go .danger{flex:0 1 auto;min-width:0;color:#ffb4ae;border-color:#5a2a27}
-.play-secondary{display:grid;gap:10px;border-top:1px solid var(--ln);padding-top:10px}
 .board .sub{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
 .board .sub .k{display:inline-flex;justify-content:space-between;gap:4px;width:78px}
 .board .sub .k .n{min-width:2ch;text-align:right}
@@ -350,8 +349,6 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .board .bus-controls :is(.bus-off,.bus-fade){min-height:34px;padding:0 12px;font:700 10px var(--mono);letter-spacing:.08em;border-color:color-mix(in srgb,var(--layer-color) 35%,var(--ln));color:var(--dim);background:transparent}
 .board .bus-controls :is(.bus-off,.bus-fade):disabled{opacity:.35}
 .board .bus-controls .bus-off.armed{border-color:var(--layer-color);color:#062420;background:var(--layer-color)}
-.board .bus-controls .fxgm{flex:1 1 100%}
-.board .bus-controls .fxgm .k{font:700 10px var(--mono);letter-spacing:.08em}
 /* EDIT · FX BUS recipe editor */
 .buspage{display:grid;grid-template-columns:clamp(200px,24%,260px) minmax(0,1fr);gap:12px;padding:14px;height:100%;min-height:0;align-content:start;--layer-color:#5fd4c8}
 #page:has(.buspage){overflow-anchor:none}
@@ -473,9 +470,9 @@ body.full .board > *{flex:none}
 /* Full-screen uses the same order and gives the shot grid the extra width. */
 body.full .board .bh{font-size:clamp(14px,1.8cqi,26px)}
 body.full .board .airbtn,body.full .board .safebtn{font-size:clamp(11px,1.1cqi,16px);padding:.5em 1em}
-body.full .board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,clamp(150px,18cqi,240px)),1fr))}
-body.full .board .lk button{font-size:clamp(16px,2cqi,26px);min-height:clamp(64px,11cqi,128px)}
-body.full .board .go button{font-size:clamp(13px,1.4cqi,18px);min-height:44px}
+body.full .board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(var(--look-min),clamp(150px,18cqi,240px))),1fr))}
+body.full .board .lk button{font-size:max(calc(16px * var(--ui-scale,1)),clamp(16px,2cqi,26px));min-height:max(var(--look-h),clamp(64px,11cqi,128px))}
+body.full .board .go button{font-size:max(calc(13px * var(--ui-scale,1)),clamp(13px,1.4cqi,18px));min-height:max(var(--take-h),44px)}
 body.full .board .sub button,body.full .board .mini{min-height:clamp(34px,3cqi,44px)}
 body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 
@@ -669,8 +666,8 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .show-ov .sf-saved.ok{color:var(--ok,#2ecc71)} .show-ov .sf-saved.bad{color:var(--bad,#ff5a5a)}
 .show-ov .sf-saved.pend{color:var(--warn)}
 .show-ov .sf-auto{font:700 11px var(--mono);letter-spacing:.05em} .show-ov .sf-auto.ok{color:var(--dim)} .show-ov .sf-auto.bad{color:var(--bad,#ff5a5a)}
-.show-ov button.sf-kind{cursor:pointer;font:700 10px var(--mono);letter-spacing:.06em}
-.show-ov button.sf-kind.unset{color:var(--warn);border-color:var(--warn)}
+.show-ov .sf-kind{font:700 10px var(--mono);letter-spacing:.06em}
+.show-ov .sf-kind.unset{color:var(--warn);border-color:var(--warn)}
 .show-ov .sf-about{flex-basis:100%;font-size:11px}
 .show-ov .sf-path{min-width:0;word-break:break-all}
 .showfile-pinned.show-ov{position:static;box-shadow:none}
@@ -1115,6 +1112,9 @@ table.t.paltab tr[class*=pk-].sel td{background:color-mix(in srgb,var(--pk) 24%,
 .dkey.k-onair.live{background:var(--air);border-color:var(--air);box-shadow:none}
 .dkey.k-fxstop.live{background:color-mix(in srgb,#e0702a 45%,#111418);border-color:#e0702a;box-shadow:inset 0 0 0 2px #e0702a}
 .dkey.sel{outline:3px solid var(--sel);outline-offset:2px}
+.dkeys.dragable .dkey:not(.empty){touch-action:none;cursor:grab}
+.dkey.dragging{opacity:.45;cursor:grabbing}
+.dkey.dropto{outline:2px dashed var(--sel);outline-offset:2px}
 .ddials{display:flex;gap:20px;justify-content:space-around}
 .ddial{display:grid;justify-items:center;gap:6px;font:10px var(--mono);color:var(--dim);text-align:center}
 .ddial .knob{width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:4px;background:radial-gradient(circle at 50% 40%,#2a323b,#12161a 70%);border:3px solid var(--sel);box-shadow:0 0 0 3px #0b0d10,0 0 12px #2d8cff55;font:700 9px var(--mono);color:var(--tx);overflow:hidden}
@@ -1130,6 +1130,10 @@ table.t.paltab tr[class*=pk-].sel td{background:color-mix(in srgb,var(--pk) 24%,
 .dedit .mini{height:28px;padding:0 10px}
 .dedit a.btn{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:600 11px var(--mono);letter-spacing:.08em;text-decoration:none;background:var(--p2)}
 .dlower{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+.dfill{margin-top:12px}
+.dfill td.warn{color:var(--warn)}
+dialog.dsheet{width:min(1100px,94vw)}
+dialog.dsheet pre{max-height:60vh;overflow:auto;white-space:pre;font:500 11px/1.4 var(--mono);background:var(--p2);padding:10px;border-radius:6px;margin:8px 0}
 .dinsp .form{grid-template-columns:90px 1fr}
 .dinsp select,.dinsp input.m{height:32px;font:600 11px var(--mono)}
 .dedit input[type=color]{width:48px;height:30px;padding:2px;border:1px solid var(--ln);border-radius:4px;background:var(--bg)}
@@ -1369,9 +1373,138 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
   .setrow{grid-template-columns:1fr 72px}
   .setrow .setlab{grid-column:1/-1}
 }
-/* Locations (public/look/locations.js): ADD / EDIT / CONNECT dialogs, OPEN SHOW blocks, SETUP > LOCATIONS */
+
+/* SETUP > OUTPUTS: LIVE grid, 512 slots per universe (32 x 16), opacity = level */
+.olive-body{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}
+.olive-u{min-width:0}
+.olive-grid{display:grid;grid-template-columns:repeat(32,10px);grid-auto-rows:10px;gap:1px}
+.olive-grid i{display:block;background:var(--live,#3ddc84);opacity:.04}
+
+/* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
+   --ui-scale on <html>: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2. Scales the chrome and the PLAYBACK boards;
+   other pages keep compact sizes. Every size below is its COMPACT size times --ui-scale, so COMPACT reproduces the
+   pre-density sizes and the larger steps scale keys, tiles, tabs and the TAKE row by the same factor. */
+:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
+html[data-density="compact"]{--take-h:0px}
+html{font-size:calc(14px * var(--ui-scale,1))}
+/* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
+   the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
+#top .appmark{font-size:1.0714rem}
+#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+#nav button,#nav .navlink,#nav .lock{font-size:.8571rem}
+html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 .5714rem}
+.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}
+.chrome-tool{min-height:var(--tool-h);font-size:.7857rem}
+.showchip{height:var(--tool-h)}
+.showchip b,.showchip .ver,.showchip .pend{font-size:.7857rem}
+#linkchip{min-height:var(--tool-h);font-size:.7143rem}
+#linkchip::before{width:.5rem;height:.5rem}
+#panelclock{font-size:.7143rem}
+/* PLAYBACK space filter row (PLAYBACK · spaces · FULL SCREEN) */
+.playpage #pfilter{font-size:1rem}
+.playpage #pfilter .hd{font-size:.7857rem}
+.playpage #pfilter button{padding:.5714rem .8571rem}
+.playpage #pfilter .fullbtn{font-size:.7857rem}
+/* PLAYBACK zone A: space and tally */
+.board .bh{font-size:calc(13px * var(--ui-scale,1))}
+.board .airbtn,.board .safebtn{font-size:calc(10px * var(--ui-scale,1));padding:calc(4px * var(--ui-scale,1)) calc(9px * var(--ui-scale,1))}
+/* zone B: PROGRAM / NEXT */
+.shot-status{font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.3cqi * var(--ui-scale,1)),calc(18px * var(--ui-scale,1)))}
+/* zone C: looks + TAKE / BACK / RELEASE */
+.play-shots{display:grid;gap:var(--play-gap);min-width:0}
+.board .lk{grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--look-min)),1fr));gap:var(--play-gap)}
+.board .lk button{min-height:var(--look-h);padding:calc(8px * var(--ui-scale,1)) calc(12px * var(--ui-scale,1));font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
+.board .go{gap:calc(6px * var(--ui-scale,1))}
+.board .go button{min-height:var(--take-h);padding:calc(12px * var(--ui-scale,1));font-size:calc(13px * var(--ui-scale,1))}
+/* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
+   TAKE, the look grid, GM or the preview). */
+.play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
+.layer-tabs{display:flex;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
+.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
+.layer-tab.ov-tab{--layer-color:#e3ca72}
+.layer-tab.fx-tab{--layer-color:#c5aafb}
+.layer-tab.bus-tab{--layer-color:#5fd4c8}
+.layer-tab:hover{color:var(--tx);border-color:transparent;border-bottom-color:var(--ln2)}
+.layer-tab.sel{color:var(--layer-color);border-bottom-color:var(--layer-color)}
+.layer-tab .n{min-width:2ch;text-align:right;color:var(--mut)}
+.layer-tab.live .n{color:var(--tx)}
+/* Live layers on a hidden tab still show: a dot in the layer colour. Space is kept so the tab never resizes. */
+.layer-tab::after{content:'';width:calc(7px * var(--ui-scale,1));height:calc(7px * var(--ui-scale,1));border-radius:50%;background:var(--layer-color);visibility:hidden}
+.layer-tab.live:not(.sel)::after{visibility:visible}
+.layer-panes{display:grid;min-width:0}
+.layer-panes>.layer-pane{grid-area:1/1;min-width:0}
+.layer-panes>.layer-pane.off{visibility:hidden}
+.board .sub.layer-pane{display:grid;gap:8px;align-content:start;align-items:stretch}
+.board .layer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr));gap:calc(6px * var(--ui-scale,1));min-width:0}
+@container (max-width:479px){.board .layer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:480px) and (max-width:900px){.board .layer-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.board .layer-grid button.run-layer{display:grid;align-content:center;gap:2px;width:100%;min-width:0;min-height:var(--tile-h);padding:calc(6px * var(--ui-scale,1)) calc(10px * var(--ui-scale,1));font:600 calc(11px * var(--ui-scale,1)) var(--mono);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.board .layer-grid .fx-name{display:block}
+.board .layer-grid .lv,.board .layer-grid .fxb .lv.fxlv{display:block;margin:0;min-width:0;text-align:left;font-size:calc(10px * var(--ui-scale,1))}
+.board .layer-grid .fxb{display:flex;gap:4px;min-width:0;max-width:none}
+.board .layer-grid .fxb>button:first-child{flex:1 1 auto;max-width:none}
+.board .layer-grid .fxb>.mini{flex:none;align-self:stretch}
+.board .layer-pane .mini{font-size:calc(10px * var(--ui-scale,1))}
+.board .layer-grid .run-layer.on .fx-name::after{font-size:calc(9px * var(--ui-scale,1))}
+.board .layer-grid button.run-layer.hit{border-style:dashed}
+.layer-acts{display:flex;flex-wrap:wrap;gap:8px}
+.layer-acts:empty{display:none}
+/* zone E: masters (GM, FXGM, BLACKOUT, CLEAR MANUAL, WORK LIGHTS) */
+.play-masters{display:grid;gap:10px;min-width:0;border-top:1px solid var(--ln);padding-top:10px}
+.play-masters .gm .k{font:700 calc(10px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em}
+.play-masters .gm b{font-size:calc(13px * var(--ui-scale,1))}
+.play-masters .mini,.play-masters .safebtn{font-size:calc(10px * var(--ui-scale,1))}
+/* zone F: channel preview, collapsible (default collapsed in CONTROL ROOM). The caption stays. */
+.board .channel-preview{border-top:1px solid var(--ln);padding-top:8px}
+.channel-caption{font-size:calc(10px * var(--ui-scale,1))}
+.channel-caption .preview-toggle{background:none;border:0;border-radius:0;padding:0;min-height:0;font:inherit;letter-spacing:.06em;color:var(--dim);cursor:pointer}
+.channel-caption .preview-toggle::before{content:'▾ ';color:var(--mut)}
+.channel-preview.collapsed .preview-toggle::before{content:'▸ '}
+.channel-preview.collapsed .channel-map{display:none}
+/* FULL SCREEN: overlay / FX tiles grow with the board like the looks do. */
+body.full .board .layer-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--tile-min),clamp(140px,16cqi,220px))),1fr))}
+body.full .board .layer-grid button.run-layer{min-height:max(var(--tile-h),clamp(44px,5cqi,72px));font-size:max(calc(11px * var(--ui-scale,1)),clamp(12px,1.3cqi,18px))}
+body.full .layer-tab{min-height:clamp(32px,3cqi,44px);font-size:max(calc(11px * var(--ui-scale,1)),clamp(11px,1.1cqi,15px))}
+
+/* ---------- PLAYBACK minimum viewport (design phase 4) ----------
+   RUN > PLAYBACK keeps a 1024 px minimum width: below it #page scrolls sideways instead of squeezing the boards.
+   #undersize (app.js Q.paintUndersize) names the window size below 1024x600. It takes no clicks. SETUP and EDIT have
+   no minimum. */
+body.playback .playpage{min-width:1024px;box-sizing:border-box}
+#undersize{position:fixed;top:calc(var(--chrome-h) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
+  padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
+  color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+body.full #undersize{top:6px}
+/* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
+   stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
+body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
+body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
+body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
+
+/* ---------- PLAYBACK focus and contrast (design phase 6) ----------
+   Keyboard focus shows on every PLAYBACK control. Outlines take no layout space, so nothing moves. */
+.board .lk button:focus-visible,.board .go button:focus-visible,.board .layer-grid button:focus-visible,
+.board .layer-acts button:focus-visible,.layer-tab:focus-visible,.play-masters button:focus-visible,
+.board .airbtn:focus-visible,.channel-caption .preview-toggle:focus-visible,.playpage #pfilter button:focus-visible{
+  outline:calc(2px * var(--ui-scale,1)) solid var(--sel);outline-offset:2px}
+.layer-tab:focus-visible{outline-offset:-2px}
+/* prefers-contrast: LIVE and PGM read without relying on tint. */
+@media (prefers-contrast: more){
+  .board .sub .run-layer.on{border-width:2px;color:#fff}
+  .board .fx-controls .run-layer.on .fx-name::after,.board .bus-controls .run-layer.on .fx-name::after{color:#fff;text-decoration:underline;text-underline-offset:2px}
+  .shot-badge{border-width:2px}
+  .shot-badge.program{color:#000;background:#fff;border-color:#fff}
+  .shot-badge.next{color:#fff}
+  .layer-tab.sel{color:#fff;border-bottom-width:3px}
+  .layer-tab.live:not(.sel)::after{outline:1px solid #fff}
+  .board .airbtn.on{outline:2px solid #fff;outline-offset:-2px}
+}
+
+/* Locations (public/look/locations.js): ADD / EDIT / CONNECT dialogs, OPEN SHOW blocks, SETUP > LOCATIONS.
+   Compact px like the SAVE AS / OPEN SHOW dialogs and other SETUP pages (density scales the chrome and PLAYBACK only;
+   the LOCATIONS tab itself is in the nav, which scales). */
 dialog.locdlg{width:min(560px,94vw)}
-dialog.locdlg .locfield{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+dialog.locdlg .locfield{display:grid;grid-template-columns:126px minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
 dialog.locdlg .locfield input{width:100%}
 dialog.locdlg .loctypes{flex-wrap:wrap;margin:0 0 6px}
 dialog.locdlg .locsync{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}
@@ -1381,6 +1514,6 @@ dialog.locdlg .locsteps{margin:8px 0;padding-left:1.4em;line-height:1.7}
 dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;font-weight:700;letter-spacing:.12em;margin:6px 0 10px}
 .show-open .locopen .locblock{margin-top:10px}
 .show-open .locopen .locblock .k{display:flex;gap:8px;align-items:center}
-.locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:28rem}
+.locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
 .locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
 .locpage label input{vertical-align:middle}

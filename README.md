@@ -722,6 +722,22 @@ npm run look -- --show=examples/sample-show.qlx.json --setup-pin=1234   # panel 
   a tap presses the key as Companion does. Dials: ◀ ▶ walk the space's looks, PUSH takes the one shown.
 - Companion: each key is `GET /api/deck/press?deck=<id>&page=<n>&key=<n>`; dials `GET /api/deck/dial?deck=&dial=&step=±1`
   and `&push=1`; feedback polls `/api/companion` (`look_<id>`, `overlay_<id>`, `fx_<id>`, `<space>_onair` …).
+- **EXPORT COMPANION** (deck editor) downloads a Companion 5.x page import file for the page on screen
+  (`.companionconfig`; written in the Companion 4.3 page format, which Companion 5.1.4 upgrades on import). In
+  Companion: Import / Export > Import, pick a page. It brings a `generic-http` connection named `qlx` with Base URL =
+  the controller (keys use relative paths) and a "Variable: check boolean expression" feedback per key on
+  `$(custom:qlx)`. Create the custom variable `qlx` (empty) in Companion, and import **COMPANION TALLY TRIGGER** (⋯ menu,
+  a trigger list) once: it fills `qlx` from `/api/companion` every second; each key also re-reads it on release.
+  Studio keys sit at columns 1-16 with the dials at columns 0 and 17; Stream Deck + dials on row 4.
+  Behind Launch: the WITH KEY HEADER versions send `x-qlx-companion-key: $(custom:qlx_key)`; put the key in that
+  Companion custom variable, never in the show or the repo.
+- **EXPORT COMPANION · ALL PAGES** downloads one Companion `full` file with every page of the deck (pages 1..N,
+  or from `start=`), the tally trigger and the custom variable `qlx` (plus `qlx_key` with the key-header variant). In
+  Companion's import: the **Buttons** tab imports file pages one at a time onto any Companion page, touching nothing
+  else; **Full Import > Import Preserving Unselected** with Buttons (and Triggers, Custom Variables) ticked imports all
+  pages at once at their numbers, but replaces every existing Companion page (and all triggers / custom variables if
+  ticked). Connections merge by label; surfaces and settings are kept. PAGE keys jump relative to the current page,
+  so keep the pages consecutive.
 - The layout lives in the show file (`decks`), so it exports, imports and restores with the show. One module
   (`src/look/deck.js`) draws, presses and writes the sheet, so the three agree.
 

@@ -281,7 +281,7 @@
   const NAV = {
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
-    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW'], ['locations', 'LOCATIONS']],
+    setup: [['config', 'CONFIG'], ['outputs', 'OUTPUTS'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW'], ['locations', 'LOCATIONS']],
   };
   // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
   // Phone EDIT keeps PROGRAMMER + PLAYBACK in the bottom nav; Talent and the rest stay on Views.
@@ -1033,6 +1033,7 @@
   const LINK_BAR_SHOW_TOP = 1080;
   const TAB_PACK_SLACK = 48;
   let linkChipInBar = true;
+  const navScale = () => 1 + ((window.QLXDensity?.scaleOf(Q.density?.()) || 1) - 1) / 2;
   let stableNavVisible = 0;
   const linkDiagnosticsTucked = () => !linkChipInBar;
   const syncLinkChipWidthHysteresis = () => {
@@ -1042,8 +1043,10 @@
     }
     const w = $('#top')?.clientWidth || 0;
     if (w <= 0) return;
-    if (linkChipInBar && w < LINK_BAR_HIDE_TOP) linkChipInBar = false;
-    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP) linkChipInBar = true;
+    // The chrome grows with DENSITY, so the widths that tuck the LINK chip grow with it.
+    const k = navScale();  // 1 + (scale - 1) / 2: only part of the bar grows with the scale
+    if (linkChipInBar && w < LINK_BAR_HIDE_TOP * k) linkChipInBar = false;
+    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP * k) linkChipInBar = true;
   };
   const linkDiagnosticsMenuItem = () => ({
     label: linkDiagnosticsLabel(false),
@@ -1183,7 +1186,7 @@
       paintLinkDiagnostics();
       packChrome();
       if (linkChipInBar && nav.dataset.overflow === '1') linkChipInBar = false;
-      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP) {
+      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP * navScale()) {
         linkChipInBar = true;
         paintLinkDiagnostics();
         packChrome();
@@ -1341,6 +1344,8 @@
       build();
     }
     document.body.classList.toggle('full', !!Q.full && !Q.phone && Q.mode === 'run' && Q.page === 'playback');
+    document.body.classList.toggle('playback', !Q.phone && Q.mode === 'run' && Q.page === 'playback');
+    Q.paintUndersize?.();
     paintFeedback();
     $('#aboutnav')?.classList.toggle('upd', !!(Q.about?.update?.newer || Q.about?.update?.branchBehind));
     const view = $('#viewicon'); if (view) view.hidden = Q.about?.viewer !== true;
@@ -1578,7 +1583,7 @@
     const sel = $('#cmdspace');
     // Patch, config and the other whole-show pages are not "typed into" one space. The menu stays for
     // playback and for recording a look, where a command does not already name its target.
-    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair', 'locations'].includes(Q.page);
+    const wholeShow = ['patch', 'config', 'outputs', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair', 'locations'].includes(Q.page);
     if (sel) sel.hidden = wholeShow;
     if (el && Q.bar && wholeShow) {
       el.textContent = Q.page.toUpperCase();
@@ -1718,6 +1723,8 @@
         : 'NEEDS HTTPS';
       $('#abapp').replaceChildren(h('div', { class: 'hd' }, 'HTTPS AND APP'),
         kv([['THIS PAGE', location.protocol === 'https:' ? 'HTTPS' : 'HTTP'], ['APP', appStatus],
+          ['VIEWPORT', `${innerWidth}×${innerHeight} @ ${Math.round(devicePixelRatio * 100) / 100}X`],
+          ['DENSITY', `${window.QLXDensity.PRESETS[Q.density()].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
           ['HTTPS', t ? (t.port ? base : `OFF: ${String(t.error || '').toUpperCase()}`) : 'OFF (--no-https)'],
           ['CERTIFICATE', t ? (t.own ? `OWN: ${t.ca}` : t.ca) : null], ['CA SHA-256', t?.fingerprint], ['NAMES', t?.names?.join(', ')],
           ['RENEWS', t?.expires && !t.own ? `BY ${new Date(Date.parse(t.expires) - 30 * 864e5).toLocaleDateString()} (AUTOMATIC)` : null],
@@ -1749,6 +1756,32 @@
   // an install prompt, kept for ABOUT > INSTALL APP; iPad installs from Share > Add to Home Screen.
   // Tauri WebView is the desktop shell — show DESKTOP SHELL instead of PWA NOT INSTALLED.
   Q.desktopShell = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
+  // UI density (density.js): COMPACT / STANDARD / CONTROL ROOM, this browser only. Default STANDARD in the
+  // desktop shell, COMPACT in a browser. Scales the chrome and the PLAYBACK boards through --ui-scale.
+  const DENSITY = window.QLXDensity;
+  Q.densityDefault = () => DENSITY.fallback(Q.desktopShell);
+  Q.density = () => DENSITY.resolve(store.get(DENSITY.KEY), Q.desktopShell);
+  Q.densitySet = () => DENSITY.valid(store.get(DENSITY.KEY));
+  Q.applyDensity = () => DENSITY.apply(document.documentElement, Q.density());
+  Q.setDensity = id => {
+    store.set(DENSITY.KEY, DENSITY.valid(id) ? id : null);
+    const d = Q.applyDensity();
+    Q.feedback(`DENSITY · ${DENSITY.PRESETS[d].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
+    Q.render?.(true);
+  };
+  Q.stepDensity = dir => Q.setDensity(DENSITY.step(Q.density(), dir));
+  Q.applyDensity();
+  // PLAYBACK minimum viewport (design phase 4). Below DENSITY.PLAY_MIN a non-blocking banner names the size; the
+  // playback page keeps its minimum width and scrolls rather than squeezing the boards. SETUP and EDIT are not affected.
+  Q.paintUndersize = () => {
+    const on = document.body.classList.contains('playback');
+    const text = on ? DENSITY.undersizeText(innerWidth, innerHeight, { full: !!Q.full, density: Q.density() }) : '';
+    let el = document.getElementById('undersize');
+    if (!text) { el?.remove(); return; }
+    if (!el) { el = h('div', { id: 'undersize', role: 'status', 'aria-live': 'polite' }); document.body.append(el); }
+    if (el.textContent !== text) el.textContent = text;
+  };
+  addEventListener('resize', () => Q.paintUndersize());
   Q.ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   Q.installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
   if (window.isSecureContext && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js').catch(() => {});

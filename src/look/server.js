@@ -14,6 +14,7 @@
 //
 // Options: --port=8080 --host=, --rosstalk=7788 --closures=7789 --osc=8000 (0 = off), --no-sacn, --unicast=ip[,ip@1+2,ip@3-6] (one or more receivers, each all universes or only those after @), --iface=,
 // --no-tsl, --no-sacn-monitor (or --sacn-monitor with --no-sacn), --no-viewer, --viewer-pack=dir, --state=file, --log=file, --setup-pin=nnnn (or QLX_SETUP_PIN), --setup-timeout=30 (minutes),
+// --outputs=file (SETUP > OUTPUTS bind store; default outputs.json in the data folder or beside the show; --iface seeds it the first time),
 // --https-port=8443, --no-https, --cert=file --key=file (own certificate), --tls-dir=dir (default ~/QLX/tls), --version.
 // Store (Launch, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
 // Pair (primary/backup, SETUP > PAIR, src/look/pair.js): --node=A|B --peer=host[:port] --pair-key=… (or QLX_PAIR_KEY)
@@ -35,6 +36,7 @@ import { loadShowFile, writeJsonAtomic, readJson } from './showfile.js';
 import { loadShow } from './show.js';
 import { LookEngine } from './engine.js';
 import { allFrames, SacnOutput } from './output.js';
+import { OutputsHost, PROFILES, PROTOCOLS } from './outputs.js';
 import { handleRossTalkLine, handleClosureInput, execAll } from './triggers.js';
 import { startRossTalk, startClosureUdp } from '../inputs.js';
 import { CommandLine } from './cli/commandline.js';
@@ -56,6 +58,7 @@ import { stationFile, stationDir, defaultStation } from '../stations.js';
 import { showFromStation } from './import-station.js';
 import { readImport, mergeShow, review, SECTIONS, detect, FORMATS } from './importers.js';
 import { keyCommand, companionSheet } from './deck.js';
+import { companionPageExport, companionDeckExport, companionPollExport, fileSlug } from './companion-export.js';
 import { VERSION, buildInfo, updateWatcher } from '../version.js';
 import { rawValues } from './program.js';
 import { PARAMS, classOf, rangeOf } from './params.js';
@@ -74,6 +77,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PUBLIC = path.join(ROOT, 'public');
 const ROOM_FILES = /^(editor\/(index\.html|editor\.js|model\.js)|room\.js|eos\.js|examples\/[a-z0-9-]+\.room\.json)$/;
 // Download names carry the date and the time (this computer's clock), so a new copy doesn't land on an old one.
+// The controller as Companion reaches it: ?base=, else this request's host (https behind a proxy that says so).
+const companionBase = (q, req) => (q.get('base') || `${String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()}://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
 const stamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 export function parseArgs(argv) {
@@ -248,6 +253,11 @@ export async function startLookServer(opts = {}) {
   const out = opts.sacn === false ? null : new SacnOutput({ show: engine.show, frame: () => { const now = engine.now(); engine.tick(now); return allFrames(engine.show, engine.resolved(now)); },
     unicast: opts.unicast || null, iface: opts.iface, onError: e => { health.sacnError = e.message; }, onPacket: mon ? buf => mon.ingest(buf, {}, { tap: true }) : null });
   if (mon && out) mon.ownCid = out.cid.toString('hex');
+  // SETUP > OUTPUTS: named targets, one socket per adapter (src/look/outputs.js). outputs.json beside the data folder
+  // (--data) or the show; --outputs=<file> names it. Machine settings: never in the show, never sent to a pair peer.
+  const outputs = new OutputsHost({ dir: opts.data || showDir, file: opts.outputs || null, iface: opts.iface || null, out,
+    adapters: opts.adapters || undefined, pollMs: opts.outputsPollMs ?? 5000, log, warn });
+  outputs.start();
   if (out?.targets) {
     health.unicast = out.unicast;
     log(`sACN unicast to ${out.targets.map(t => t.universes ? `${t.ip} (universes ${[...t.universes].join(', ')})` : `${t.ip} (all universes)`).join('; ')}`);
@@ -710,7 +720,7 @@ export async function startLookServer(opts = {}) {
     },
     // A trigger's stored commands as the line that types them (the TRIGGERS page shows lines, not JSON).
     'POST /api/print': (q, b) => ({ ok: true, lines: (Array.isArray(b.cmds) ? b.cmds.slice(0, 500) : []).map(c => (Array.isArray(c) ? c.map(x => safePrint(x)).join(' ; ') : safePrint(c))) }),
-    'GET /api/health': () => ({ ...health, now: Date.now(), sacn: out ? { ...out.stats, universes: Object.values(engine.show.spaces).flatMap(S => Object.keys(S.universes).map(Number)), rateHz: engine.show.output.rateHz } : { disabled: true },
+    'GET /api/health': () => ({ ...health, now: Date.now(), sacn: out ? { ...out.stats, universes: Object.values(engine.show.spaces).flatMap(S => Object.keys(S.universes).map(Number)), rateHz: engine.show.output.rateHz, outputs: outputs.view().summary } : { disabled: true },
       tsl: tsl ? { destinations: tsl.status, spaces: Object.values(engine.show.spaces).filter(S => S.tsl).map(S => S.id) } : { disabled: true }, clients: hub?.clients.size ?? 0, showFile: path.relative(ROOT, path.resolve(showPath)), warnings: warnings.length }),
     // Companion (generic HTTP / JSON): flat variables, one per thing a button wants to light up.
     // ---- Stream Decks (deck.js): a key press from Companion or RUN > DECK, the dials, the Companion build sheet ----
@@ -748,6 +758,31 @@ export async function startLookServer(opts = {}) {
       const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
       const base = (q.get('base') || `http://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
       return { download: { name: `companion-${d.id}.md`, type: 'text/markdown; charset=utf-8', body: companionSheet(engine.show, d.id, d, base) } };
+    },
+    // Companion 5.x import files: one deck page (page = 0-based), and the trigger that polls /api/companion for
+    // key feedback. key=1 adds the x-qlx-companion-key header, read from $(custom:qlx_key) on the Companion side.
+    'GET /api/deck/companion-export': (q, b, req) => {
+      const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
+      const n = Number(q.get('page') || 0);
+      if (!Number.isInteger(n) || !d.pages?.[n]) return { ok: false, message: 'NO SUCH PAGE' };
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      const name = `qlx-${fileSlug(d.id)}-p${n + 1}-${fileSlug(d.pages[n].name || '')}.companionconfig`;
+      return { download: { name, body: JSON.stringify(companionPageExport(engine.show, d.id, d, n, opts), null, 1) } };
+    },
+    // Every page of the deck in one Companion 'full' file (pages numbered from start=, default 1), with the tally
+    // poll trigger and the qlx custom variables.
+    'GET /api/deck/companion-export-all': (q, b, req) => {
+      const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
+      if (!d.pages?.length) return { ok: false, message: 'NO PAGES' };
+      const start = Number(q.get('start') || 1);
+      if (!Number.isInteger(start) || start < 1) return { ok: false, message: 'BAD START PAGE' };
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', start, build: `qlx ${VERSION}` };
+      const name = `qlx-${fileSlug(d.id)}-all-pages.companionconfig`;
+      return { download: { name, body: JSON.stringify(companionDeckExport(engine.show, d.id, d, opts), null, 1) } };
+    },
+    'GET /api/deck/companion-poll': (q, b, req) => {
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      return { download: { name: 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
     },
     'GET /api/companion': () => {
       const st = engine.status(), v = {};
@@ -1242,6 +1277,17 @@ export async function startLookServer(opts = {}) {
     },
     'POST /api/setup/lock': (q, b, req) => { sessions.delete(req.headers['x-qlx-setup']); return { ok: true, message: 'LOCKED' }; },
     // TOOLS > SETTINGS > APP: anyone reads them (every tablet uses them), only Setup changes them.
+    // SETUP > OUTPUTS. Reading is open (status); changes need the Setup PIN.
+    'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES }; },
+    'GET /api/outputs/devices': () => { outputs.refresh(true); return { ok: true, adapters: outputs.nics }; },
+    'GET /api/outputs/live': (q) => outputs.live(q.get('id') || ''),
+    'POST /api/outputs': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      const op = b?.set || {};
+      const r = outputs.edit(op.applyProfile === true ? { applyProfile: engine.show.showKind || engine.doc?.showKind || '' } : op);
+      if (r.ok) engine._log({ at: engine.now(), input: 'SETUP OUTPUTS', by: 'panel', cmd: null, ok: true, message: r.message });
+      return { ...r, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }) };
+    },
     'GET /api/settings': () => ({ ok: true, settings: appSettings, defs: APP_SETTINGS }),
     'POST /api/settings': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
@@ -1494,7 +1540,7 @@ export async function startLookServer(opts = {}) {
   const close = () => new Promise(ok => {
     clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); locations?.stop(); if (pair) { pair.close(); pair = null; }
     const stored = store ? store.flush() : Promise.resolve();
-    rt?.close(); cc?.close(); osc?.close(); out?.close(); mon?.close(); tsl?.close();
+    rt?.close(); cc?.close(); osc?.close(); outputs.stop(); out?.close(); mon?.close(); tsl?.close();
     for (const c of hub.clients) c.socket.destroy();
     secure?.closeAllConnections?.(); secure?.close();
     server.close(() => stored.then(ok, ok));
@@ -1517,7 +1563,7 @@ export function main(argv) {
   const store = a.data && typeof a.data === 'string' ? storeFromEnv(process.env, a.data) : (process.env.QLX_STORE ? (console.warn('QLX_STORE needs --data. Store off.'), null) : null);
   return startLookServer({
     show: a.show, station: a.station, data: a.data, store, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),
-    sacn: a['no-sacn'] ? false : undefined, sacnMonitor: a['no-sacn-monitor'] ? false : a['sacn-monitor'] ? true : undefined, viewer: a['no-viewer'] ? false : undefined, viewerPack: a['viewer-pack'] ?? process.env.QLX_VIEWER_PACK, tsl: a['no-tsl'] ? false : undefined, unicast: a.unicast, iface: a.iface, state: a.state, log: a.log,
+    sacn: a['no-sacn'] ? false : undefined, sacnMonitor: a['no-sacn-monitor'] ? false : a['sacn-monitor'] ? true : undefined, viewer: a['no-viewer'] ? false : undefined, viewerPack: a['viewer-pack'] ?? process.env.QLX_VIEWER_PACK, tsl: a['no-tsl'] ? false : undefined, unicast: a.unicast, iface: a.iface, outputs: typeof a.outputs === 'string' ? a.outputs : undefined, state: a.state, log: a.log,
     node: a.node, peer: a.peer, pairKey: a['pair-key'] ?? process.env.QLX_PAIR_KEY,
     setupPin: a['setup-pin'] ?? process.env.QLX_SETUP_PIN, setupTimeout: a['setup-timeout'], updateCheck: !a['no-update-check'],
     // HTTPS on by default beside HTTP: --no-https, --https-port=8443, --cert=… --key=… (own certificate), --tls-dir=…
