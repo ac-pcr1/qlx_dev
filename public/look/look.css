@@ -156,7 +156,7 @@ html[data-cmdchips=off] #cmdac{display:none!important}
 #cmdac button:hover,#cmdac button[aria-selected=true]{background:#12263d;color:#cfe4ff}
 #cmdac button:last-child{border-bottom:0}
 #cmdac .ac-prefix{opacity:var(--cmdac-prefix);font-weight:500;text-transform:uppercase}
-/* Popups share one opacity (TOOLS > SETTINGS > POPUP OPACITY, --pop): command chips, dialogs, menus and toasts. */
+/* Panels share one opacity (SETUP > USER > PANEL OPACITY, --pop): command chips, dialogs, menus and toasts. */
 :root{--pop:100%}
 dialog{background:color-mix(in srgb,var(--p2) var(--pop),transparent);backdrop-filter:blur(6px)}
 .toast{background:color-mix(in srgb,var(--p3) var(--pop),transparent);backdrop-filter:blur(6px)}
@@ -1380,11 +1380,12 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 .olive-grid{display:grid;grid-template-columns:repeat(32,10px);grid-auto-rows:10px;gap:1px}
 .olive-grid i{display:block;background:var(--live,#3ddc84);opacity:.04}
 
-/* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
-   --ui-scale on <html>: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2. Scales the chrome and the PLAYBACK boards;
-   other pages keep compact sizes. Every size below is its COMPACT size times --ui-scale, so COMPACT reproduces the
-   pre-density sizes and the larger steps scale keys, tiles, tabs and the TAKE row by the same factor. */
-:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
+/* ---------- UI size (density.js, SETUP > USER > PREFERENCES > SIZE) ----------
+   --ui-scale on <html>: SMALL 1, NORMAL 1.5, LARGE (CONTROL ROOM) 2. Scales the chrome, the command bar and the
+   PLAYBACK boards, small action buttons included; other pages keep compact sizes. Every size below is its SMALL size
+   times --ui-scale, so SMALL reproduces the pre-density sizes and the larger steps scale keys, tiles, tabs, pills
+   and the TAKE row by the same factor. */
+:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--cmd-h:calc(86px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
 html[data-density="compact"]{--take-h:0px}
 html{font-size:calc(14px * var(--ui-scale,1))}
 /* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
@@ -1405,6 +1406,30 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 #linkchip{min-height:var(--tool-h);font-size:.7143rem}
 #linkchip::before{width:.5rem;height:.5rem}
 #panelclock{font-size:.7143rem}
+#prog{font-size:.7857rem;padding:.2143rem .5714rem}
+.crumbs{font-size:.7857rem}
+#top .decksel .k,.chipm{font-size:.7143rem}
+/* command bar (and its chips, tally and details panel) follows the chrome: rem = the SMALL px size / 14. Its ENTER,
+   CLEAR LINE, ? and space picker grow with the field, so no small action button is left behind. */
+#cmd{height:var(--cmd-h)}
+html[data-cmdpanel=on] #cmd .cmdwrap{font-size:1.0714rem}
+#cmd input{height:2.8571rem;padding:0 .8571rem;font-size:1.0714rem}
+#cmd button{height:3.1429rem;padding:0 .8571rem;font-size:.7857rem}
+#cmd .cmdrow button.cmdsub{height:2.2857rem;padding:0 .7143rem;font-size:.7857rem}
+#cmd .cmdrow #cmdhelp{width:2.2857rem;font-size:1rem}
+#cmd .cmdrow #cmdmore{width:1.4286rem;height:2.8571rem;font-size:1.4286rem}
+#cmd select{height:2.8571rem;font-size:.7857rem}
+#cmd #cmdspace{height:2.2857rem;max-width:11.4286rem;font-size:.7857rem}
+#cmd .cmdinfo{height:1.2857rem;font-size:.7857rem}
+#cmd .tag{font-size:.7143rem;padding:.1429rem .4286rem}
+html[data-cmdpanel=on] #cmdpanel{grid-auto-rows:1.5714rem;font-size:.7857rem}
+#cmdpanel .cplbl{font-size:.7143rem}
+#cmdpanel .cprun{height:1.5714rem;font-size:.7143rem}
+#cmdac button{min-height:1.8571rem;font-size:.7857rem}
+#cmdcompact{font-size:.7857rem}
+.rowmenu{min-width:14.2857rem}
+.rowmenu button{padding:.6429rem .8571rem;font-size:.7857rem}
+.toast{font-size:.8571rem}
 /* PLAYBACK space filter row (PLAYBACK · spaces · FULL SCREEN) */
 .playpage #pfilter{font-size:1rem}
 .playpage #pfilter .hd{font-size:.7857rem}
@@ -1413,6 +1438,7 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 /* PLAYBACK zone A: space and tally */
 .board .bh{font-size:calc(13px * var(--ui-scale,1))}
 .board .airbtn,.board .safebtn{font-size:calc(10px * var(--ui-scale,1));padding:calc(4px * var(--ui-scale,1)) calc(9px * var(--ui-scale,1))}
+.board .bh .tag{font-size:calc(10px * var(--ui-scale,1));padding:calc(2px * var(--ui-scale,1)) calc(6px * var(--ui-scale,1))}
 /* zone B: PROGRAM / NEXT */
 .shot-status{font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.3cqi * var(--ui-scale,1)),calc(18px * var(--ui-scale,1)))}
 /* zone C: looks + TAKE / BACK / RELEASE */
@@ -1480,7 +1506,7 @@ body.playback .playpage{min-width:1024px;box-sizing:border-box}
   padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
   color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 body.full #undersize{top:6px}
-/* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
+/* When a board's looks run past the bottom of the window (many looks, or a large SIZE), the TAKE / BACK / RELEASE row
    stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
 body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
 body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
@@ -1522,3 +1548,8 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
 .locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
 .locpage label input{vertical-align:middle}
+/* SETUP > USER > SIZE: each button shows its scale; LARGE also reads CONTROL ROOM. */
+.density-seg button{display:inline-flex;align-items:baseline;gap:6px}
+.density-seg .dscale{font-size:.85em;color:var(--dim)}
+.density-seg .dnote{font-size:.8em;letter-spacing:.06em;color:var(--dim)}
+.density-seg button.sel .dscale,.density-seg button.sel .dnote{color:inherit;opacity:.8}

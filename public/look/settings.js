@@ -77,16 +77,18 @@
       operatorRow());
   }
 
-  // This browser only (localStorage qlx.ui.density). Default: STANDARD in the desktop shell, COMPACT in a browser.
+  // This browser only (localStorage qlx.ui.density). Default: NORMAL in the desktop shell, SMALL in a browser.
+  // Each button shows its scale, so LARGE (CONTROL ROOM) reads as the big one.
   function densityRow() {
     const D = window.QLXDensity, cur = Q.density(), own = Q.densitySet();
-    const def = D.PRESETS[Q.densityDefault()].label;
+    const def = D.PRESETS[Q.densityDefault()].name;
     return h('div', { class: 'setrow' },
-      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.50, CONTROL ROOM 2.00. Ctrl+Alt+= / - / 0')),
-      h('div', { class: 'seg density-seg', role: 'group', 'aria-label': 'UI density' }, D.ORDER.map(id => h('button', {
-        class: cur === id ? 'sel' : '', 'aria-pressed': String(cur === id), 'data-density': id,
+      h('div', { class: 'setlab' }, h('b', {}, 'SIZE'), h('span', { class: 'dim' }, 'Whole UI. LARGE is CONTROL ROOM. Ctrl+Alt+= larger, Ctrl+Alt+- smaller, Ctrl+Alt+0 default')),
+      h('div', { class: 'seg density-seg', role: 'group', 'aria-label': 'UI size' }, D.ORDER.map(id => h('button', {
+        class: cur === id ? 'sel' : '', 'aria-pressed': String(cur === id), 'data-density': id, title: D.PRESETS[id].name,
         onclick: () => { if (cur !== id || !own) { Q.setDensity(id); redraw(true); } },
-      }, D.PRESETS[id].label))),
+      }, D.PRESETS[id].label, h('span', { class: 'dscale' }, `×${D.PRESETS[id].scale}`),
+        id === 'control-room' ? h('span', { class: 'dnote' }, 'CONTROL ROOM') : null))),
       h('div', { class: 'setsrc' },
         own ? h('button', { class: 'mini', title: `Back to the default (${def})`, onclick: () => { Q.setDensity(null); redraw(true); } }, 'DEFAULT')
           : h('span', { class: 'tag dim', title: `Default here: ${def}` }, 'DEFAULT')));

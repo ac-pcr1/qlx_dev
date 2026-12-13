@@ -1,12 +1,15 @@
-// QLX UI density (SETUP > USER > PREFERENCES > SIZE). One --ui-scale on <html> scales the chrome and the
-// PLAYBACK boards; other pages keep their compact sizes. Kept per browser in localStorage qlx.ui.density.
-// Default: STANDARD in the desktop shell, COMPACT in a browser. Loaded before app.js; node tests read it too.
+// QLX UI size (SETUP > USER > PREFERENCES > SIZE). One --ui-scale on <html> scales the chrome, the PLAYBACK
+// boards and the small action buttons on every page. Kept per browser in localStorage qlx.ui.density.
+// Shown as a plain scale: SMALL ×1, NORMAL ×1.5, LARGE ×2 (CONTROL ROOM). Ids stay compact / standard /
+// control-room so stored picks keep working. Default: NORMAL in the desktop shell, SMALL in a browser.
+// Loaded before app.js; node tests read it too.
 (root => {
   const KEY = 'qlx.ui.density';
   const PRESETS = {
-    compact: { label: 'COMPACT', scale: 1 },
-    standard: { label: 'STANDARD', scale: 1.5 },
-    'control-room': { label: 'CONTROL ROOM', scale: 2 },
+    // label: the button. name: feedback, ABOUT and hints (says which one is CONTROL ROOM).
+    compact: { label: 'SMALL', name: 'SMALL', scale: 1 },
+    standard: { label: 'NORMAL', name: 'NORMAL', scale: 1.5 },
+    'control-room': { label: 'LARGE', name: 'LARGE · CONTROL ROOM', scale: 2 },
   };
   const ORDER = Object.keys(PRESETS);
   const valid = id => Object.prototype.hasOwnProperty.call(PRESETS, id);
@@ -29,7 +32,7 @@
   // Banner text, or '' when the window is big enough.
   const undersizeText = (w, h, { full = false, density = 'compact' } = {}) => {
     if (!undersize(w, h)) return '';
-    const fixes = ['WIDEN', ...(full ? [] : ['FULL SCREEN']), ...(density !== 'compact' ? ['LOWER DENSITY'] : [])];
+    const fixes = ['WIDEN', ...(full ? [] : ['FULL SCREEN']), ...(density !== 'compact' ? ['SMALLER SIZE'] : [])];
     return `WINDOW ${Math.round(w)}×${Math.round(h)} · PLAYBACK MIN ${PLAY_MIN.w}×${PLAY_MIN.h} · ${fixes.join(' / ')}`;
   };
   root.QLXDensity = Object.freeze({ KEY, PRESETS, ORDER, valid, fallback, resolve, scaleOf, apply, step, PLAY_MIN, undersize, undersizeText });

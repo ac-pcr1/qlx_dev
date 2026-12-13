@@ -106,8 +106,8 @@ export const KEYS = [['F1 or ?', 'help (this panel)'], ['command ?  or  command 
   ['Shift+Backspace', 'clear the command line (same as Escape / CLEAR)'],
   ['Click / Ctrl+click / Shift+click', 'select one, toggle one, select the range'], ['ONE / ADD / THRU', 'the same three, for a touch screen'],
   ['Ctrl+Alt+F', 'FULL SCREEN playback on / off (Escape leaves)'],
-  ['Ctrl+Alt+= / Ctrl+Alt+-', 'DENSITY up / down: COMPACT, STANDARD, CONTROL ROOM (panel only, this browser)'],
-  ['Ctrl+Alt+0', 'DENSITY back to DEFAULT (STANDARD in the desktop app, COMPACT in a browser)'],
+  ['Ctrl+Alt+= / Ctrl+Alt+-', 'SIZE larger / smaller: SMALL, NORMAL, LARGE (CONTROL ROOM) (panel only, this browser)'],
+  ['Ctrl+Alt+0', 'SIZE back to DEFAULT (NORMAL in the desktop app, SMALL in a browser)'],
   ['Enter', 'run the line (an invalid line does not send)'], ['Enter on an empty line', 'recall the last line'], ['Any letter or number', 'typing from anywhere goes to the command line'],
   ...KEY_MAP];
 

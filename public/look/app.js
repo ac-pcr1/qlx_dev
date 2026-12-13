@@ -1083,7 +1083,7 @@
     }
     const w = $('#top')?.clientWidth || 0;
     if (w <= 0) return;
-    // The chrome grows with DENSITY, so the widths that tuck the LINK chip grow with it.
+    // The chrome grows with SIZE, so the widths that tuck the LINK chip grow with it.
     const k = navScale();  // 1 + (scale - 1) / 2: only part of the bar grows with the scale
     if (linkChipInBar && w < LINK_BAR_HIDE_TOP * k) linkChipInBar = false;
     else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP * k) linkChipInBar = true;
@@ -1779,7 +1779,7 @@
       $('#abapp').replaceChildren(h('div', { class: 'hd' }, 'HTTPS AND APP'),
         kv([['THIS PAGE', location.protocol === 'https:' ? 'HTTPS' : 'HTTP'], ['APP', appStatus],
           ['VIEWPORT', `${innerWidth}×${innerHeight} @ ${Math.round(devicePixelRatio * 100) / 100}X`],
-          ['DENSITY', `${window.QLXDensity.PRESETS[Q.density()].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
+          ['SIZE', `${window.QLXDensity.PRESETS[Q.density()].name}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
           ['HTTPS', t ? (t.port ? base : `OFF: ${String(t.error || '').toUpperCase()}`) : 'OFF (--no-https)'],
           ['CERTIFICATE', t ? (t.own ? `OWN: ${t.ca}` : t.ca) : null], ['CA SHA-256', t?.fingerprint], ['NAMES', t?.names?.join(', ')],
           ['RENEWS', t?.expires && !t.own ? `BY ${new Date(Date.parse(t.expires) - 30 * 864e5).toLocaleDateString()} (AUTOMATIC)` : null],
@@ -1811,8 +1811,8 @@
   // an install prompt, kept for ABOUT > INSTALL APP; iPad installs from Share > Add to Home Screen.
   // Tauri WebView is the desktop shell — show DESKTOP SHELL instead of PWA NOT INSTALLED.
   Q.desktopShell = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
-  // UI density (density.js): COMPACT / STANDARD / CONTROL ROOM, this browser only. Default STANDARD in the
-  // desktop shell, COMPACT in a browser. Scales the chrome and the PLAYBACK boards through --ui-scale.
+  // UI size (density.js): SMALL / NORMAL / LARGE (CONTROL ROOM), this browser only. Default NORMAL in the
+  // desktop shell, SMALL in a browser. Scales the chrome, PLAYBACK and small action buttons through --ui-scale.
   const DENSITY = window.QLXDensity;
   Q.densityDefault = () => DENSITY.fallback(Q.desktopShell);
   Q.density = () => DENSITY.resolve(store.get(DENSITY.KEY), Q.desktopShell);
@@ -1821,7 +1821,7 @@
   Q.setDensity = id => {
     store.set(DENSITY.KEY, DENSITY.valid(id) ? id : null);
     const d = Q.applyDensity();
-    Q.feedback(`DENSITY · ${DENSITY.PRESETS[d].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
+    Q.feedback(`SIZE · ${DENSITY.PRESETS[d].name}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
     Q.render?.(true);
   };
   Q.stepDensity = dir => Q.setDensity(DENSITY.step(Q.density(), dir));
