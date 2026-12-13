@@ -11,7 +11,8 @@
 
   // The deck as a rack unit: dials at the ends (Studio: one each side; Plus: four under the keys), keys in the model's grid.
   // onMove(from, to): drag a key onto another (pointer events: mouse, pen, touch). A drag never counts as a tap.
-  function rack(model, keys, { live = () => false, sel = null, onKey, onMove, dials = [] } = {}) {
+  // onMenu(i, key): a key's right-click / long-press items (context-menu.js); a drag cancels the long press.
+  function rack(model, keys, { live = () => false, sel = null, onKey, onMove, onMenu = null, dials = [] } = {}) {
     const M = L.MODELS[model], show = showFor();
     let drag = null, over = null;
     const target = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.dkey[data-k]');
@@ -37,8 +38,11 @@
           },
           onpointercancel: () => { if (drag) drag.el.classList.remove('dragging'); drag = null; mark(null); },
         } : {};
+        const menu = onMenu ? Q.contextMenu(() => onMenu(i, key)) : {};
+        const both = Object.fromEntries([...new Set([...Object.keys(drags), ...Object.keys(menu)])].map(k =>
+          [k, drags[k] && menu[k] ? e => { drags[k](e); menu[k](e); } : drags[k] || menu[k]]));
         return h('button', { class: cls, 'data-k': i, title: key ? `${L.ACTIONS[key.do]}: ${L.keyLabel(show, key)}` : `Key ${i + 1}: empty`, style: key?.color ? { '--kc': key.color } : {},
-          ...drags, onclick: e => { if (e.currentTarget.dataset.dragged) { delete e.currentTarget.dataset.dragged; return; } onKey?.(i, key); } },
+          ...both, onclick: e => { if (e.currentTarget.dataset.dragged) { delete e.currentTarget.dataset.dragged; return; } onKey?.(i, key); } },
           key ? [h('b', {}, U(L.keyLabel(show, key))), h('small', {}, L.keySub(show, key))] : h('small', {}, String(i + 1)));
       }));
     const dial = d => h('div', { class: 'ddial' }, h('div', { class: 'knob' }, d.label || ''), h('div', { class: 'ptr' }, d.text || ''), d.buttons || null);
@@ -291,7 +295,11 @@
           h('div', { class: 'drackwrap' }, rack(d.model, pg.keys, { sel: sKey, onKey: i => {
             if (sKey !== i) Q.feedback(`DECK EDITOR · KEY ${i + 1}`);
             sKey = i; redraw();
-          }, onMove: (from, to) => {
+          // Right-click / long press: the inspector's own actions for that key (tap selects; CLEAR KEY is below).
+          }, onMenu: (i, k) => [
+            { label: 'EDIT', run: () => { sKey = i; redraw(); } },
+            ...(k ? [{ label: 'CLEAR KEY', danger: true, run: () => { sKey = i; setKey(null); } }] : []),
+          ], onMove: (from, to) => {
             const swap = !!pg.keys[to];
             pg.keys = L.moveKey(pg.keys, from, to); sKey = to;
             draftChange(`KEY ${from + 1} ${swap ? '⇄' : '→'} KEY ${to + 1}`);
