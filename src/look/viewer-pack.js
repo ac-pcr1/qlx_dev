@@ -17,7 +17,7 @@
 //                                     "type": "...", "label": "..." } } }        optional
 //
 // A pack is local to the box (it can hold a building model that is not public): --viewer-pack=dir, QLX_VIEWER_PACK,
-// <--data>/viewer, ~/QLX/viewer/<station>, or ~/QLX/viewer, the first that exists and matches the station/show.
+// <show>.viewer beside the show file (where IMPORT and the room editor write one), <--data>/viewer, ~/QLX/viewer/<station>, or ~/QLX/viewer, the first that exists and matches the station/show.
 // tools/kgo3d-viewer-pack.js makes one from a kgo3D checkout (--station=<id> stamps the pack).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,6 +51,7 @@ export function viewerPackDir(opts = {}, ctx = {}) {
   const home = path.join(os.homedir(), 'QLX', 'viewer');
   const tries = [
     opts.viewerPack,
+    opts.showPack,
     opts.data && path.join(opts.data, 'viewer'),
     station ? path.join(home, station) : null,
     // Legacy ~/QLX/viewer only when not forced off by an explicit empty viewerPack, and not when --data is set

@@ -46,6 +46,7 @@ import { WsHub } from '../ws.js';
 import { SacnMonitor } from '../sacn-monitor.js';
 import { viewerPackDir, viewerPackInfo, VIEWER_PACK_FILES } from './viewer-pack.js';
 import { liveFixtures } from './live.js';
+import { roomTools, readRoom, writePack } from './viewer-room.js';
 import { boxTls, fileTls } from '../tls.js';
 import { TslOut, umdFor } from '../tsl.js';
 import { stationFile, stationDir, defaultStation } from '../stations.js';
@@ -65,6 +66,7 @@ import { openTriggerLog, logCsv } from './log-file.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PUBLIC = path.join(ROOT, 'public');
+const ROOM_FILES = /^(editor\/(index\.html|editor\.js|model\.js)|room\.js|eos\.js|examples\/[a-z0-9-]+\.room\.json)$/;
 // Download names carry the date and the time (this computer's clock), so a new copy doesn't land on an old one.
 const stamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
@@ -208,12 +210,34 @@ export async function startLookServer(opts = {}) {
   out?.start();
   // Studio viewer: an optional add-on. Nothing in the engine or the panel depends on it; it is a page that reads the
   // same level feed as any client. Off with --no-viewer, or when public/viewer is not installed (a build without it).
-  // Viewer pack: --viewer-pack=dir, QLX_VIEWER_PACK, <--data>/viewer, ~/QLX/viewer/<station>, or ~/QLX/viewer.
+  // Viewer pack: --viewer-pack=dir, QLX_VIEWER_PACK, <show>.viewer, <--data>/viewer, ~/QLX/viewer/<station>, or ~/QLX/viewer.
   // Packs may stamp station / showName so e.g. the KGO Studio pack only applies on the KGO station.
+  // The room builder (tools/room, part of the add-on) makes one from an Eos import or the room editor, into
+  // <show>.viewer unless the pack in use was itself built from a room.
   const viewerOn = opts.viewer !== false && fs.existsSync(path.join(PUBLIC, 'viewer', 'index.html'));
+  const showPack = `${base}.viewer`;
+  let savedPack = null; // the pack the room editor or an import last wrote: shown until the server restarts
   const packCtx = () => ({ station, showName: engine.show?.name });
-  const resolvePackDir = () => (viewerOn ? viewerPackDir({ ...opts, station }, packCtx()) : null);
+  const resolvePackDir = () => {
+    if (!viewerOn) return null;
+    if (savedPack && fs.existsSync(path.join(savedPack, 'rig.json'))) return savedPack;
+    return viewerPackDir({ ...opts, station, showPack }, packCtx());
+  };
   let packDir = resolvePackDir();
+  const rooms = viewerOn ? await roomTools(ROOT).catch(e => { warn(`room builder: ${e.message}`); return null; }) : null;
+  // Written into the pack in use only when it was built from a room (room.json); a pack made some other way (the KGO
+  // model) is never overwritten: the new one goes to <show>.viewer.
+  const roomDir = () => (packDir && readRoom(packDir) ? packDir : showPack);
+  // A new pack from a room spec, written where the viewer reads it; the files it replaces kept in .prev.
+  const savePack = spec => {
+    const p = rooms.packFromRoom(spec, engine.doc);
+    if (p.problems.length) return { ok: false, message: `ROOM: ${p.problems.slice(0, 3).join('; ').toUpperCase()}`, problems: p.problems };
+    const dir = roomDir();
+    writePack(dir, { room: spec, rig: p.rig, glb: p.glb });
+    savedPack = packDir = path.resolve(dir);
+    hub?.broadcast?.({ type: 'viewer', pack: viewerPackInfo(packDir) });
+    return { ok: true, fixtures: Object.keys(p.rig.fixtures || {}).length, notes: p.notes };
+  };
   const tsl = opts.tsl === false ? null : new TslOut();
   let tslForce = 0;
   const tslTargets = () => {
@@ -783,17 +807,26 @@ export async function startLookServer(opts = {}) {
     },
     'POST /api/import/read': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
-      const name = String(b.name || 'file').slice(0, 200), buf = Buffer.from(String(b.data || ''), 'base64');
-      if (!buf.length) return { ok: false, message: 'EMPTY FILE' };
+      // One file (name, data), or several read together (files: [{ name, data }]): an Eos CSV export with its .asc.
+      const many = Array.isArray(b.files) ? b.files.slice(0, 4).map(f => ({ name: String(f?.name || 'file').slice(0, 200), buf: Buffer.from(String(f?.data || ''), 'base64') })) : [];
+      const name = many.length ? many.map(f => f.name).join(' + ') : String(b.name || 'file').slice(0, 200);
+      const buf = many.length ? many[0].buf : Buffer.from(String(b.data || ''), 'base64');
+      if (!buf.length || many.some(f => !f.buf.length)) return { ok: false, message: 'EMPTY FILE' };
       let imp;
-      try { imp = readImport({ name, buf, options: b.options || {}, current: engine.doc }); } catch (e) { return { ok: false, message: String(e.message).toUpperCase() }; }
+      try { imp = readImport({ name: many.length ? many[0].name : name, buf, files: many.slice(1), options: b.options || {}, current: engine.doc }); } catch (e) { return { ok: false, message: String(e.message).toUpperCase() }; }
+      // The viewer room from the same Eos ASCII (Augment3d positions). Only with the viewer add-on installed.
+      if (rooms && imp.asc) {
+        try { imp.room = rooms.roomFromAsc(imp.asc, { spaceId: (imp.spaces || [])[0] || 'space', name: imp.title || null }); } catch (e) { imp.room = { spec: null, placed: 0, notes: [`room: ${e.message}`] }; }
+      }
+      delete imp.asc;
       for (const [k, v] of imports) if (Date.now() - v.at > 30 * 60_000) imports.delete(k);
       while (imports.size >= 5) imports.delete(imports.keys().next().value);
       const id = crypto.randomUUID();
       imports.set(id, { ...imp, name, at: Date.now() });
       const mode = imp.whole ? 'replace' : 'merge';
       const sections = SECTIONS.filter(s => imp.show[s] && typeof imp.show[s] === 'object' && Object.keys(imp.show[s]).length);
-      return { ok: true, id, name, format: imp.format, label: imp.label, report: imp.report, options: imp.options || {}, whole: !!imp.whole, spaces: imp.spaces || [], sections, mode,
+      const room = imp.room ? { placed: imp.room.placed, notes: imp.room.notes.slice(0, 8), replaces: packDir ? (readRoom(packDir) ? 'room' : 'pack') : null } : null;
+      return { ok: true, id, name, format: imp.format, label: imp.label, report: imp.report, options: imp.options || {}, whole: !!imp.whole, spaces: imp.spaces || [], sections, mode, room,
         review: review(engine.doc, mergeShow(engine.doc, imp, { mode, sections, spaces: imp.spaces || [] })) };
     },
     'POST /api/import/review': (q, b, req) => {
@@ -809,8 +842,14 @@ export async function startLookServer(opts = {}) {
       if (o.mode === 'new' && !o.spaceName) return { ok: false, message: 'NAME THE SPACE FIRST (FOR EXAMPLE STUDIO, CHAPEL, STAGE)' };
       const kept = snapshot(engine.doc, `before import ${imp.name}`);
       const r = engine.replaceDoc(mergeShow(engine.doc, imp, o), `IMPORTED ${imp.label.toUpperCase()}`, { keepUndo: o.mode === 'merge' || o.mode === 'sync' });
-      if (r.ok) imports.delete(b.id);
-      return r.ok ? { ...r, kept } : r;
+      if (!r.ok) return r;
+      imports.delete(b.id);
+      // The viewer room built from the same files: saved as the show's viewer pack (<show>.viewer) unless unticked.
+      let viewer = null;
+      if (rooms && imp.room?.spec && b.room !== false) {
+        try { viewer = savePack(imp.room.spec); } catch (e) { viewer = { ok: false, message: `ROOM: ${String(e.message).toUpperCase()}` }; }
+      }
+      return { ...r, kept, viewer };
     },
     // ---- kiosks: keys (Setup PIN) ----
     'GET /api/kiosk/keys': (q, b, req) => (isSetup(req) ? { ok: true, keys: Object.fromEntries(Object.keys(access?.kiosks || {}).map(id => [id, true])) } : { ok: false, setup: false, message: 'SETUP LOCKED' }),
@@ -939,7 +978,8 @@ export async function startLookServer(opts = {}) {
     'GET /api/viewer': () => {
       if (!viewerOn) return { ok: false, message: 'VIEWER OFF' };
       packDir = resolvePackDir();
-      return { ok: true, pack: viewerPackInfo(packDir), station: station != null ? String(station) : null, plain: true };
+      return { ok: true, pack: viewerPackInfo(packDir), station: station != null ? String(station) : null, plain: true,
+        room: !!rooms, roomFile: !!readRoom(roomDir()), glbOnly: !!packDir && !readRoom(packDir) };
     },
     // STAGE plan placement on the show file: map { x, y } plus optional trim (ft, head height) and aim (degrees).
     // Setup PIN required. 3D drag in the viewer is deferred; this is the supported edit path.
@@ -967,6 +1007,14 @@ export async function startLookServer(opts = {}) {
       const r = engine.replaceDoc(doc, 'VIEWER MAP', { keepUndo: true });
       if (!r.ok) return r;
       return { ok: true, message: r.message || 'MAP SAVED', fixtures: Object.fromEntries(Object.keys(maps).map(id => [id, engine.show.fixtures[id]?.map || null])) };
+    },
+    // The room the plan editor opens (/viewer/room/editor/), and its SAVE: rebuilds rig.json + model.glb in place.
+    'GET /api/viewer/room': () => (rooms ? { ok: true, room: readRoom(roomDir()), show: engine.show.name || '' } : { ok: false, message: 'ROOM EDITOR NOT INSTALLED' }),
+    'POST /api/viewer/room': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      if (!rooms) return { ok: false, message: 'ROOM EDITOR NOT INSTALLED' };
+      if (!b.room || typeof b.room !== 'object') return { ok: false, message: 'NO ROOM' };
+      try { return savePack(b.room); } catch (e) { return { ok: false, message: `ROOM: ${String(e.message).toUpperCase()}` }; }
     },
     'POST /api/about/check': async () => { await updates.check(); return { ok: true, ...about() }; },
     'GET /api/setup/whoami': (q, b, req) => ({ setup: isSetup(req), pinSet: pinSet() }),
@@ -1050,6 +1098,17 @@ export async function startLookServer(opts = {}) {
       if (url.pathname === '/sacn' || url.pathname === '/sacn/') return serveFile(res, 'sacn/index.html');
       if (!viewerOn && /^\/viewer(\/|$)/.test(url.pathname)) return send(res, 404, 'not found', 'text/plain');
       if (url.pathname === '/viewer' || url.pathname === '/viewer/') return serveFile(res, 'viewer/index.html');
+      // The plan editor (tools/room) under /viewer/room/: a fixed list of its files, only when it is installed.
+      const rm = url.pathname.match(/^\/viewer\/room(?:\/(.*))?$/);
+      if (rm) {
+        if (!rm[1] || rm[1] === 'editor') { res.writeHead(302, { location: '/viewer/room/editor/' }); return res.end(); }
+        const rel = rm[1] === 'editor/' ? 'editor/index.html' : rm[1];
+        if (!rooms || !ROOM_FILES.test(rel)) return send(res, 404, 'not found', 'text/plain');
+        return fs.readFile(path.join(ROOT, 'tools', 'room', rel), (e, data) => {
+          if (e) return send(res, 404, 'not found', 'text/plain');
+          res.writeHead(200, { 'content-type': MIME[path.extname(rel)] || 'application/octet-stream', 'cache-control': 'no-cache' }); res.end(data);
+        });
+      }
       // The viewer pack: two fixed file names from the pack folder, nothing else from it.
       const pk = url.pathname.match(/^\/viewer\/pack\/([a-z.]+)$/);
       if (pk) {
