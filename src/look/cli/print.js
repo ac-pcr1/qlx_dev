@@ -162,6 +162,7 @@ function fieldsText(s) {
     if (t.delay != null) out.push(`DELAY ${fmt(t.delay)}`);
   }
   if (s.tags) out.push(`TAG ${s.tags.join(' ')}`.trim());
+  if (s.archived !== undefined) out.push(s.archived ? 'ARCHIVE' : 'UNARCHIVE');
   if (s.priority != null) out.push(`PRIORITY ${s.priority}`);
   if (s.merge) out.push(s.merge.toUpperCase());
   if (s.in != null) out.push(`IN ${fmt(s.in)}`);

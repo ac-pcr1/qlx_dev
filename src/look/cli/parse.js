@@ -23,7 +23,7 @@
 //              | SAFE [ALL] [OFF] | GM [ALL] level [TIME t] | BLACKOUT [ALL] [OFF] | ONAIR [ALL] [OFF]
 //   house     := CLEAR [MANUAL | PROGRAMMER] | DELETE object | DELETE CHANNEL ref | COPY object TO name | LABEL object text | HELP [topic]
 //              | HOME (PROFILE type | FIX id) param (value | DEFAULT)      the home palette's setpoints
-//   field     := LOOK: TIME t | DELAY t | TAG word... | LABEL text (last)
+//   field     := LOOK: TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text (last)
 //                OVERLAY: PRIORITY n | LTP | HTP | IN t | OUT t | EXCLUSIVE [name] | HIT [hold]
 //                         | RETRIGGER RESTART|IGNORE|STACK | LABEL text (last)
 //                FX: WAVE | CHASE | RANDOM | PARAM p | SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW | LOW n | HIGH n | SIZE n
@@ -637,7 +637,7 @@ export function parse(line, ctx, show) {
       if (kind === 'fx') return fxFields();
       const set = {};
       const L = kind === 'look';
-      const isField = k => (L ? ['TIME', 'DELAY', 'TAG', 'LABEL'] : ['PRIORITY', 'LTP', 'HTP', 'IN', 'OUT', 'EXCLUSIVE', 'HIT', 'RETRIGGER', 'LABEL']).includes(k);
+      const isField = k => (L ? ['TIME', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'LABEL'] : ['PRIORITY', 'LTP', 'HTP', 'IN', 'OUT', 'EXCLUSIVE', 'HIT', 'RETRIGGER', 'LABEL']).includes(k);
       const opt = () => (!end() && !isField(pw()) ? next() : null);
       while (!end()) {
         const k = pw();
@@ -651,6 +651,7 @@ export function parse(line, ctx, show) {
           const upT = typeof t === 'number' ? t : t.up ?? t.down;
           set.timing = { ...(set.timing || {}), intensity: t, color: upT, other: upT };
         } else if (k === 'DELAY') { const v = opt(); set.timing = { ...(set.timing || {}), delay: v == null ? 0 : seconds(v) }; }
+        else if (k === 'ARCHIVE' || k === 'UNARCHIVE') set.archived = k === 'ARCHIVE';
         else if (k === 'TAG') { const tags = []; while (!end() && !isField(pw())) tags.push(next().toLowerCase()); set.tags = tags; }
         else if (k === 'PRIORITY') { const v = next(); if (v == null || !/^-?\d+$/.test(v)) fail(`BAD PRIORITY ${(v ?? '').toUpperCase()}`.trim()); set.priority = +v; }
         else if (k === 'LTP' || k === 'HTP') set.merge = k.toLowerCase();
@@ -931,7 +932,7 @@ let KNOWN = null;
 const known = () => (KNOWN ||= new Set([...KEYWORDS, ...Object.keys(ALIAS), ...PARAM_WORDS, 'INTENSITY', ...FX_TYPE_WORDS].map(s => s.toUpperCase())));
 const KEYWORDS = ['CH', 'GROUP', 'FIX', 'THRU', 'AT', 'FULL', 'OUT', 'TIME', 'XY', 'CP', 'IP', 'PR', 'PALETTE', 'RECORD', 'UPDATE', 'REPLACE', 'STAGE', 'ONLY',
   'LOOK', 'OVERLAY', 'FX', 'TAKE', 'BACK', 'RELEASE', 'ALL', 'SAFE', 'GM', 'FXGM', 'BUS', 'KILL', 'BLACKOUT', 'ONAIR', 'OFF', 'CLEAR', 'DELETE', 'COPY', 'MOVE', 'UNDO', 'REDO', 'TO', 'LABEL',
-  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
+  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
   'RETRIGGER', 'RESTART', 'IGNORE', 'STACK', 'WAVE', 'CHASE', 'RANDOM', 'PARAM', 'SHAPE', 'SINE', 'TRIANGLE', 'SQUARE', 'RAMP', 'SAW', 'LOW', 'HIGH',
   'SIZE', 'SPREAD', 'ORDER', 'FORWARD', 'REVERSE', 'DIRECTION', 'BOUNCE', 'FADE', 'SMOOTH', 'SEED', 'DURATION', 'LOOP', 'ONTAKE', 'STOP', 'KEEP',
   'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', ...PARAM_WORDS];

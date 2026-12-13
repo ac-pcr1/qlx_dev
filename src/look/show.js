@@ -20,7 +20,9 @@
 //     "groups":   { "<id>": { "name", "members": ["<fixture or group id>", ...] } },
 //     "presets":  { "<id>": { "name", "profiles": { "<profile id>": { <param>: number } },
 //                             "values": { <target>: { <param>: number } } } },
-//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [] } },
+//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [],
+//                             "archived": true (optional: off PLAYBACK look buttons, deck auto fill and dials; still
+//                             runs by command, deck key, Companion, RossTalk, closures and triggers) } },
 //     "overlays": { "<id>": { "name", "space", "set", "priority": 0, "merge": "ltp"|"htp", "in": 0.5, "out": 1,
 //                             "exclusive": "<name>", "hit": { "hold": 2, "retrigger": "restart"|"ignore"|"stack" } } },
 //     "fx":       { "<id>": { "name", "space", "type": "wave"|"chase"|"random", "targets": [...], ... see fx.js } },
@@ -418,8 +420,9 @@ export function compileShow(raw) {
   each('looks', (id, L) => {
     if (!show.spaces[L.space]) { err(`Look ${id}: no space "${L.space}"`); return; }
     checkTiming(L.timing, `Look ${id}`);
+    if (L.archived != null && typeof L.archived !== 'boolean') err(`Look ${id}: archived must be true or false`);
     show.looks[id] = { id, name: L.name || id, space: L.space, number: libraryNumber(L, `Look ${id}`), timing: L.timing || null, tags: Array.isArray(L.tags) ? L.tags.map(String) : [],
-      entries: libraryEntries(id, L, 'Look') };
+      archived: L.archived === true, entries: libraryEntries(id, L, 'Look') };
   });
   dupes(Object.values(show.looks), L => L.space, 'Look number');
 

@@ -180,7 +180,7 @@
             : ['look', 'overlay', 'fx'].includes(key.do) ? h('select', { onchange: e => {
               key.id = e.target.value; draftChange(`KEY ${sKey + 1} · ${key.do} ${Q.name(key.do, key.id)}`);
             } },
-              spaces.map(([sid, S]) => { const os = objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[key.do], sid); return os.length ? h('optgroup', { label: U(S.name || sid) }, os.map(([id, o]) => h('option', { value: id, selected: key.id === id }, U(o.name || id)))) : null; }))
+              spaces.map(([sid, S]) => { const os = objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[key.do], sid); return os.length ? h('optgroup', { label: U(S.name || sid) }, os.map(([id, o]) => h('option', { value: id, selected: key.id === id }, U(o.name || id) + (o.archived ? ' · ARCHIVED' : '')))) : null; }))
             : key.do === 'page' ? h('select', { onchange: e => {
               key.page = Number(e.target.value); draftChange(`KEY ${sKey + 1} · PAGE ${key.page + 1}`);
             } }, d.pages.map((p, n) => h('option', { value: n, selected: key.page === n }, U(p.name || `PAGE ${n + 1}`))))

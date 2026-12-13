@@ -83,10 +83,10 @@ export const TOPICS = [
     notes: 'Show edits only: RECORD, UPDATE, DELETE, COPY, MOVE, LABEL, preset cells, patch, groups, palettes. Playback, SAFE and GM are not undone; BACK undoes a TAKE. 50 steps. Opening another show clears the history. A Setup edit needs the PIN to undo.',
   },
   {
-    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG'],
-    syntax: ['LOOK name TIME t | DELAY t | TAG word... | LABEL text', 't: 3, 3/5 (up/down), 3/, /5'],
-    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)']],
-    notes: '',
+    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE'],
+    syntax: ['LOOK name TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text', 't: 3, 3/5 (up/down), 3/, /5'],
+    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day ARCHIVE', 'off PLAYBACK buttons'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)']],
+    notes: 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.',
   },
   {
     id: 'space', title: 'Spaces and layers', words: ['SPACE', 'PROGRAMMER', 'MANUAL'],

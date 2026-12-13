@@ -6,7 +6,7 @@
 //   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line",
 //          "space", "id" (look/overlay/fx), "page" (index, for "page"), "line" (a command line), "label", "color" }
 // Keys count left to right, top to bottom, from 0. Dials (Studio, Plus) are listed by model; they step through a
-// space's looks (turn) and take the one shown (push), as on the Dec 5 deck.
+// space's looks (turn) and take the one shown (push), as on the Dec 5 deck. ARCHIVED looks are skipped.
 
 export const MODELS = {
   studio: { name: 'Stream Deck Studio', cols: 16, rows: 2, dials: 2 },
@@ -105,7 +105,7 @@ export function keyCommand(show, status, key) {
 export function autoFill(show, space, model) {
   const M = MODELS[model]; if (!M) return [];
   const n = M.cols * M.rows;
-  const of = (sect, kind) => Object.entries(show[sect] || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: kind, id }));
+  const of = (sect, kind) => Object.entries(show[sect] || {}).filter(([, o]) => o.space === space && !(kind === 'look' && o.archived)).map(([id]) => ({ do: kind, id }));
   const items = [...of('looks', 'look'), ...of('overlays', 'overlay'), ...of('fx', 'fx')];
   const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
   const split = paging => {
@@ -144,7 +144,7 @@ export function autoFill(show, space, model) {
 export function autoFillOne(show, space, model) {
   const M = MODELS[model]; if (!M) return { page: null, left: 0 };
   const n = M.cols * M.rows;
-  const looks = Object.entries(show.looks || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: 'look', id }));
+  const looks = Object.entries(show.looks || {}).filter(([, o]) => o.space === space && !o.archived).map(([id]) => ({ do: 'look', id }));
   const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
   const room = n - fixed.length, keys = {};
   looks.slice(0, room).forEach((k, i) => (keys[i] = k));
@@ -197,16 +197,18 @@ export const DECK_MAX_PAGES = 30;
 export const DECK_TEMPLATES = { spaces: { name: 'MAIN + SPACES' } };
 const byNumber = (a, b) => (a[1].number ?? Infinity) - (b[1].number ?? Infinity);
 const isMain = o => Array.isArray(o?.tags) && o.tags.some(t => String(t).toLowerCase() === 'main');
+// ARCHIVED looks (AC, Dec 13) get no auto fill key. A key already on a deck still fires them.
+const playable = (sect, o) => !(sect === 'looks' && o?.archived);
 export function rankSpaces(show) {
   const ids = Object.keys(show.spaces || {}).filter(id => !id.startsWith('_'));
-  const count = (sect, id) => Object.values(show[sect] || {}).filter(o => o?.space === id).length;
+  const count = (sect, id) => Object.values(show[sect] || {}).filter(o => o?.space === id && playable(sect, o)).length;
   const score = id => [count('fixtures', id), count('looks', id) + count('overlays', id) + count('fx', id)];
   const first = ids.map((id, i) => ({ id, i, s: score(id) })).sort((a, b) => b.s[0] - a.s[0] || b.s[1] - a.s[1] || a.i - b.i)[0]?.id;
   return first ? [first, ...ids.filter(id => id !== first)] : []; // the largest, then the rest in show order
 }
 // A space's items in deck order; `top` marks the ones for the top rows (looks, overlays tagged "main").
 function spaceItems(show, space, inc) {
-  const of = (sect, kind, pick = () => true) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space && pick(o)).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
+  const of = (sect, kind, pick = () => true) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space && playable(sect, o) && pick(o)).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
   return [...of('looks', 'look').map(k => ({ ...k, top: true })), ...of('overlays', 'overlay', isMain).map(k => ({ ...k, top: true })),
     ...of('overlays', 'overlay', o => !isMain(o)), ...of('fx', 'fx')];
 }

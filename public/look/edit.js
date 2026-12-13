@@ -365,6 +365,7 @@
       : factRows([
         ['TIME', sayTiming(raw.timing)],
         ['TAGS', (raw.tags || []).map(U).join(' · ')],
+        ['PLAYBACK', kind === 'look' && raw.archived ? 'ARCHIVED' : null],
         ['NUMBER', raw.number != null ? String(raw.number) : null],
         ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
         ['MERGE', raw.merge ? U(raw.merge) : null],
@@ -377,6 +378,17 @@
 
   // ---------- LIBRARY: looks, overlays, FX ----------
   let tab = Q.store.get('qlx.lib.tab') || 'look', open = null;
+  // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
+  let showArchived = Q.store.get('qlx.lib.archived') === 'on';
+  // EDIT from a look button's menu on PLAYBACK: this page, LOOKS, with the look open in its space.
+  Q.openLook = async id => {
+    const L = Q.show.looks[id]; if (!L) return;
+    if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
+    if (Q.space !== L.space) Q.setSpace(L.space);
+    tab = 'look'; open = id; Q.store.set('qlx.lib.tab', 'look');
+    Q.go('library');
+  };
+  const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
   const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'], fx: ['fx', 'FX'] };
   const FIELD_HINT = {
     look: 'TIME 3/5 · DELAY 1 · TAG day 2shot · LABEL Day two shot',
@@ -522,8 +534,10 @@
       const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { tab = k; open = null; Q.store.set('qlx.lib.tab', k); Q.render(); } }, `${w}S`.replace('FXS', 'FX'))));
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'pstrips lib-strips', id: 'libstrips' }),
-        Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount',
-          h('button', { class: 'act', title: 'Record programmer as new item', onclick: () => { const w = KIND[tab][1]; ask(`Record programmer as ${w.toLowerCase()}. Name:`, v => `RECORD ${w} ${v}`); } }, 'RECORD…'), tabs),
+        Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount', [
+          h('button', { id: 'libarch', 'aria-pressed': String(showArchived), class: showArchived ? 'sel' : '', title: `Show archived looks in this list. ${ARCHIVED_TIP}`,
+            onclick: () => { showArchived = !showArchived; Q.store.set('qlx.lib.archived', showArchived ? 'on' : 'off'); Q.render(); } }, 'SHOW ARCHIVED'),
+          h('button', { class: 'act', title: 'Record programmer as new item', onclick: () => { const w = KIND[tab][1]; ask(`Record programmer as ${w.toLowerCase()}. Name:`, v => `RECORD ${w} ${v}`); } }, 'RECORD…')], tabs),
         h('div', { class: 'lib' }, h('div', { id: 'liblist' }), h('section', { id: 'libobj', class: 'panel', 'aria-label': 'Library item editor' }))));
     },
     async render() {
@@ -532,37 +546,51 @@
       const st = Q.spaceState(S.id);
       $('#libtitle').textContent = `EDIT PLAYBACK · ${U(S.name)}`;
       for (const b of document.querySelectorAll('#libtabs button')) b.classList.toggle('sel', b.dataset.k === tab);
-      const all = Object.entries(Q.show[sect]).filter(([, o]) => o.space === S.id);
+      const inSpace = Object.entries(Q.show[sect]).filter(([, o]) => o.space === S.id);
+      const archivedCount = tab === 'look' ? inSpace.filter(([, o]) => o.archived).length : 0;
+      const all = tab === 'look' && !showArchived ? inSpace.filter(([, o]) => !o.archived) : inSpace;
+      const arch = $('#libarch');
+      if (arch) {
+        arch.hidden = tab !== 'look';
+        arch.classList.toggle('sel', showArchived);
+        arch.setAttribute('aria-pressed', String(showArchived));
+        arch.textContent = archivedCount ? `SHOW ARCHIVED · ${archivedCount}` : 'SHOW ARCHIVED';
+      }
       const live = (id, state = st, kind = tab) => kind === 'look' ? state.look === id : kind === 'overlay' ? state.overlays?.some(o => o.overlay === id) : state.fx?.some(o => o.fx === id);
       const q = Q.findText('libq');
-      const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q))));
-      $('#libqcount').textContent = q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`;
+      const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q)) || (o.archived && 'archived'.startsWith(q))));
+      $('#libqcount').textContent = (q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`)
+        + (archivedCount && !showArchived ? ` · ${archivedCount} ARCHIVED` : '');
       const ref = o => `${word} ${libNumber(o.number)}`;
       const select = (id, o) => { open = id; Q.render(); Q.line(ref(o)); };
+      const archiveLine = o => `${ref(o)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
       const menu = (id, o) => [
         { label: 'OPEN', run: () => select(id, o) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
+        ...(tab === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(o)) }] : []),
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.line(`DELETE ${ref(o)}`); } } },
       ];
       const list = $('#liblist');
-      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
+      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
       if (list.dataset.key !== listKey) {
         list.dataset.key = listKey;
         list.replaceChildren(h('table', { class: 't' },
           h('tr', {}, libSort.head('num', '#', 'bignum'), libSort.head('name', 'NAME'), h('th', { 'aria-label': 'Actions' })),
-          items.map(([id, o]) => h('tr', { class: 'rowtap' + (open === id ? ' sel' : ''), onclick: () => select(id, o) },
+          items.map(([id, o]) => h('tr', { class: 'rowtap' + (open === id ? ' sel' : '') + (o.archived ? ' archived' : ''), onclick: () => select(id, o),
+            ...Q.contextMenu(() => menu(id, o)) },
             h('td', { class: 'bignum' }, libNumber(o.number)),
             h('td', {}, h('button', { class: 'lib-item', 'aria-current': open === id ? 'true' : null,
               onclick: e => { e.stopPropagation(); select(id, o); } },
             h('span', { class: 'rowname' }, U(o.name)),
             live(id) ? h('span', { class: 'tag ' + (tab === 'fx' ? 'hit' : tab === 'look' ? 'air' : 'live') }, tab === 'look' ? 'PROGRAM' : 'UP') : null,
+            o.archived ? h('span', { class: 'tag arch', title: ARCHIVED_TIP }, 'ARCHIVED') : null,
             h('small', { class: 'dim' }, id + (o.type ? ` · ${o.type}` : '') + (o.hit ? ' · hit' : '') + (o.tags?.length ? ` · ${o.tags.join(' ')}` : '')))),
             h('td', { class: 'acts', onclick: e => e.stopPropagation() },
               h('button', { class: 'take', onclick: () => Q.line(`${live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'} ${ref(o)}`) }, live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'),
               Q.more(o.name, () => menu(id, o))))),
-          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
+          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
       const kind = tab, id = open, o = Q.show[sect][id];
@@ -631,6 +659,8 @@
         h('div', { class: 'lib-head' },
           h('div', {}, h('div', { class: 'k' }, `${itemRef} · ${id}`), h('h2', {}, o.name)),
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
+          kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
+            onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
           Q.more(o.name, actions)),
         h('p', { class: 'lib-live m', hidden: !live(id) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
         libraryFacts(kind, raw),
