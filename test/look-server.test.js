@@ -20,7 +20,7 @@ const get = async (p, headers = {}) => { const r = await fetch(base + p, { heade
 const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 
 test('panel pages and the show summary', async () => {
-  for (const p of ['/', '/setup', '/status', '/look/app.js', '/look/look.css', '/look/check.js', '/v2/core.css']) assert.equal((await get(p)).status, 200, p);
+  for (const p of ['/', '/setup', '/status', '/look/app.js', '/look/density.js', '/look/look.css', '/look/check.js', '/v2/core.css']) assert.equal((await get(p)).status, 200, p);
   const { body } = await get('/api/look');
   assert.deepEqual(body.show.spaces.map(S => S.id), ['interview', 'flash1']);
   assert.ok(body.show.looks.day && body.state.spaces.interview);
@@ -163,8 +163,9 @@ test('Library Grid posts noun-only targets and saves selected stored intensities
 
 test('playback uses labeled purple FX and gold overlays without recoloring main looks', async () => {
   const run = (await get('/look/run.js')).body, css = (await get('/look/look.css')).body;
-  assert.match(run, /sub overlay-controls[\s\S]*?'OVERLAYS '/);
-  assert.match(run, /sub fx-controls[\s\S]*?'FX '/);
+  assert.match(run, /\['ov', 'OVERLAYS'\], \['fx', 'FX'\], \['bus', 'FX BUS'\]/, 'layer tabs are labeled');
+  assert.match(run, /sub layer-pane overlay-controls/);
+  assert.match(run, /sub layer-pane fx-controls/);
   assert.match(css, /\.board \.overlay-controls\{--layer-color:#e3ca72\}/);
   assert.match(css, /\.board \.fx-controls\{--layer-color:#c5aafb\}/);
   assert.match(css, /\.board \.sub \.run-layer\.on\{box-shadow:inset 4px 0 var\(--layer-color\)/);
@@ -197,7 +198,8 @@ test('playback prioritizes shots over the compact status, channel preview and se
   assert.match(css, /body\.full #(?:chrome|top),body\.full #cmd\{display:none\}/);
   assert.match(run, /FULL SCREEN/);
   assert.match(app, /Q\.setFull = /);
-  assert.match(run, /parts\.bh, parts\.status, parts\.lk, parts\.go, channelPreview\(S\),\s*h\('div', \{ class: 'play-secondary' }, parts\.gm, parts\.ov, parts\.fx, parts\.bus, parts\.foot\)/);
+  // Zones (docs/handoff/qlx-tauri-ui-design.md §3.1): A tally, B PROGRAM/NEXT, C looks + TAKE, D layer tabs, E masters, F preview.
+  assert.match(run, /parts\.bh, parts\.status,\s*h\('div', \{ class: 'play-shots' \}, parts\.lk, parts\.go\),\s*layers\(S, st, \[parts\.ov, parts\.fx, parts\.bus\]\),\s*h\('div', \{ class: 'play-masters' \}, parts\.gm, parts\.fxgm, parts\.foot\),\s*channelPreview\(S\)\);/);
   assert.match(run, /class: 'shot-status'[\s\S]*?'PROGRAM'[\s\S]*?'NEXT'/);
   assert.match(run, /'aria-current': onProgram[\s\S]*?'aria-pressed': String\(isQueued\)/);
   assert.match(run, /onProgram \? h\('span', \{ class: 'shot-badge program' \}, 'PGM'\)[\s\S]*?isQueued \? h\('span', \{ class: 'shot-badge next' \}, 'NEXT'\)/);

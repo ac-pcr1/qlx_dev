@@ -1708,6 +1708,8 @@
         : 'NEEDS HTTPS';
       $('#abapp').replaceChildren(h('div', { class: 'hd' }, 'HTTPS AND APP'),
         kv([['THIS PAGE', location.protocol === 'https:' ? 'HTTPS' : 'HTTP'], ['APP', appStatus],
+          ['VIEWPORT', `${innerWidth}×${innerHeight} @ ${Math.round(devicePixelRatio * 100) / 100}X`],
+          ['DENSITY', `${window.QLXDensity.PRESETS[Q.density()].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
           ['HTTPS', t ? (t.port ? base : `OFF: ${String(t.error || '').toUpperCase()}`) : 'OFF (--no-https)'],
           ['CERTIFICATE', t ? (t.own ? `OWN: ${t.ca}` : t.ca) : null], ['CA SHA-256', t?.fingerprint], ['NAMES', t?.names?.join(', ')],
           ['RENEWS', t?.expires && !t.own ? `BY ${new Date(Date.parse(t.expires) - 30 * 864e5).toLocaleDateString()} (AUTOMATIC)` : null],
@@ -1739,6 +1741,20 @@
   // an install prompt, kept for ABOUT > INSTALL APP; iPad installs from Share > Add to Home Screen.
   // Tauri WebView is the desktop shell — show DESKTOP SHELL instead of PWA NOT INSTALLED.
   Q.desktopShell = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
+  // UI density (density.js): COMPACT / STANDARD / CONTROL ROOM, this browser only. Default STANDARD in the
+  // desktop shell, COMPACT in a browser. Scales the chrome and the PLAYBACK boards through --ui-scale.
+  const DENSITY = window.QLXDensity;
+  Q.densityDefault = () => DENSITY.fallback(Q.desktopShell);
+  Q.density = () => DENSITY.resolve(store.get(DENSITY.KEY), Q.desktopShell);
+  Q.densitySet = () => DENSITY.valid(store.get(DENSITY.KEY));
+  Q.applyDensity = () => DENSITY.apply(document.documentElement, Q.density());
+  Q.setDensity = id => {
+    store.set(DENSITY.KEY, DENSITY.valid(id) ? id : null);
+    const d = Q.applyDensity();
+    Q.feedback(`DENSITY · ${DENSITY.PRESETS[d].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
+    Q.render?.(true);
+  };
+  Q.applyDensity();
   Q.ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   Q.installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
   if (window.isSecureContext && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js').catch(() => {});

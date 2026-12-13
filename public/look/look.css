@@ -311,7 +311,6 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .board .go .take{flex:2 1 8rem}
 .board .go .take.armed{background:var(--play-accent);border-color:var(--play-accent);color:var(--bg)}
 .board .go .danger{flex:0 1 auto;min-width:0;color:#ffb4ae;border-color:#5a2a27}
-.play-secondary{display:grid;gap:10px;border-top:1px solid var(--ln);padding-top:10px}
 .board .sub{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
 .board .sub .k{display:inline-flex;justify-content:space-between;gap:4px;width:78px}
 .board .sub .k .n{min-width:2ch;text-align:right}
@@ -350,8 +349,6 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .board .bus-controls :is(.bus-off,.bus-fade){min-height:34px;padding:0 12px;font:700 10px var(--mono);letter-spacing:.08em;border-color:color-mix(in srgb,var(--layer-color) 35%,var(--ln));color:var(--dim);background:transparent}
 .board .bus-controls :is(.bus-off,.bus-fade):disabled{opacity:.35}
 .board .bus-controls .bus-off.armed{border-color:var(--layer-color);color:#062420;background:var(--layer-color)}
-.board .bus-controls .fxgm{flex:1 1 100%}
-.board .bus-controls .fxgm .k{font:700 10px var(--mono);letter-spacing:.08em}
 /* EDIT · FX BUS recipe editor */
 .buspage{display:grid;grid-template-columns:clamp(200px,24%,260px) minmax(0,1fr);gap:12px;padding:14px;height:100%;min-height:0;align-content:start;--layer-color:#5fd4c8}
 #page:has(.buspage){overflow-anchor:none}
@@ -1382,3 +1379,78 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 .olive-u{min-width:0}
 .olive-grid{display:grid;grid-template-columns:repeat(32,10px);grid-auto-rows:10px;gap:1px}
 .olive-grid i{display:block;background:var(--live,#3ddc84);opacity:.04}
+
+/* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
+   --ui-scale on <html>: COMPACT 1, STANDARD 1.12, CONTROL ROOM 1.3. Scales the chrome and the PLAYBACK boards;
+   other pages keep compact sizes. COMPACT reproduces the pre-density sizes. Heights per preset are explicit. */
+:root{--ui-scale:1;--look-h:56px;--take-h:0px;--tile-h:34px;--tile-min:128px;--chip-h:18px;--mode-h:26px;--tool-h:28px}
+html[data-density="standard"]{--chrome-top:44px;--look-h:60px;--take-h:44px;--tile-h:40px;--tile-min:136px;--chip-h:20px;--mode-h:30px;--tool-h:32px}
+html[data-density="control-room"]{--chrome-top:48px;--look-h:64px;--take-h:48px;--tile-h:48px;--tile-min:150px;--chip-h:22px;--mode-h:36px;--tool-h:36px}
+html{font-size:calc(14px * var(--ui-scale,1))}
+/* chrome */
+#top .appmark{font-size:calc(15px * var(--ui-scale,1))}
+#chrome #top .modes button{min-height:var(--mode-h);font-size:calc(11px * var(--ui-scale,1))}
+#nav button,#nav .navlink,#nav .lock{font-size:calc(12px * var(--ui-scale,1))}
+html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 calc(8px * var(--ui-scale,1))}
+.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:calc(9px * var(--ui-scale,1))}
+.chrome-tool{min-height:var(--tool-h);font-size:calc(11px * var(--ui-scale,1))}
+.showchip{height:var(--tool-h)}
+.showchip b,.showchip .ver,.showchip .pend{font-size:calc(11px * var(--ui-scale,1))}
+/* PLAYBACK zone A: space and tally */
+.board .bh{font-size:calc(13px * var(--ui-scale,1))}
+.board .airbtn,.board .safebtn{font-size:calc(10px * var(--ui-scale,1));padding:calc(4px * var(--ui-scale,1)) calc(9px * var(--ui-scale,1))}
+/* zone B: PROGRAM / NEXT */
+.shot-status{font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.3cqi * var(--ui-scale,1)),calc(18px * var(--ui-scale,1)))}
+/* zone C: looks + TAKE / BACK / RELEASE */
+.play-shots{display:grid;gap:8px;min-width:0}
+.board .lk button{min-height:var(--look-h);font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
+.board .go button{min-height:var(--take-h);font-size:calc(13px * var(--ui-scale,1))}
+/* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
+   TAKE, the look grid, GM or the preview). */
+.play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
+.layer-tabs{display:flex;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
+.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
+.layer-tab.ov-tab{--layer-color:#e3ca72}
+.layer-tab.fx-tab{--layer-color:#c5aafb}
+.layer-tab.bus-tab{--layer-color:#5fd4c8}
+.layer-tab:hover{color:var(--tx);border-color:transparent;border-bottom-color:var(--ln2)}
+.layer-tab.sel{color:var(--layer-color);border-bottom-color:var(--layer-color)}
+.layer-tab .n{min-width:2ch;text-align:right;color:var(--mut)}
+.layer-tab.live .n{color:var(--tx)}
+/* Live layers on a hidden tab still show: a dot in the layer colour. Space is kept so the tab never resizes. */
+.layer-tab::after{content:'';width:7px;height:7px;border-radius:50%;background:var(--layer-color);visibility:hidden}
+.layer-tab.live:not(.sel)::after{visibility:visible}
+.layer-panes{display:grid;min-width:0}
+.layer-panes>.layer-pane{grid-area:1/1;min-width:0}
+.layer-panes>.layer-pane.off{visibility:hidden}
+.board .sub.layer-pane{display:grid;gap:8px;align-content:start;align-items:stretch}
+.board .layer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tile-min)),1fr));gap:6px;min-width:0}
+@container (max-width:479px){.board .layer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:480px) and (max-width:900px){.board .layer-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.board .layer-grid button.run-layer{display:grid;align-content:center;gap:2px;width:100%;min-width:0;min-height:var(--tile-h);padding:calc(6px * var(--ui-scale,1)) calc(10px * var(--ui-scale,1));font:600 calc(11px * var(--ui-scale,1)) var(--mono);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.board .layer-grid .fx-name{display:block}
+.board .layer-grid .lv,.board .layer-grid .fxb .lv.fxlv{display:block;margin:0;min-width:0;text-align:left;font-size:calc(10px * var(--ui-scale,1))}
+.board .layer-grid .fxb{display:flex;gap:4px;min-width:0;max-width:none}
+.board .layer-grid .fxb>button:first-child{flex:1 1 auto;max-width:none}
+.board .layer-grid .fxb>.mini{flex:none;align-self:stretch}
+.board .layer-pane .mini{font-size:calc(10px * var(--ui-scale,1))}
+.board .layer-grid .run-layer.on .fx-name::after{font-size:calc(9px * var(--ui-scale,1))}
+.board .layer-grid button.run-layer.hit{border-style:dashed}
+.layer-acts{display:flex;flex-wrap:wrap;gap:8px}
+.layer-acts:empty{display:none}
+/* zone E: masters (GM, FXGM, BLACKOUT, CLEAR MANUAL, WORK LIGHTS) */
+.play-masters{display:grid;gap:10px;min-width:0;border-top:1px solid var(--ln);padding-top:10px}
+.play-masters .gm .k{font:700 calc(10px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em}
+.play-masters .gm b{font-size:calc(13px * var(--ui-scale,1))}
+.play-masters .mini,.play-masters .safebtn{font-size:calc(10px * var(--ui-scale,1))}
+/* zone F: channel preview, collapsible (default collapsed in CONTROL ROOM). The caption stays. */
+.board .channel-preview{border-top:1px solid var(--ln);padding-top:8px}
+.channel-caption{font-size:calc(10px * var(--ui-scale,1))}
+.channel-caption .preview-toggle{background:none;border:0;border-radius:0;padding:0;min-height:0;font:inherit;letter-spacing:.06em;color:var(--dim);cursor:pointer}
+.channel-caption .preview-toggle::before{content:'▾ ';color:var(--mut)}
+.channel-preview.collapsed .preview-toggle::before{content:'▸ '}
+.channel-preview.collapsed .channel-map{display:none}
+/* FULL SCREEN: overlay / FX tiles grow with the board like the looks do. */
+body.full .board .layer-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,max(var(--tile-min),clamp(140px,16cqi,220px))),1fr))}
+body.full .board .layer-grid button.run-layer{min-height:max(var(--tile-h),clamp(44px,5cqi,72px));font-size:max(calc(11px * var(--ui-scale,1)),clamp(12px,1.3cqi,18px))}
+body.full .layer-tab{min-height:clamp(32px,3cqi,44px);font-size:max(calc(11px * var(--ui-scale,1)),clamp(11px,1.1cqi,15px))}

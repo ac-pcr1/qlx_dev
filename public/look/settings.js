@@ -67,7 +67,23 @@
             own ? h('button', { class: 'mini', title: `Follow the APP value (${sayValue(row, Q.appSettings[row.key])})`, onclick: () => { Q.resetUserPref(row.key); Q.feedback(`${row.label} · FOLLOWS APP`); draw(true); } }, 'USE APP')
               : h('span', { class: 'tag dim', title: 'Follows the APP setting' }, 'APP')));
       }),
+      densityRow(),
       operatorRow());
+  }
+
+  // This browser only (localStorage qlx.ui.density). Default: STANDARD in the desktop shell, COMPACT in a browser.
+  function densityRow() {
+    const D = window.QLXDensity, cur = Q.density(), own = Q.densitySet();
+    const def = D.PRESETS[Q.densityDefault()].label;
+    return h('div', { class: 'setrow' },
+      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.12, CONTROL ROOM 1.30')),
+      h('div', { class: 'seg density-seg', role: 'group', 'aria-label': 'UI density' }, D.ORDER.map(id => h('button', {
+        class: cur === id ? 'sel' : '', 'aria-pressed': String(cur === id), 'data-density': id,
+        onclick: () => { if (cur !== id || !own) { Q.setDensity(id); draw(true); } },
+      }, D.PRESETS[id].label))),
+      h('div', { class: 'setsrc' },
+        own ? h('button', { class: 'mini', title: `Back to the default (${def})`, onclick: () => { Q.setDensity(null); draw(true); } }, 'DEFAULT')
+          : h('span', { class: 'tag dim', title: `Default here: ${def}` }, 'DEFAULT')));
   }
 
   // This tablet only: no APP value, so it never follows one.
@@ -110,7 +126,7 @@
   // Draw only when something it shows changed, and never under a slider being dragged.
   function draw(force = false) {
     if (!rootEl) return;
-    const next = JSON.stringify([Q.setupOk, Q.appSettings, Q.appSettingDefs, ROWS.map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator()]);
+    const next = JSON.stringify([Q.setupOk, Q.appSettings, Q.appSettingDefs, ROWS.map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet()]);
     if (!force && next === sig) return;
     if (!force && rootEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     sig = next;

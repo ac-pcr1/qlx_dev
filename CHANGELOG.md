@@ -28,6 +28,10 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
   `outputs.json` from `sacn-out.json` and keeps that file in step. API: `GET|POST /api/outputs`,
   `GET /api/outputs/devices`, `GET /api/outputs/live?id=`. Not yet: serial (USB Pro / Open DMX) targets, the Rust
   engine's multi-homing, OUTPUT command-line verbs.
+- Desktop window: 1280×720 minimum (fits smaller monitors), size/position/maximized restored between runs, first run opens maximized; `QLX_ZOOM` sets WebView zoom (desktop/README.md).
+- UI density: TOOLS > SETTINGS > USER > DENSITY, COMPACT / STANDARD / CONTROL ROOM (`--ui-scale` 1 / 1.12 / 1.3, per browser in `qlx.ui.density`). Scales the chrome and PLAYBACK; desktop shell defaults to STANDARD, a browser to COMPACT. ABOUT shows VIEWPORT and DENSITY.
+- RUN > PLAYBACK zones: looks + TAKE, then OVERLAYS / FX / FX BUS tabs over one pane (live count per tab, dot on a hidden tab with live layers), then GM / FXGM / BLACKOUT / WORK LIGHTS, then the channel preview (collapsible; collapsed by default in CONTROL ROOM). Overlay and FX tiles are a grid (2 / 3 / auto columns by board width) and grow in FULL SCREEN. Same commands as before. Design: docs/handoff/qlx-tauri-ui-design.md.
+
 - SETUP > PAIR: primary/backup pair for the look server (NODE, PEER + pair key + TEST LINK, TIMING, APPLY), live without a restart. Leader/follower from the older controller's peer logic (`src/peer.js`): follower copies show and state, sends sACN 10 below, takes over after 1.5 s; HAND OVER, UNPAIR, top-bar LEAD/FOLLOW chip. `--node`/`--peer`/`--pair-key` for headless.
 - VIEWER: packs bind to station / showName (`tools/kgo3d-viewer-pack.js --station=<id>` stamps the pack, default
   out `~/QLX/viewer/<id>`). PACK / PLAIN (M) toggles the show-map floor without renaming the pack folder. Plain path
