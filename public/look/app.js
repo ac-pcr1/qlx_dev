@@ -47,9 +47,15 @@
   // the on-screen keyboard unasked). phone: a phone-size screen, which gets the small PLAYBACK view in phone.js
   // instead of the full panel. Both follow the screen live (rotate a phone to landscape and it stays a phone).
   const mqTouch = matchMedia('(pointer: coarse)'), mqPhone = matchMedia('(max-width: 599px), (max-height: 499px) and (pointer: coarse)');
+  // A phone is RUN only (AC, Dec 13: "minimal set on phone, view only for most options"): phone.js in every mode.
   Q.touch = mqTouch.matches; Q.phone = mqPhone.matches;
+  if (Q.phone) Q.mode = 'run';
   mqTouch.addEventListener?.('change', () => { Q.touch = mqTouch.matches; });
-  mqPhone.addEventListener?.('change', () => { if (Q.phone !== mqPhone.matches) { Q.phone = mqPhone.matches; built = false; Q.render(true); } });
+  mqPhone.addEventListener?.('change', () => {
+    if (Q.phone === mqPhone.matches) return;
+    Q.phone = mqPhone.matches; built = false;
+    if (Q.phone && Q.mode !== 'run') Q.setMode('run'); else Q.render(true);
+  });
   // The on-screen keyboard: --kb is how much of the window it covers, so the command bar (position: fixed) sits on
   // top of it and the page above shrinks to fit. iOS keeps the layout viewport full height and only shrinks the
   // visual viewport, so this is where the keyboard shows up there; Android with interactive-widget=resizes-content
@@ -1221,7 +1227,7 @@
   };
   function build() {
     document.title = `QLX · ${Q.show.name}`;
-    const phoneEdit = Q.phone && Q.mode === 'edit';
+    const phoneEdit = false;  // phones no longer open EDIT (phone.js in every mode)
     document.body.classList.toggle('phone', Q.phone);
     document.body.classList.toggle('phone-edit', phoneEdit);
     // One slim bar shared by every page and mode, including phone (SB-LX board): mark,
@@ -1249,7 +1255,7 @@
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Save, Redundancy, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS')))),
       h('div', { id: 'page' }),
-      ...(Q.phone && Q.mode === 'run' ? [] : [cmdBar()]),
+      ...(Q.phone ? [] : [cmdBar()]),
       compactFeedback());
     built = true;
     watchNavLayout();
@@ -1338,7 +1344,7 @@
   function render(f) {
     if (!Q.show) return;
     if (!['about', 'diagnostics', 'redundancy', 'settings'].includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
-    const phoneEdit = Q.phone && Q.mode === 'edit';
+    const phoneEdit = false;
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {
       Q.pages[$('#page')?.dataset.p]?.leave?.();
       build();
@@ -1353,7 +1359,7 @@
     document.getElementById('top')?.setAttribute('data-mode', Q.mode);
     const cl = $('#cmdline'); if (cl && cl.placeholder !== Q.pageHint()) cl.placeholder = Q.pageHint();
     const root = $('#page');
-    const pg = Q.page === 'diagnostics' ? Q.pages.diagnostics : Q.page === 'about' ? Q.pages.about : Q.page === 'redundancy' ? Q.pages.redundancy : Q.page === 'settings' ? Q.pages.settings : Q.phone && Q.mode !== 'edit' && Q.pages.phone ? Q.pages.phone : Q.mode === 'setup' && !Q.setupOk ? unlockPage : Q.pages[Q.page];
+    const pg = Q.page === 'diagnostics' ? Q.pages.diagnostics : Q.page === 'about' ? Q.pages.about : Q.page === 'redundancy' ? Q.pages.redundancy : Q.page === 'settings' ? Q.pages.settings : Q.phone && Q.pages.phone ? Q.pages.phone : Q.mode === 'setup' && !Q.setupOk ? unlockPage : Q.pages[Q.page];
     if (!pg) { root.replaceChildren(h('div', { class: 'pad dim m' }, `NO PAGE ${Q.page}`)); return; }
     if (f || root.dataset.p !== pg.id) {
       Q.pages[root.dataset.p]?.leave?.();
