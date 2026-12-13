@@ -606,12 +606,25 @@ docker run --rm -p 8080:8080 -e LX_ARGS=--no-sacn qlx   # try the look panel (Do
 Launch has no lasting disk, so the data folder (`/data/<station>`) is kept in the environment's S3 store. Set `QLX_STORE` to the store's name (`qlxproduction`, `qlxsandbox`); unset, nothing changes (desktop, Tauri, local Docker).
 
 - **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in SETUP > SHOW (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name. Any S3 bucket works outside Launch with `QLX_STORE_BUCKET`/`_PREFIX`/`_REGION`.
-- **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
-- **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`.
+- **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws` shared files (`AWS_PROFILE`; static keys or `credential_process`), web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
+- **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`, `locations.json`, `.locations/`.
 - **Start:** the bucket's files are written into the data folder before the show loads. Empty bucket: the station imports as usual and is uploaded.
 - **Running:** the folder is checked every 2 s; changed files are uploaded (one PUT each), removed files (pruned history) deleted. sACN and the engine never wait on S3. A failed upload is retried, backing off to once a minute. SIGTERM: one last upload, at most 5 s.
 - **Errors:** missing variables, or a bucket that can't be read at start (access denied, no credentials): one log line, then local-only for that run. Nothing is uploaded then, so the bucket's copy is never replaced by a fresh import.
 - **Status:** `store` in `GET /api/health` and ABOUT: `mode` (`sync` / `local-only`), `bucket`, `prefix`, `lastSync`, `pending`, `error`.
+
+### Remote locations (SAVE AS / OPEN)
+
+Show files can be saved to and opened from remote locations: folders (network shares, Google Drive / OneDrive /
+Dropbox sync folders), S3, and the Google Drive, OneDrive and Dropbox APIs. `src/look/locations.js`; setup per
+provider in [docs/LOCATIONS.md](docs/LOCATIONS.md).
+
+- **Config:** `<data folder>/locations.json` (or the show's folder), `QLX_LOCATIONS_FILE`, `QLX_LOCATIONS` (JSON). `"env:NAME"` reads a value from the environment. Never committed (`.gitignore`).
+- **Sync folders:** found on this computer (`detect`, default on): Google Drive for desktop, OneDrive, Dropbox. QLX writes to a `QLX` subfolder; the sync client uploads.
+- **Launch store:** with `QLX_STORE`, its bucket is location `store` (label `QLX_STORE_LABEL`), prefix `<prefix>/shows`, apart from the station mirror.
+- **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (a company network check without naming it in code).
+- **Sign-in:** Google Drive and OneDrive by device code; Dropbox by a pasted code (PKCE). Tokens in `<data>/.locations/<id>.json` (mode 600) or `QLX_LOCATION_<ID>_REFRESH_TOKEN`.
+- **API:** `GET /api/locations`, `GET /api/locations/files?loc=`, `POST /api/locations/save` `{loc, name, replace}` (no PIN), `POST /api/locations/open` `{loc, file}`, `/connect`, `/finish` `{loc, code}`, `/disconnect`, `/reload` (Setup PIN). Panel calls: `Q.locations` (`public/look/locations.js`).
 
 ## Files
 
