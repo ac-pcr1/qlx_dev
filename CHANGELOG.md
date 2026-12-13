@@ -17,6 +17,17 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 
 ## Unreleased
 
+- SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in
+  `outputs.json` (data folder, or beside the show; `--outputs=file`). Default names from the show type: TV studio =
+  ETC + PCR plus an optional third network you name; corporate ETC + LOBBY; film ETC + VIDEO VILLAGE; remote ETC.
+  The look engine is multi-homed: one socket per target, bound to its adapter's address, sending all universes or a
+  list; a target taken off sends stream terminated. REMAP changes the adapter and keeps the name; a missing adapter
+  shows DOWN and never takes another. Mode ON / BACKUP (sACN 10 below, Art-Net held) / OFF. Art-Net (ArtDmx) as a
+  second network protocol. Per-row LIVE (last frame sent to that target, 512 slots per universe). Per-target RDM
+  switch, OFF by default, only on Art-Net; sACN has none; no RDM engine yet (ON = ARMED). First start makes
+  `outputs.json` from `sacn-out.json` and keeps that file in step. API: `GET|POST /api/outputs`,
+  `GET /api/outputs/devices`, `GET /api/outputs/live?id=`. Not yet: serial (USB Pro / Open DMX) targets, the Rust
+  engine's multi-homing, OUTPUT command-line verbs.
 - Desktop window: 1280×720 minimum (fits smaller monitors), size/position/maximized restored between runs, first run opens maximized; `QLX_ZOOM` sets WebView zoom (desktop/README.md).
 - UI density: TOOLS > SETTINGS > USER > DENSITY, COMPACT / STANDARD / CONTROL ROOM (`--ui-scale` 1 / 1.5 / 2, per browser in `qlx.ui.density`; every chrome and PLAYBACK size, look columns included, is its COMPACT size times the scale). Scales the chrome and PLAYBACK; desktop shell defaults to STANDARD, a browser to COMPACT. ABOUT shows VIEWPORT and DENSITY.
 - RUN > PLAYBACK zones: looks + TAKE, then OVERLAYS / FX / FX BUS tabs over one pane (live count per tab, dot on a hidden tab with live layers), then GM / FXGM / BLACKOUT / WORK LIGHTS, then the channel preview (collapsible; collapsed by default in CONTROL ROOM). Overlay and FX tiles are a grid (2 / 3 / auto columns by board width) and grow in FULL SCREEN. Same commands as before. Design: docs/handoff/qlx-tauri-ui-design.md.
