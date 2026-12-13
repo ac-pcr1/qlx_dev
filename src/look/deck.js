@@ -185,7 +185,8 @@ export function moveKey(keys, from, to) {
 // fixtures, then most looks/overlays/FX), then the rest in show order, then a SPACES page last.
 //   Space page: top rows: looks, then overlays tagged "main" (still overlays); the next row starts overlays, then FX
 //   (each by library number). Last row: SPACES at its first key, then STOP ALL FX (on pages with FX), <SPACE> OFF,
-//   ON AIR, BLACKOUT on the right. Overflow: MORE ▶ / ◀ BACK on the last key of the row above.
+//   ON AIR, BLACKOUT on the right. Pages of the other spaces: MAIN (back to the first space page) on the last key
+//   of the row above (AC, Dec 13). Overflow: MORE ▶ / ◀ BACK there, or just left of MAIN where MAIN is.
 //   SPACES page: a key per other space, in order, then DECK (back to the first space page).
 //   One space: no SPACES page and no SPACES key. Small decks (< 8 keys): ALL OFF only on the right.
 // opts: include { look, fx, overlay } (default: the most that fits in max pages, dropping overlays, then FX);
@@ -209,22 +210,24 @@ function spaceItems(show, space, inc) {
   return [...of('looks', 'look').map(k => ({ ...k, top: true })), ...of('overlays', 'overlay', isMain).map(k => ({ ...k, top: true })),
     ...of('overlays', 'overlay', o => !isMain(o)), ...of('fx', 'fx')];
 }
-// The fixed keys of a space page on a model: { fxstop, release, onair, blackout, hub, more } (key indexes or null).
-function spaceSlots(model, hub, paging) {
+// The fixed keys of a space page on a model: { fxstop, release, onair, blackout, hub, main, more } (key indexes or
+// null). `back`: a page of a space other than the first, which gets MAIN.
+function spaceSlots(model, hub, paging, back = false) {
   const M = MODELS[model], n = M.cols * M.rows, small = n < 8, last = n - M.cols;
   const S = small ? { fxstop: n - 2, release: n - 1, onair: null, blackout: null } : { fxstop: n - 4, release: n - 3, onair: n - 2, blackout: n - 1 };
   const tail = Math.min(...[S.fxstop, S.release].filter(x => x != null));
   S.hub = hub ? (last < tail ? last : tail - 1) : null;
-  S.more = paging ? (M.rows > 1 && last - 1 !== S.hub ? last - 1 : Math.min(tail, S.hub ?? tail) - 1) : null;
-  if (S.hub != null && S.hub < 0) S.hub = null;
-  if (S.more != null && S.more < 0) S.more = null;
+  const spare = M.rows > 1 && last - 1 !== S.hub ? last - 1 : Math.min(tail, S.hub ?? tail) - 1;
+  S.main = back && hub ? spare : null;
+  S.more = paging ? (S.main != null ? spare - 1 : spare) : null;
+  for (const k of ['hub', 'main', 'more']) if (S[k] != null && S[k] < 0) S[k] = null;
   return S;
 }
 // Lay a space's items onto pages: [[{ key, item }]]. A new section after the top rows starts on a new row.
-function spaceLayout(items, model, hub) {
+function spaceLayout(items, model, hub, back = false) {
   const M = MODELS[model], n = M.cols * M.rows;
   const run = paging => {
-    const S = spaceSlots(model, hub, paging), fixed = new Set(Object.values(S).filter(x => x != null));
+    const S = spaceSlots(model, hub, paging, back), fixed = new Set(Object.values(S).filter(x => x != null));
     const free = Array.from({ length: n }, (_, i) => i).filter(i => !fixed.has(i));
     if (!free.length) return [[]];
     const pages = [];
@@ -258,16 +261,17 @@ export function autoFillDeck(show, model, opts = {}) {
   const hubKeys = hub ? [...spaces.slice(1).map(sp => ({ sp })), { deck: true }] : [];
   const hubGroups = [];
   if (hub) { const per = hubKeys.length > n ? n - 1 : n; for (let i = 0; i < hubKeys.length; i += per) hubGroups.push(hubKeys.slice(i, i + per)); }
-  const pagesFor = items => spaceLayout(items, model, hub).length;
+  const back = sp => hub && sp !== spaces[0]; // pages of the other spaces get MAIN
+  const pagesFor = (sp, items) => spaceLayout(items, model, hub, back(sp)).length;
   const plan = inc => {
     const items = Object.fromEntries(spaces.map(sp => [sp, spaceItems(show, sp, inc)]));
     const all = Object.fromEntries(spaces.map(sp => [sp, items[sp].length]));
-    const total = () => hubGroups.length + spaces.reduce((t, sp) => t + pagesFor(items[sp]), 0);
+    const total = () => hubGroups.length + spaces.reduce((t, sp) => t + pagesFor(sp, items[sp]), 0);
     for (let guard = 0; total() > max && guard < 10000; guard++) {
-      const big = spaces.reduce((a, b) => (pagesFor(items[b]) > pagesFor(items[a]) ? b : a));
-      const target = pagesFor(items[big]) - 1;
+      const big = spaces.reduce((a, b) => (pagesFor(b, items[b]) > pagesFor(a, items[a]) ? b : a));
+      const target = pagesFor(big, items[big]) - 1;
       if (target < 1) break;
-      while (items[big].length && pagesFor(items[big]) > target) items[big] = items[big].slice(0, -1);
+      while (items[big].length && pagesFor(big, items[big]) > target) items[big] = items[big].slice(0, -1);
     }
     return { items, all, total: total() };
   };
@@ -276,7 +280,7 @@ export function autoFillDeck(show, model, opts = {}) {
   if (include) p = plan(include);
   else for (const inc of INCLUDES) { include = inc; p = plan(inc); if (spaces.every(sp => p.items[sp].length === p.all[sp])) break; }
   // page numbers: space pages from base, SPACES pages after them
-  const layouts = Object.fromEntries(spaces.map(sp => [sp, spaceLayout(p.items[sp], model, hub)]));
+  const layouts = Object.fromEntries(spaces.map(sp => [sp, spaceLayout(p.items[sp], model, hub, back(sp))]));
   const out = [];
   let at = base;
   for (const sp of spaces) {
@@ -286,11 +290,12 @@ export function autoFillDeck(show, model, opts = {}) {
   const hubAt = hub ? at : null;
   const pages = [];
   for (const x of out) {
-    const L = layouts[x.space], paging = L.length > 1, S = spaceSlots(model, hub, paging), sp = x.space;
+    const L = layouts[x.space], paging = L.length > 1, S = spaceSlots(model, hub, paging, back(x.space)), sp = x.space;
     L.forEach((page, q) => {
       const keys = {};
       for (const { key, item } of page) keys[key] = strip(item);
       if (S.hub != null) keys[S.hub] = { do: 'page', page: hubAt, label: 'SPACES' };
+      if (S.main != null) keys[S.main] = { do: 'page', page: base, label: 'MAIN' };
       if (page.some(e => e.item.do === 'fx') && S.fxstop != null) keys[S.fxstop] = { do: 'fxstop', space: sp };
       keys[S.release] = { do: 'release', space: sp };
       if (S.onair != null) keys[S.onair] = { do: 'onair', space: sp };

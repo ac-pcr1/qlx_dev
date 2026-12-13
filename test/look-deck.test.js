@@ -145,6 +145,9 @@ test('AUTO FILL DECK (MAIN + SPACES): AC\'s 3 x 5 layout, generic', () => {
   assert.equal(talk[11], undefined, 'no FX: no STOP ALL FX');
   assert.deepEqual(talk[10], { do: 'page', page: 3, label: 'SPACES' });
   assert.deepEqual([12, 13, 14].map(k => talk[k].do), ['release', 'onair', 'blackout']);
+  assert.deepEqual(talk[9], { do: 'page', page: 0, label: 'MAIN' }, 'other spaces: MAIN at the end of the row above');
+  assert.deepEqual(r.pages[1].keys[9], { do: 'page', page: 0, label: 'MAIN' });
+  assert.ok(!Object.values(big).some(k => k.label === 'MAIN'), 'no MAIN on the main space');
   assert.deepEqual(r.pages[3].keys, { 0: { do: 'page', page: 1, label: 'GREEN' }, 1: { do: 'page', page: 2, label: 'TALK' }, 2: { do: 'page', page: 0, label: 'DECK' } });
   // overlays tagged "main" sit with the looks, and stay overlays
   show.overlays.o2.tags = ['Main'];
@@ -223,6 +226,7 @@ test('AUTO FILL DECK into a deck: REPLACE makes the deck; ADD keeps every page a
   assert.equal(add.added, rep.pages.length);
   assert.equal(add.hub, 2 + rep.hub);
   assert.deepEqual(add.pages[2].keys[10], { do: 'page', page: add.hub, label: 'SPACES' });
+  assert.deepEqual(add.pages[add.plan[1].first].keys[9], { do: 'page', page: 2, label: 'MAIN' }, 'MAIN: the first generated page');
   assert.deepEqual(add.pages[add.hub].keys, { 0: { do: 'page', page: add.plan[1].first, label: 'FLASH 1' }, 1: { do: 'page', page: 2, label: 'DECK' } });
   assert.deepEqual(loadShow({ ...doc, decks: { pcr: { model: 'mk2', pages: add.pages } } }).errors, []);
   const full = Array.from({ length: 29 }, (_, i) => ({ name: `P${i}`, keys: {} }));
@@ -362,4 +366,32 @@ test('server: presses (look, toggle, page, command line), dials, the Companion s
     assert.match(md, /api\/deck\/dial\?deck=pcr&dial=0&push=1/);
     assert.match(md, /\$\(generic:interview_fx_running\)/);
   } finally { await s.close(); }
+});
+
+test('AUTO FILL DECK: MAIN on every page of the other spaces, every model; MORE moves left of it; nothing dropped', () => {
+  const show = mainAndSubs();
+  for (let i = 0; i < 14; i++) show.looks[`ral${i + 10}`] = { space: 'a', number: i + 10 }; // Room A: 18 looks, pages on mk2
+  for (const m of Object.keys(MODELS)) {
+    const r = autoFillDeck(show, m, { include: { look: true, fx: false, overlay: false } });
+    deckChecks(r.pages, m);
+    const first = r.plan[0].first;
+    for (const [i, x] of r.plan.entries()) for (let q = 0; q < x.pages; q++) {
+      const keys = Object.values(r.pages[x.first + q].keys);
+      const main = keys.filter(k => k.label === 'MAIN');
+      if (i === 0) assert.equal(main.length, 0, `${m}: none on the main space`);
+      else assert.deepEqual(main, [{ do: 'page', page: first, label: 'MAIN' }], `${m} ${x.name} ${q + 1}: one MAIN`);
+      if (x.pages > 1) assert.equal(keys.filter(k => /MORE|BACK/.test(k.label || '')).length, 1, `${m} ${x.name}: MORE/BACK kept`);
+    }
+    for (const x of r.plan) {
+      const looks = r.pages.slice(x.first, x.first + x.pages).flatMap(pg => Object.values(pg.keys)).filter(k => k.do === 'look');
+      assert.equal(looks.length, x.items, `${m} ${x.name}: every item placed`);
+    }
+  }
+  const r = autoFillDeck(show, 'mk2', { include: { look: true, fx: false, overlay: false } });
+  const a = r.plan[1];
+  assert.ok(a.pages > 1);
+  const pg = r.pages[a.first].keys;
+  assert.deepEqual(pg[9], { do: 'page', page: 0, label: 'MAIN' });
+  assert.deepEqual(pg[8], { do: 'page', page: a.first + 1, label: 'MORE ▶' });
+  assert.deepEqual(pg[10], { do: 'page', page: r.hub, label: 'SPACES' });
 });
