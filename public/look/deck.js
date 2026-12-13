@@ -10,14 +10,36 @@
   const showFor = () => ({ ...Q.show, spaces: Object.fromEntries((Q.show.spaces || []).map(S => [S.id, S])) });
 
   // The deck as a rack unit: dials at the ends (Studio: one each side; Plus: four under the keys), keys in the model's grid.
-  function rack(model, keys, { live = () => false, sel = null, onKey, dials = [] } = {}) {
+  // onMove(from, to): drag a key onto another (pointer events: mouse, pen, touch). A drag never counts as a tap.
+  function rack(model, keys, { live = () => false, sel = null, onKey, onMove, dials = [] } = {}) {
     const M = L.MODELS[model], show = showFor();
-    const grid = h('div', { class: 'dkeys', style: { gridTemplateColumns: `repeat(${M.cols},minmax(0,1fr))` } },
+    let drag = null, over = null;
+    const target = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.dkey[data-k]');
+    const mark = el => { if (over === el) return; over?.classList.remove('dropto'); over = el; el?.classList.add('dropto'); };
+    const grid = h('div', { class: 'dkeys' + (onMove ? ' dragable' : ''), style: { gridTemplateColumns: `repeat(${M.cols},minmax(0,1fr))` } },
       Array.from({ length: M.cols * M.rows }, (_, i) => {
         const key = keys?.[i];
         const cls = 'dkey' + (key ? ` k-${key.do}` : ' empty') + (key && live(key) ? ' live' : '') + (sel === i ? ' sel' : '');
-        return h('button', { class: cls, title: key ? `${L.ACTIONS[key.do]}: ${L.keyLabel(show, key)}` : `Key ${i + 1}: empty`, style: key?.color ? { '--kc': key.color } : {},
-          onclick: () => onKey?.(i, key) }, key ? [h('b', {}, U(L.keyLabel(show, key))), h('small', {}, L.keySub(show, key))] : h('small', {}, String(i + 1)));
+        const drags = onMove && key ? {
+          onpointerdown: e => { if (e.button) return; drag = { i, x: e.clientX, y: e.clientY, on: false, el: e.currentTarget }; e.currentTarget.setPointerCapture?.(e.pointerId); },
+          onpointermove: e => {
+            if (!drag) return;
+            if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+            drag.on = true; drag.el.classList.add('dragging'); mark(target(e));
+          },
+          onpointerup: e => {
+            const d = drag; drag = null; if (!d) return;
+            d.el.classList.remove('dragging'); mark(null);
+            if (!d.on) return;
+            d.el.dataset.dragged = '1';
+            const to = target(e);
+            if (to && Number(to.dataset.k) !== d.i) onMove(d.i, Number(to.dataset.k));
+          },
+          onpointercancel: () => { if (drag) drag.el.classList.remove('dragging'); drag = null; mark(null); },
+        } : {};
+        return h('button', { class: cls, 'data-k': i, title: key ? `${L.ACTIONS[key.do]}: ${L.keyLabel(show, key)}` : `Key ${i + 1}: empty`, style: key?.color ? { '--kc': key.color } : {},
+          ...drags, onclick: e => { if (e.currentTarget.dataset.dragged) { delete e.currentTarget.dataset.dragged; return; } onKey?.(i, key); } },
+          key ? [h('b', {}, U(L.keyLabel(show, key))), h('small', {}, L.keySub(show, key))] : h('small', {}, String(i + 1)));
       }));
     const dial = d => h('div', { class: 'ddial' }, h('div', { class: 'knob' }, d.label || ''), h('div', { class: 'ptr' }, d.text || ''), d.buttons || null);
     if (M.dials === 2) return h('div', { class: 'drack studio' }, dial(dials[0] || {}), grid, dial(dials[1] || {}));
@@ -84,7 +106,7 @@
   });
 
   // ---------- SETUP > DECKS ----------
-  let sDeck = null, sPage = 0, sKey = null, autoOne = false;
+  let sDeck = null, sPage = 0, sKey = null, autoOne = false, deckMode = 'replace', deckInc = null;
   const drafts = {}; // deck id -> the deck being edited, until SAVE
   const save = async (key, value, what) => { const r = await Q.send({ op: 'config', section: 'decks', key, value }); if (r.ok) Q.toast(r.message || `SAVED ${what}`); return r; };
   const redraw = () => { if (Q.page === 'decks') Q.render(true); };
@@ -168,6 +190,41 @@
           d.dials ||= []; d.dials[i] = e.target.value || null; draftChange(`DIAL ${i + 1} · ${doc.spaces?.[d.dials[i]]?.name || 'NOT USED'}`);
         } },
           h('option', { value: '' }, 'NOT USED'), spaces.map(([sid, S]) => h('option', { value: sid, selected: d.dials?.[i] === sid }, `${U(S.name || sid)} LOOKS`)))) : [];
+        // AUTO FILL · DECK: MAIN (one key per space) + each space's pages, from the loaded show. Preview, then confirm.
+        const deckFill = () => {
+          const src = { ...show, fixtures: doc.fixtures || {} }, add = deckMode === 'add';
+          const r = L.autoFillDeckInto(d.pages, src, d.model, deckMode, deckInc ? { include: deckInc } : {});
+          const inc = r.include || {};
+          const flip = k => { deckInc = { ...inc, [k]: !inc[k] }; if (!deckInc.look && !deckInc.fx && !deckInc.overlay) deckInc.look = true; redraw(); };
+          const total = r.pages.length;
+          const mainPages = r.added - r.plan.reduce((t, x) => t + x.pages, 0);
+          const rows = [...(r.main != null ? [['MAIN', String(r.plan.length), String(mainPages), '']] : []),
+            ...r.plan.map(x => [x.name, String(x.items), String(x.pages), x.left ? String(x.left) : ''])];
+          return h('div', { class: 'panel' },
+            h('div', { class: 'hd' }, 'AUTO FILL · DECK'),
+            h('p', { class: 'dim m' }, r.main != null ? 'MAIN: ONE KEY PER SPACE, LARGEST FIRST. SPACE PAGES: ◀ MAIN, LOOKS, FX, OVERLAYS, ALL OFF, ON AIR, BLACKOUT; MORE/BACK ON OVERFLOW.' : 'ONE SPACE: SPACE PAGES ONLY. LOOKS, FX, OVERLAYS, ALL OFF, ON AIR, BLACKOUT; MORE/BACK ON OVERFLOW.'),
+            h('div', { class: 'row' },
+              h('div', { class: 'seg' }, [['replace', 'REPLACE'], ['add', 'ADD']].map(([v, t]) => h('button', { class: deckMode === v ? 'sel' : '', title: v === 'add' ? 'Generated pages after the existing pages' : 'Generated pages replace every page of this deck', onclick: () => {
+                if (deckMode !== v) { deckMode = v; redraw(); }
+              } }, t))),
+              h('div', { class: 'seg' }, [['look', 'LOOKS'], ['fx', 'FX'], ['overlay', 'OVERLAYS']].map(([k, t]) => h('button', { class: inc[k] ? 'sel' : '', onclick: () => flip(k) }, t))),
+              deckInc ? h('button', { class: 'mini', title: 'Most content that fits in 30 pages', onclick: () => { deckInc = null; redraw(); } }, 'AUTO') : null),
+            h('table', { class: 't' }, h('tr', {}, ['PAGES FOR', 'KEYS', 'PAGES', 'LEFT OUT'].map(x => h('th', {}, x))),
+              rows.map(([a, b, c, e]) => h('tr', {}, h('td', { class: 'rowname' }, a), h('td', { class: 'dim' }, b), h('td', { class: 'dim' }, c), h('td', { class: e ? 'warn' : 'dim' }, e)))),
+            h('div', { class: 'row' },
+              h('span', { class: 'count' + (!r.fits || r.left ? ' warn' : '') }, `${add ? `${d.pages.length} KEPT + ${r.added} ADDED` : `${total} PAGES`}${r.left ? ` · ${r.left} LEFT OUT` : ''}${r.fits ? '' : ` · OVER ${L.DECK_MAX_PAGES} PAGES`}`),
+              h('span', { class: 'tbsp' }),
+              h('button', { class: 'mini', disabled: !r.fits || !r.added, onclick: async () => {
+                const nm = U(d.name || sDeck);
+                const msg = add ? `Add ${r.added} pages to deck ${nm} after page ${d.pages.length}? Existing pages kept. Not saved until SAVE.`
+                  : `Replace all ${d.pages.length} page${d.pages.length === 1 ? '' : 's'} of deck ${nm} with ${r.added} generated pages? Not saved until SAVE.`;
+                if (!await Q.confirm(msg, add ? 'ADD' : 'REPLACE', !add)) return;
+                d.pages = r.pages;
+                if (!add && M.dials) { const rank = L.rankSpaces(src); d.dials = Array.from({ length: M.dials }, (_, i) => rank[i] || null); }
+                sPage = add ? total - r.added : 0; sKey = null;
+                draftChange(`AUTO FILL DECK · ${add ? `${r.added} PAGES ADDED` : `${r.added} PAGES`}${r.left ? ` · ${r.left} LEFT OUT` : ''}`);
+              } }, 'AUTO FILL DECK')));
+        };
         const did = sDeck;
         const bar = h('div', { class: 'row actbar' },
           h('button', { class: 'on', disabled: !dirty, onclick: () => guard.save() }, 'SAVE'),
@@ -203,11 +260,15 @@
           h('div', { class: 'drackwrap' }, rack(d.model, pg.keys, { sel: sKey, onKey: i => {
             if (sKey !== i) Q.feedback(`DECK EDITOR · KEY ${i + 1}`);
             sKey = i; redraw();
+          }, onMove: (from, to) => {
+            const swap = !!pg.keys[to];
+            pg.keys = L.moveKey(pg.keys, from, to); sKey = to;
+            draftChange(`KEY ${from + 1} ${swap ? '⇄' : '→'} KEY ${to + 1}`);
           }, dials: (d.dials || []).map(sp => ({ label: U(doc.spaces?.[sp]?.name || ''), text: sp ? 'TURN · PUSH' : '' })) })),
           h('div', { class: 'dlower' },
             h('div', { class: 'panel dinsp' }, inspector, sKey != null && key ? h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'mini danger', onclick: () => setKey(null) }, 'CLEAR KEY')) : null),
             h('div', { class: 'panel' },
-              h('div', { class: 'hd' }, 'AUTO FILL'),
+              h('div', { class: 'hd' }, 'AUTO FILL · PAGE'),
               h('p', { class: 'dim m' }, autoOne
                 ? `ONE PAGE: A SPACE'S LOOKS WITH ALL OFF, ON AIR AND BLACKOUT; NO OVERLAYS OR FX. REPLACES PAGE ${sPage + 1} ONLY; LOOKS PAST THE LAST KEY ARE LEFT OUT.`
                 : `A SPACE'S LOOKS, OVERLAYS AND FX, WITH ALL OFF, ON AIR AND BLACKOUT. REPLACES PAGE ${sPage + 1} ONLY; OVERFLOW INSERTS PAGES AFTER IT.`),
@@ -223,6 +284,7 @@
                 draftChange(`AUTO FILL${one ? ' ONE PAGE' : ''} · PAGE ${at + 1} · ${sn}${r.added ? ` · ${r.added} PAGE${r.added === 1 ? '' : 'S'} INSERTED AFTER IT` : ''}${r.left ? ` · ${r.left} LOOK${r.left === 1 ? '' : 'S'} LEFT OUT` : ''}${d.pages.length > 30 ? ' · OVER 30 PAGES' : ''}`);
               } }, 'AUTO FILL')),
               M.dials ? h('div', {}, h('div', { class: 'hd', style: { marginTop: '10px' } }, 'DIALS: TURN = SELECT LOOK, PUSH = TAKE'), ...dialSel.map((s, i) => h('div', { class: 'row' }, h('span', { class: 'k' }, `DIAL ${i + 1}`), s))) : null)),
+          h('div', { class: 'dfill' }, deckFill()),
           bar);
         const guard = Q.watchForm({ id: 'deck', label: `DECK ${U(d.name || did)}`, scope: editor, bar,
           dirty: () => !!drafts[did] && JSON.stringify(drafts[did]) !== JSON.stringify(decks[did]),

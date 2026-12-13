@@ -1115,6 +1115,9 @@ table.t.paltab tr[class*=pk-].sel td{background:color-mix(in srgb,var(--pk) 24%,
 .dkey.k-onair.live{background:var(--air);border-color:var(--air);box-shadow:none}
 .dkey.k-fxstop.live{background:color-mix(in srgb,#e0702a 45%,#111418);border-color:#e0702a;box-shadow:inset 0 0 0 2px #e0702a}
 .dkey.sel{outline:3px solid var(--sel);outline-offset:2px}
+.dkeys.dragable .dkey:not(.empty){touch-action:none;cursor:grab}
+.dkey.dragging{opacity:.45;cursor:grabbing}
+.dkey.dropto{outline:2px dashed var(--sel);outline-offset:2px}
 .ddials{display:flex;gap:20px;justify-content:space-around}
 .ddial{display:grid;justify-items:center;gap:6px;font:10px var(--mono);color:var(--dim);text-align:center}
 .ddial .knob{width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:4px;background:radial-gradient(circle at 50% 40%,#2a323b,#12161a 70%);border:3px solid var(--sel);box-shadow:0 0 0 3px #0b0d10,0 0 12px #2d8cff55;font:700 9px var(--mono);color:var(--tx);overflow:hidden}
@@ -1130,6 +1133,8 @@ table.t.paltab tr[class*=pk-].sel td{background:color-mix(in srgb,var(--pk) 24%,
 .dedit .mini{height:28px;padding:0 10px}
 .dedit a.btn{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:600 11px var(--mono);letter-spacing:.08em;text-decoration:none;background:var(--p2)}
 .dlower{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+.dfill{margin-top:12px}
+.dfill td.warn{color:var(--warn)}
 .dinsp .form{grid-template-columns:90px 1fr}
 .dinsp select,.dinsp input.m{height:32px;font:600 11px var(--mono)}
 .dedit input[type=color]{width:48px;height:30px;padding:2px;border:1px solid var(--ln);border-radius:4px;background:var(--bg)}
