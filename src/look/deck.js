@@ -180,78 +180,89 @@ export function moveKey(keys, from, to) {
   return out;
 }
 
-// AUTO FILL · DECK: the whole deck from the show. A MAIN page with one key per space (largest first: most fixtures,
-// then most looks/overlays/FX, then show order), each key opening that space's pages. A space page holds its looks,
-// then FX, then overlays (each by library number), with ◀ MAIN on the first key, STOP ALL FX where FX are, ALL OFF,
-// ON AIR and BLACKOUT at the end and MORE/BACK when it spills onto more pages. One space: no MAIN page, no ◀ MAIN key.
+// AUTO FILL · DECK: the whole deck from the show, by template (DECK_TEMPLATES; more can be added beside "spaces").
+// MAIN + SPACES ("spaces", from AC's hand-built 3 × 5 deck, Dec 13): one page per space, largest first (most
+// fixtures, then most looks/overlays/FX), then the rest in show order, then a SPACES page last.
+//   Space page: top rows: looks, then overlays tagged "main" (still overlays); the next row starts overlays, then FX
+//   (each by library number). Last row: SPACES at its first key, then STOP ALL FX (on pages with FX), <SPACE> OFF,
+//   ON AIR, BLACKOUT on the right. Overflow: MORE ▶ / ◀ BACK on the last key of the row above.
+//   SPACES page: a key per other space, in order, then DECK (back to the first space page).
+//   One space: no SPACES page and no SPACES key. Small decks (< 8 keys): ALL OFF only on the right.
 // opts: include { look, fx, overlay } (default: the most that fits in max pages, dropping overlays, then FX);
-//       max (pages, default 30); base (index of the first generated page, for ADD).
+//       max (pages, default 30); base (index of the first generated page, for ADD); template.
 // Over max: items are cut from the tail of the largest space (overlays first) and counted in `left`.
-// Returns { pages, plan: [{ space, name, items, pages, left, first }], main (page index | null), include, left, fits }.
+// Returns { pages, plan: [{ space, name, items, pages, left, first }], hub (SPACES page index | null), include, left, fits }.
 export const DECK_MAX_PAGES = 30;
+export const DECK_TEMPLATES = { spaces: { name: 'MAIN + SPACES' } };
 const byNumber = (a, b) => (a[1].number ?? Infinity) - (b[1].number ?? Infinity);
+const isMain = o => Array.isArray(o?.tags) && o.tags.some(t => String(t).toLowerCase() === 'main');
 export function rankSpaces(show) {
   const ids = Object.keys(show.spaces || {}).filter(id => !id.startsWith('_'));
   const count = (sect, id) => Object.values(show[sect] || {}).filter(o => o?.space === id).length;
   const score = id => [count('fixtures', id), count('looks', id) + count('overlays', id) + count('fx', id)];
-  return ids.map((id, i) => ({ id, i, s: score(id) })).sort((a, b) => b.s[0] - a.s[0] || b.s[1] - a.s[1] || a.i - b.i).map(x => x.id);
+  const first = ids.map((id, i) => ({ id, i, s: score(id) })).sort((a, b) => b.s[0] - a.s[0] || b.s[1] - a.s[1] || a.i - b.i)[0]?.id;
+  return first ? [first, ...ids.filter(id => id !== first)] : []; // the largest, then the rest in show order
 }
+// A space's items in deck order; `top` marks the ones for the top rows (looks, overlays tagged "main").
 function spaceItems(show, space, inc) {
-  const of = (sect, kind) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
-  return [...of('looks', 'look'), ...of('fx', 'fx'), ...of('overlays', 'overlay')];
+  const of = (sect, kind, pick = () => true) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space && pick(o)).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
+  return [...of('looks', 'look').map(k => ({ ...k, top: true })), ...of('overlays', 'overlay', isMain).map(k => ({ ...k, top: true })),
+    ...of('overlays', 'overlay', o => !isMain(o)), ...of('fx', 'fx')];
 }
-// Split a space's items into page groups. n keys; `home` reserves key 0.
-function spaceGroups(items, n, fixedN, home) {
-  const split = paging => {
-    const out = [], base = n - fixedN - (paging ? 1 : 0) - (home ? 1 : 0);
-    if (base < 1) return [[]];
-    for (let i = 0; i < items.length || !out.length;) {
-      let take = items.slice(i, i + base);
-      if (take.some(k => k.do === 'fx') && base > 1) take = items.slice(i, i + base - 1);
-      out.push(take); i += take.length;
-      if (!take.length) break;
-    }
-    return out;
+// The fixed keys of a space page on a model: { fxstop, release, onair, blackout, hub, more } (key indexes or null).
+function spaceSlots(model, hub, paging) {
+  const M = MODELS[model], n = M.cols * M.rows, small = n < 8, last = n - M.cols;
+  const S = small ? { fxstop: n - 2, release: n - 1, onair: null, blackout: null } : { fxstop: n - 4, release: n - 3, onair: n - 2, blackout: n - 1 };
+  const tail = Math.min(...[S.fxstop, S.release].filter(x => x != null));
+  S.hub = hub ? (last < tail ? last : tail - 1) : null;
+  S.more = paging ? (M.rows > 1 && last - 1 !== S.hub ? last - 1 : Math.min(tail, S.hub ?? tail) - 1) : null;
+  if (S.hub != null && S.hub < 0) S.hub = null;
+  if (S.more != null && S.more < 0) S.more = null;
+  return S;
+}
+// Lay a space's items onto pages: [[{ key, item }]]. A new section after the top rows starts on a new row.
+function spaceLayout(items, model, hub) {
+  const M = MODELS[model], n = M.cols * M.rows;
+  const run = paging => {
+    const S = spaceSlots(model, hub, paging), fixed = new Set(Object.values(S).filter(x => x != null));
+    const free = Array.from({ length: n }, (_, i) => i).filter(i => !fixed.has(i));
+    if (!free.length) return [[]];
+    const pages = [];
+    let i = 0;
+    do {
+      const page = [];
+      let f = 0, sawTop = false;
+      while (i < items.length && f < free.length) {
+        const it = items[i];
+        if (!it.top && sawTop) { // first item after the top rows: next row start on this page
+          sawTop = false;
+          if (free[f] % M.cols) { const g = free.findIndex((k, j) => j >= f && k % M.cols === 0); if (g < 0) break; f = g; }
+        }
+        if (it.top) sawTop = true;
+        page.push({ key: free[f++], item: it }); i++;
+      }
+      pages.push(page);
+    } while (i < items.length);
+    return pages;
   };
-  const g = split(false);
-  return g.length > 1 ? split(true) : g;
+  const one = run(false);
+  return one.length > 1 ? run(true) : one;
 }
-function spacePages(show, space, model, items, first, home) {
-  const n = keyCount(model);
-  const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
-  const groups = spaceGroups(items, n, fixed.length, home != null);
-  const paging = groups.length > 1, start = home != null ? 1 : 0;
-  const name = String(show.spaces[space]?.name || space).toUpperCase();
-  const stopAt = n - fixed.length - (paging ? 1 : 0) - 1;
-  return groups.map((g, p) => {
-    const keys = {};
-    if (home != null) keys[0] = { do: 'page', page: home, label: '◀ MAIN' };
-    g.forEach((k, i) => (keys[start + i] = k));
-    if (g.some(k => k.do === 'fx')) keys[stopAt] = { do: 'fxstop', space };
-    fixed.forEach((k, i) => (keys[n - fixed.length + i] = k));
-    if (paging) keys[n - fixed.length - 1] = { do: 'page', page: first + (p + 1) % groups.length, label: p + 1 < groups.length ? 'MORE ▶' : '◀ BACK' };
-    return { name: paging ? `${name} ${p + 1}/${groups.length}` : name, keys };
-  });
-}
-const INCLUDES = [{ look: true, fx: true, overlay: true }, { look: true, fx: true, overlay: false }, { look: true, fx: false, overlay: false }];
+const strip = ({ top, ...k }) => k;
 export function autoFillDeck(show, model, opts = {}) {
-  const n = keyCount(model);
+  const M = MODELS[model], n = keyCount(model);
   const max = opts.max ?? DECK_MAX_PAGES, base = opts.base ?? 0;
-  if (!n) return { pages: [], plan: [], main: null, include: null, left: 0, fits: false };
-  const spaces = rankSpaces(show);
-  const withMain = spaces.length > 1;
-  // MAIN: one key per space; more spaces than keys spill onto MAIN 2, 3 ... with MORE/BACK on the last key.
-  const mainGroups = [];
-  if (withMain) {
-    const per = spaces.length > n ? n - 1 : n;
-    for (let i = 0; i < spaces.length; i += per) mainGroups.push(spaces.slice(i, i + per));
-  }
-  const pagesFor = items => spaceGroups(items, n, n >= 8 ? 3 : 1, withMain).length;
+  if (!M) return { pages: [], plan: [], hub: null, include: null, left: 0, fits: false };
+  const spaces = rankSpaces(show), hub = spaces.length > 1;
+  // SPACES: a key per other space, then DECK. More than fits: MORE/BACK on the last key.
+  const hubKeys = hub ? [...spaces.slice(1).map(sp => ({ sp })), { deck: true }] : [];
+  const hubGroups = [];
+  if (hub) { const per = hubKeys.length > n ? n - 1 : n; for (let i = 0; i < hubKeys.length; i += per) hubGroups.push(hubKeys.slice(i, i + per)); }
+  const pagesFor = items => spaceLayout(items, model, hub).length;
   const plan = inc => {
     const items = Object.fromEntries(spaces.map(sp => [sp, spaceItems(show, sp, inc)]));
-    const total = () => mainGroups.length + spaces.reduce((t, sp) => t + pagesFor(items[sp]), 0);
     const all = Object.fromEntries(spaces.map(sp => [sp, items[sp].length]));
-    // Over max: cut the largest space by one page at a time, from the tail.
+    const total = () => hubGroups.length + spaces.reduce((t, sp) => t + pagesFor(items[sp]), 0);
     for (let guard = 0; total() > max && guard < 10000; guard++) {
       const big = spaces.reduce((a, b) => (pagesFor(items[b]) > pagesFor(items[a]) ? b : a));
       const target = pagesFor(items[big]) - 1;
@@ -260,29 +271,42 @@ export function autoFillDeck(show, model, opts = {}) {
     }
     return { items, all, total: total() };
   };
+  const INCLUDES = [{ look: true, fx: true, overlay: true }, { look: true, fx: true, overlay: false }, { look: true, fx: false, overlay: false }];
   let include = opts.include ? { look: !!opts.include.look, fx: !!opts.include.fx, overlay: !!opts.include.overlay } : null, p;
   if (include) p = plan(include);
-  else for (const inc of INCLUDES) { include = inc; p = plan(inc); if (Object.values(p.items).reduce((t, x) => t + x.length, 0) === Object.values(p.all).reduce((t, x) => t + x, 0)) break; }
-  const main = withMain ? base : null;
-  const pages = [];
-  mainGroups.forEach((g, q) => {
-    const keys = {};
-    pages.push({ name: q ? `MAIN ${q + 1}` : 'MAIN', keys });
-  });
+  else for (const inc of INCLUDES) { include = inc; p = plan(inc); if (spaces.every(sp => p.items[sp].length === p.all[sp])) break; }
+  // page numbers: space pages from base, SPACES pages after them
+  const layouts = Object.fromEntries(spaces.map(sp => [sp, spaceLayout(p.items[sp], model, hub)]));
   const out = [];
-  let at = base + mainGroups.length;
+  let at = base;
   for (const sp of spaces) {
-    const sp2 = spacePages(show, sp, model, p.items[sp], at, main);
-    out.push({ space: sp, name: String(show.spaces[sp]?.name || sp).toUpperCase(), items: p.items[sp].length, pages: sp2.length, left: p.all[sp] - p.items[sp].length, first: at });
-    pages.push(...sp2); at += sp2.length;
+    out.push({ space: sp, name: String(show.spaces[sp]?.name || sp).toUpperCase(), items: p.items[sp].length, pages: layouts[sp].length, left: p.all[sp] - p.items[sp].length, first: at });
+    at += layouts[sp].length;
   }
-  mainGroups.forEach((g, q) => {
-    const keys = pages[q].keys;
-    g.forEach((sp, i) => (keys[i] = { do: 'page', page: out.find(x => x.space === sp).first, label: out.find(x => x.space === sp).name }));
-    if (mainGroups.length > 1) keys[n - 1] = { do: 'page', page: base + (q + 1) % mainGroups.length, label: q + 1 < mainGroups.length ? 'MORE ▶' : '◀ BACK' };
+  const hubAt = hub ? at : null;
+  const pages = [];
+  for (const x of out) {
+    const L = layouts[x.space], paging = L.length > 1, S = spaceSlots(model, hub, paging), sp = x.space;
+    L.forEach((page, q) => {
+      const keys = {};
+      for (const { key, item } of page) keys[key] = strip(item);
+      if (S.hub != null) keys[S.hub] = { do: 'page', page: hubAt, label: 'SPACES' };
+      if (page.some(e => e.item.do === 'fx') && S.fxstop != null) keys[S.fxstop] = { do: 'fxstop', space: sp };
+      keys[S.release] = { do: 'release', space: sp };
+      if (S.onair != null) keys[S.onair] = { do: 'onair', space: sp };
+      if (S.blackout != null) keys[S.blackout] = { do: 'blackout', space: sp };
+      if (paging && S.more != null) keys[S.more] = { do: 'page', page: x.first + (q + 1) % L.length, label: q + 1 < L.length ? 'MORE ▶' : '◀ BACK' };
+      pages.push({ name: paging ? `${x.name} ${q + 1}/${L.length}` : x.name, keys });
+    });
+  }
+  hubGroups.forEach((g, q) => {
+    const keys = {};
+    g.forEach((k, i) => (keys[i] = k.deck ? { do: 'page', page: base, label: 'DECK' } : { do: 'page', page: out.find(x => x.space === k.sp).first, label: out.find(x => x.space === k.sp).name }));
+    if (hubGroups.length > 1) keys[n - 1] = { do: 'page', page: hubAt + (q + 1) % hubGroups.length, label: q + 1 < hubGroups.length ? 'MORE ▶' : '◀ BACK' };
+    pages.push({ name: q ? `SPACES ${q + 1}` : 'SPACES', keys });
   });
   const left = out.reduce((t, x) => t + x.left, 0);
-  return { pages, plan: out, main, include, left, fits: base + pages.length <= max };
+  return { pages, plan: out, hub: hubAt, include, left, fits: base + pages.length <= max };
 }
 
 // AUTO FILL · DECK into an existing deck. mode "replace": the generated pages are the deck. mode "add": they go after

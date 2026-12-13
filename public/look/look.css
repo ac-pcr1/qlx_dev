@@ -1135,6 +1135,8 @@ table.t.paltab tr[class*=pk-].sel td{background:color-mix(in srgb,var(--pk) 24%,
 .dlower{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
 .dfill{margin-top:12px}
 .dfill td.warn{color:var(--warn)}
+dialog.dsheet{width:min(1100px,94vw)}
+dialog.dsheet pre{max-height:60vh;overflow:auto;white-space:pre;font:500 11px/1.4 var(--mono);background:var(--p2);padding:10px;border-radius:6px;margin:8px 0}
 .dinsp .form{grid-template-columns:90px 1fr}
 .dinsp select,.dinsp input.m{height:32px;font:600 11px var(--mono)}
 .dedit input[type=color]{width:48px;height:30px;padding:2px;border:1px solid var(--ln);border-radius:4px;background:var(--bg)}

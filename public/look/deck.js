@@ -106,10 +106,33 @@
   });
 
   // ---------- SETUP > DECKS ----------
-  let sDeck = null, sPage = 0, sKey = null, autoOne = false, deckMode = 'replace', deckInc = null;
+  let sDeck = null, sPage = 0, sKey = null, autoOne = false, deckMode = 'replace', deckInc = null, deckTpl = 'spaces';
   const drafts = {}; // deck id -> the deck being edited, until SAVE
   const save = async (key, value, what) => { const r = await Q.send({ op: 'config', section: 'decks', key, value }); if (r.ok) Q.toast(r.message || `SAVED ${what}`); return r; };
   const redraw = () => { if (Q.page === 'decks') Q.render(true); };
+  const deckFile = async (href, what, guard, id) => {
+    if (guard.dirty() || !(await Q.loadDoc()).decks?.[id]) {
+      if (!await Q.confirm(`${U(what)} uses the saved deck. Save deck ${U(id)} first?`, 'SAVE')) return;
+      const r = await guard.save();
+      if (!r?.ok) { Q.toast(r?.message || 'NOT SAVED', true); return; }
+    }
+    let res, text;
+    try { res = await fetch(href, { headers: { 'x-qlx-mode': Q.mode || '' } }); text = await res.text(); }
+    catch (e) { Q.toast(`${U(what)} · ${U(e.message)}`, true); return; }
+    const cd = res.headers.get('content-disposition') || '', name = /filename="([^"]+)"/.exec(cd)?.[1];
+    if (!res.ok || !name) {
+      let msg = `HTTP ${res.status}`; try { msg = JSON.parse(text).message || msg; } catch {}
+      Q.feedback(`${U(what)} · ${U(msg)}`); Q.toast(`${U(what)} · ${U(msg)}`, true); return;
+    }
+    const type = res.headers.get('content-type') || 'text/plain';
+    const dl = () => { const u = URL.createObjectURL(new Blob([text], { type })); const x = h('a', { href: u, download: name }); document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
+    const d = h('dialog', { class: 'dsheet' }, h('div', { class: 'hd' }, `${U(what)} · ${name}`), h('pre', { class: 'm' }, text),
+      h('menu', {}, h('button', { onclick: async () => { try { await navigator.clipboard.writeText(text); Q.toast('COPIED'); } catch { Q.toast('COPY BLOCKED', true); } } }, 'COPY'),
+        h('button', { onclick: dl }, 'DOWNLOAD'), h('button', { class: 'on', onclick: () => d.close() }, 'CLOSE')));
+    d.onclose = () => d.remove();
+    document.body.append(d); d.showModal();
+    Q.feedback(`${U(what)} · ${name}`);
+  };
   Q.addPage('decks', {
     async mount(root) {
       await lib();
@@ -193,17 +216,19 @@
         // AUTO FILL · DECK: MAIN (one key per space) + each space's pages, from the loaded show. Preview, then confirm.
         const deckFill = () => {
           const src = { ...show, fixtures: doc.fixtures || {} }, add = deckMode === 'add';
-          const r = L.autoFillDeckInto(d.pages, src, d.model, deckMode, deckInc ? { include: deckInc } : {});
+          if (!L.DECK_TEMPLATES[deckTpl]) deckTpl = Object.keys(L.DECK_TEMPLATES)[0];
+          const r = L.autoFillDeckInto(d.pages, src, d.model, deckMode, { template: deckTpl, ...(deckInc ? { include: deckInc } : {}) });
           const inc = r.include || {};
           const flip = k => { deckInc = { ...inc, [k]: !inc[k] }; if (!deckInc.look && !deckInc.fx && !deckInc.overlay) deckInc.look = true; redraw(); };
           const total = r.pages.length;
-          const mainPages = r.added - r.plan.reduce((t, x) => t + x.pages, 0);
-          const rows = [...(r.main != null ? [['MAIN', String(r.plan.length), String(mainPages), '']] : []),
-            ...r.plan.map(x => [x.name, String(x.items), String(x.pages), x.left ? String(x.left) : ''])];
+          const hubPages = r.added - r.plan.reduce((t, x) => t + x.pages, 0);
+          const rows = [...r.plan.map(x => [x.name, String(x.items), String(x.pages), x.left ? String(x.left) : '']),
+            ...(r.hub != null ? [['SPACES', String(r.plan.length), String(hubPages), '']] : [])];
           return h('div', { class: 'panel' },
             h('div', { class: 'hd' }, 'AUTO FILL · DECK'),
-            h('p', { class: 'dim m' }, r.main != null ? 'MAIN: ONE KEY PER SPACE, LARGEST FIRST. SPACE PAGES: ◀ MAIN, LOOKS, FX, OVERLAYS, ALL OFF, ON AIR, BLACKOUT; MORE/BACK ON OVERFLOW.' : 'ONE SPACE: SPACE PAGES ONLY. LOOKS, FX, OVERLAYS, ALL OFF, ON AIR, BLACKOUT; MORE/BACK ON OVERFLOW.'),
+            h('p', { class: 'dim m' }, r.hub != null ? 'PAGE PER SPACE, LARGEST FIRST, THEN SPACES. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: SPACES, STOP ALL FX, OFF, ON AIR, BLACKOUT. DRAG KEYS TO REARRANGE.' : 'ONE SPACE: NO SPACES PAGE. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: STOP ALL FX, OFF, ON AIR, BLACKOUT.'),
             h('div', { class: 'row' },
+              h('select', { title: 'Deck template', onchange: e => { deckTpl = e.target.value; redraw(); } }, Object.entries(L.DECK_TEMPLATES).map(([id, t]) => h('option', { value: id, selected: id === deckTpl }, t.name))),
               h('div', { class: 'seg' }, [['replace', 'REPLACE'], ['add', 'ADD']].map(([v, t]) => h('button', { class: deckMode === v ? 'sel' : '', title: v === 'add' ? 'Generated pages after the existing pages' : 'Generated pages replace every page of this deck', onclick: () => {
                 if (deckMode !== v) { deckMode = v; redraw(); }
               } }, t))),
@@ -270,8 +295,8 @@
             h('div', { class: 'panel' },
               h('div', { class: 'hd' }, 'AUTO FILL · PAGE'),
               h('p', { class: 'dim m' }, autoOne
-                ? `ONE PAGE: A SPACE'S LOOKS WITH ALL OFF, ON AIR AND BLACKOUT; NO OVERLAYS OR FX. REPLACES PAGE ${sPage + 1} ONLY; LOOKS PAST THE LAST KEY ARE LEFT OUT.`
-                : `A SPACE'S LOOKS, OVERLAYS AND FX, WITH ALL OFF, ON AIR AND BLACKOUT. REPLACES PAGE ${sPage + 1} ONLY; OVERFLOW INSERTS PAGES AFTER IT.`),
+                ? `LOOKS + ALL OFF, ON AIR, BLACKOUT. REPLACES PAGE ${sPage + 1} (${U(pg.name || `PAGE ${sPage + 1}`)}) ONLY. LOOKS PAST THE LAST KEY LEFT OUT.`
+                : `LOOKS, OVERLAYS, FX + ALL OFF, ON AIR, BLACKOUT. REPLACES PAGE ${sPage + 1} (${U(pg.name || `PAGE ${sPage + 1}`)}) ONLY. OVERFLOW ADDS PAGES AFTER IT.`),
               h('div', { class: 'row' }, autoSp,
                 h('div', { class: 'seg' }, [[false, 'ALL'], [true, 'ONE PAGE']].map(([v, t]) => h('button', { class: autoOne === v ? 'sel' : '', title: v ? 'Looks + ALL OFF, ON AIR, BLACKOUT on this page only' : 'Looks, overlays, FX; overflow pages inserted after this page', onclick: () => {
                   if (autoOne !== v) { autoOne = v; redraw(); }
@@ -290,6 +315,12 @@
           dirty: () => !!drafts[did] && JSON.stringify(drafts[did]) !== JSON.stringify(decks[did]),
           save: async () => { const r = await save(did, drafts[did], `DECK ${U(did)}`); if (r.ok) { delete drafts[did]; Q.doc = null; redraw(); } return r; },
           discard: () => { delete drafts[did]; } });
+        // Companion files (COMPANION MAP, and EXPORT COMPANION where present) come from the saved deck: unsaved or
+        // never-saved decks are saved first, errors shown, and the file opened in a sheet with COPY and DOWNLOAD (a
+        // plain link did nothing on a server error, or where the shell ignores attachment downloads).
+        for (const a of editor.querySelectorAll('a[href^="/api/deck/companion"]')) a.addEventListener('click', e => {
+          e.preventDefault(); deckFile(a.getAttribute('href'), a.textContent, guard, did);
+        });
       }
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'DECKS'), h('span', { class: 'count' }, `${Object.keys(decks).length} DECK${Object.keys(decks).length === 1 ? '' : 'S'}`), h('span', { class: 'tbsp' }),
