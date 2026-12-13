@@ -1416,6 +1416,13 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 .board .lk button{min-height:var(--look-h);padding:calc(8px * var(--ui-scale,1)) calc(12px * var(--ui-scale,1));font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
 .board .go{gap:calc(6px * var(--ui-scale,1))}
 .board .go button{min-height:var(--take-h);padding:calc(12px * var(--ui-scale,1));font-size:calc(13px * var(--ui-scale,1))}
+/* TAKE / BACK / RELEASE as one action group (AC, Dec 13): framed and set apart from the looks above it, RELEASE a step
+   further from TAKE. TAKE reads as the main action from a static outline in the board accent (theatre GO). Static:
+   no animation, pulse or glow. The outline is an inset shadow, so it takes no space and keyboard focus still shows. */
+.board .go{box-sizing:border-box;margin-top:var(--play-gap);padding:var(--play-gap);border:1px solid var(--ln);border-radius:calc(4px * var(--ui-scale,1));background:var(--p1)}
+.board .go .take{box-shadow:inset 0 0 0 calc(2px * var(--ui-scale,1)) var(--play-accent);border-color:var(--play-accent)}
+.board .go .take.armed{box-shadow:none}
+.board .go .danger{margin-left:calc(var(--play-gap) * 1.5)}
 /* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
    TAKE, the look grid, GM or the preview). */
 .play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
@@ -1477,7 +1484,7 @@ body.playback .playpage{min-width:1024px;box-sizing:border-box}
 body.full #undersize{top:calc(var(--state-h, 0px) + 6px)}
 /* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
    stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
-body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
+body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;background:var(--p1)}
 body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
 body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
 

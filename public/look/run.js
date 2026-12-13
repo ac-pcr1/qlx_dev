@@ -439,7 +439,7 @@
       lk:
       h('div', { class: 'lk' }, looks.map(([id, look]) => shot(id, look.name)), shot('', 'HOME')),
       go:
-      h('div', { class: 'go' },
+      h('div', { class: 'go', role: 'group', 'aria-label': 'TAKE BACK RELEASE' },
         h('button', { class: 'take' + (nx !== undefined ? ' armed' : ''), 'data-run': `via:take:${sid} via:release:${sid}`, onclick: () => take() }, 'TAKE'),
         h('button', { title: st.back !== undefined ? `BACK to ${Q.name('look', st.back)}` : 'Nothing to go back to', 'data-run': `via:back:${sid}`, disabled: st.back === undefined, onclick: () => send({ op: 'back' }) }, 'BACK'),
         h('button', { class: 'danger', 'data-run': `via:release:${sid}`, onclick: async () => { if (await Q.confirm(`${S.name}: RELEASE to home? Clears overlays, FX, MANUAL and programmer.`, 'RELEASE', true)) send({ op: 'release' }); } }, 'RELEASE')),
