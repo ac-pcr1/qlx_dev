@@ -3,7 +3,8 @@
 // three never disagree. Pure JavaScript, no Node imports (served to the panel).
 //
 // Show file: "decks": { "<id>": { "name", "model", "pages": [{ "name", "keys": { "<index>": <key> } }] } }
-//   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line",
+//   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line"
+//          | "handover" (pair: HAND OVER, press twice) | "pair" (pair status, no command),
 //          "space", "id" (look/overlay/fx), "page" (index, for "page"), "line" (a command line), "label", "color" }
 // Keys count left to right, top to bottom, from 0. Dials (Studio, Plus) are listed by model; they step through a
 // space's looks (turn) and take the one shown (push), as on the Dec 5 deck.
@@ -16,7 +17,8 @@ export const MODELS = {
   neo: { name: 'Stream Deck Neo', cols: 4, rows: 2, dials: 0 },
   mini: { name: 'Stream Deck Mini', cols: 3, rows: 2, dials: 0 },
 };
-export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE' };
+export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS' };
+export const PAIR_KEYS = new Set(['handover', 'pair']); // keys about the primary/backup pair: no space, no command
 const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx' };
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 export const keyCount = model => (MODELS[model] ? MODELS[model].cols * MODELS[model].rows : 0);
@@ -60,10 +62,12 @@ export function keyLabel(show, key) {
   if (SECT[key.do]) return show[SECT[key.do]]?.[key.id]?.name || key.id || '';
   if (key.do === 'page') return `PAGE ${Number(key.page) + 1}`;
   if (key.do === 'line') return key.line;
+  if (key.do === 'handover') return 'HAND OVER';
+  if (key.do === 'pair') return 'PAIR';
   const sp = show.spaces[key.space]?.name || key.space || '';
   return { fxstop: 'STOP ALL FX', release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
 }
-export const keySub = (show, key) => (!key ? '' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
+export const keySub = (show, key) => (!key ? '' : PAIR_KEYS.has(key.do) ? 'PAIR' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
 
 // Lit: from what is live on the controller (whoever fired it), so a look from the switcher lights its key too.
 // status: engine.status() (per space: look, overlays [{overlay}], fx [{fx}], onAir, blackout, safe).
@@ -333,7 +337,8 @@ export function companionSheet(show, id, d, base) {
       const key = p.keys?.[k]; if (!key) continue;
       const press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}\``;
       const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}`
-        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running` : '';
+        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running`
+        : key.do === 'handover' ? 'pair_armed' : key.do === 'pair' ? 'pair_peer_ok' : '';
       L.push(`| ${Math.floor(k / M.cols) + 1} | ${(k % M.cols) + 1} | ${keyLabel(show, key).toUpperCase()} | ${press} | ${lit ? `\`$(generic:${lit})\` = 1` : ''} |`);
     }
     L.push('');

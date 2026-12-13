@@ -70,7 +70,7 @@ import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.j
 import { openTriggerLog, logCsv } from './log-file.js';
 import { storeFromEnv } from './store.js';
 import { Locations } from './locations.js';
-import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
+import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, pairText, companionPairVars, PAIR_DEFAULTS, PAIR_LIMITS, HANDOVER_ARM_MS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -417,6 +417,16 @@ export async function startLookServer(opts = {}) {
     if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, message: 'PAIR KEY' };
     return fn();
   };
+  // HAND OVER on a deck key (Companion, RUN > DECK): first press arms, a second within HANDOVER_ARM_MS hands over.
+  let handoverArmedAt = 0, companionN = 0;
+  const handoverArmed = () => !!handoverArmedAt && Date.now() - handoverArmedAt <= HANDOVER_ARM_MS;
+  // Companion export options: this copy's base URL, and both copies' when paired.
+  const companionOpts = (q, req) => {
+    const base = companionBase(q, req);
+    const paired = q.get('pair') !== '0' && pairCfg.enabled && !!pairCfg.peer;
+    const peer = paired ? peerUrl(q.get('peer')) || pairCfg.peer : null;
+    return { base, key: q.get('key') === '1', build: `qlx ${VERSION}`, ...(paired ? { pair: pairCfg.node === 'B' ? { A: peer, B: base } : { A: base, B: peer } } : {}) };
+  };
   const pairView = (q, req) => ({ ok: true, ...pairStatus(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
     config: { ...pairCfg, key: undefined, keySet: !!pairCfg.key, ...(q?.get?.('reveal') && isSetup(req) ? { key: pairCfg.key } : {}) } });
 
@@ -724,11 +734,21 @@ export async function startLookServer(opts = {}) {
       tsl: tsl ? { destinations: tsl.status, spaces: Object.values(engine.show.spaces).filter(S => S.tsl).map(S => S.id) } : { disabled: true }, clients: hub?.clients.size ?? 0, showFile: path.relative(ROOT, path.resolve(showPath)), warnings: warnings.length }),
     // Companion (generic HTTP / JSON): flat variables, one per thing a button wants to light up.
     // ---- Stream Decks (deck.js): a key press from Companion or RUN > DECK, the dials, the Companion build sheet ----
-    'GET /api/deck/press': q => {
+    'GET /api/deck/press': async q => {
       const d = engine.show.decks?.[q.get('deck')], pg = d?.pages[Number(q.get('page'))], k = Number(q.get('key')), key = pg?.keys[k];
       if (!key) return { ok: false, message: 'NO SUCH KEY' };
       if (key.do === 'page') return { ok: true, page: key.page, message: `PAGE ${key.page + 1}` };
       const by = String(q.get('by') || `deck ${d.id}`).slice(0, 60);
+      if (key.do === 'pair') return { ok: true, message: pairText(pairStatus()) };
+      if (key.do === 'handover') {
+        const input = `DECK ${d.name} ${pg.name || `PAGE ${Number(q.get('page')) + 1}`} KEY ${k + 1}`;
+        if (!pair) return { ok: false, message: 'NOT PAIRED' };
+        if (!handoverArmed()) { handoverArmedAt = Date.now(); return { ok: true, armed: true, message: 'HAND OVER ARMED · PRESS AGAIN' }; }
+        handoverArmedAt = 0;
+        const r = await pair.handover(by);
+        engine._log({ at: engine.now(), input, by, cmd: null, ok: r.ok, message: `HAND OVER · ${r.message}` });
+        return { ...r, pair: pairStatus() };
+      }
       if (key.do === 'line') return runLine(barFor(`deck:${d.id}`, by), key.line);
       const cmd = keyCommand(engine.show, engine.status(), key);
       if (!cmd) return { ok: false, message: 'NOTHING TO DO' };
@@ -761,11 +781,13 @@ export async function startLookServer(opts = {}) {
     },
     // Companion 5.x import files: one deck page (page = 0-based), and the trigger that polls /api/companion for
     // key feedback. key=1 adds the x-qlx-companion-key header, read from $(custom:qlx_key) on the Companion side.
+    // Paired: the files reach both copies (src/look/companion-export.js). peer= gives Companion's address for the
+    // other copy when it differs from the pair link's; pair=0 exports for this copy alone.
     'GET /api/deck/companion-export': (q, b, req) => {
       const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
       const n = Number(q.get('page') || 0);
       if (!Number.isInteger(n) || !d.pages?.[n]) return { ok: false, message: 'NO SUCH PAGE' };
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      const opts = companionOpts(q, req);
       const name = `qlx-${fileSlug(d.id)}-p${n + 1}-${fileSlug(d.pages[n].name || '')}.companionconfig`;
       return { download: { name, body: JSON.stringify(companionPageExport(engine.show, d.id, d, n, opts), null, 1) } };
     },
@@ -776,13 +798,13 @@ export async function startLookServer(opts = {}) {
       if (!d.pages?.length) return { ok: false, message: 'NO PAGES' };
       const start = Number(q.get('start') || 1);
       if (!Number.isInteger(start) || start < 1) return { ok: false, message: 'BAD START PAGE' };
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', start, build: `qlx ${VERSION}` };
+      const opts = { ...companionOpts(q, req), start };
       const name = `qlx-${fileSlug(d.id)}-all-pages.companionconfig`;
       return { download: { name, body: JSON.stringify(companionDeckExport(engine.show, d.id, d, opts), null, 1) } };
     },
     'GET /api/deck/companion-poll': (q, b, req) => {
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
-      return { download: { name: 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
+      const opts = companionOpts(q, req);
+      return { download: { name: opts.pair ? 'qlx-tally-poll-pair.companionconfig' : 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
     },
     'GET /api/companion': () => {
       const st = engine.status(), v = {};
@@ -799,7 +821,8 @@ export async function startLookServer(opts = {}) {
       for (const [id, R] of Object.entries(engine.show.effectsBus?.recipes || {})) {
         v[`bus_${id}`] = st[R.space].bus?.some(o => o.recipe === id) ? 1 : 0;
       }
-      return v;
+      companionN = (companionN + 1) % 1e9;
+      return Object.assign(v, companionPairVars(pairStatus(), companionN, handoverArmed()));
     },
     'POST /api/command': (q, b, req) => {
       const cmds = Array.isArray(b.cmds) ? b.cmds : b.cmd ? [b.cmd] : [];

@@ -2,6 +2,13 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
+## Unreleased
+- Pair (milestone 5): Companion exports from a paired copy reach whichever copy leads. The tally trigger polls A and B
+  once a second and sets `qlx_url` (leader that answers, else any copy that answers); key URLs are
+  `$(custom:qlx_url)/api/…`; addresses in `qlx_a_url` / `qlx_b_url`. `… · THIS COPY ONLY` (`&pair=0`) writes the
+  one-host export. Deck keys PAIR STATUS and HAND OVER (two presses within 3 s). `/api/companion` adds `pair_*`
+  variables. `/status` PAIR panel. Two-machine test: docs/PAIR.md.
+
 ## 0.5.7 (2026-12-13)
 - SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in
   `outputs.json` (data folder, or beside the show; `--outputs=file`). Default names from the show type: TV studio =

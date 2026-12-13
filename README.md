@@ -298,6 +298,8 @@ show file, and take effect at once (no restart; a running copy keeps its output 
 - Each copy keeps its own Setup PIN; fades and FX timing assume both clocks are in step (NTP).
 - `--node=A|B --peer=host[:port] --pair-key=…` (or `QLX_PAIR_KEY`) start a copy paired from the command line
   (headless, Docker); SETUP > PAIR is then read-only.
+- Stream Deck: on a paired copy the Companion exports reach whichever copy leads (PAIR STATUS and HAND OVER keys,
+  `pair_*` variables in `/api/companion`). Two-machine test: [docs/PAIR.md](docs/PAIR.md).
 
 ## Control room: tally, key feedback, status and the trigger log
 
