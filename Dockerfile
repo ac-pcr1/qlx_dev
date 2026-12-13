@@ -49,6 +49,8 @@ ARG QLX_COMMIT=
 ARG QLX_BUILD_DATE=
 ENV QLX_COMMIT=$QLX_COMMIT QLX_BUILD_DATE=$QLX_BUILD_DATE
 
+# QLX_STORE: on Launch, the S3 store (qlxproduction, qlxsandbox) that keeps /data/<station> across redeploys
+# (src/look/store.js, README "Launch / S3 store"). Unset: /data only.
 # QLX_SETUP_PIN: set it (in Launch's environment) to fix the Setup PIN; leave it unset and the first unlock sets one.
 ENV NODE_ENV=production \
     LX_STATION=kgo \
