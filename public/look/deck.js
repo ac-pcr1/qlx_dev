@@ -226,7 +226,7 @@
             ...(r.hub != null ? [['SPACES', String(r.plan.length), String(hubPages), '']] : [])];
           return h('div', { class: 'panel' },
             h('div', { class: 'hd' }, 'AUTO FILL · DECK'),
-            h('p', { class: 'dim m' }, r.hub != null ? 'PAGE PER SPACE, LARGEST FIRST, THEN SPACES. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: SPACES, STOP ALL FX, OFF, ON AIR, BLACKOUT. DRAG KEYS TO REARRANGE.' : 'ONE SPACE: NO SPACES PAGE. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: STOP ALL FX, OFF, ON AIR, BLACKOUT.'),
+            h('p', { class: 'dim m' }, r.hub != null ? 'PAGE PER SPACE, LARGEST FIRST, THEN SPACES. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: SPACES, STOP ALL FX, OFF, ON AIR, BLACKOUT. OTHER SPACES: MAIN ABOVE THE LAST ROW. DRAG KEYS TO REARRANGE.' : 'ONE SPACE: NO SPACES PAGE. TOP: LOOKS + OVERLAYS TAGGED MAIN. NEW ROW: OVERLAYS, FX. LAST ROW: STOP ALL FX, OFF, ON AIR, BLACKOUT.'),
             h('div', { class: 'row' },
               h('select', { title: 'Deck template', onchange: e => { deckTpl = e.target.value; redraw(); } }, Object.entries(L.DECK_TEMPLATES).map(([id, t]) => h('option', { value: id, selected: id === deckTpl }, t.name))),
               h('div', { class: 'seg' }, [['replace', 'REPLACE'], ['add', 'ADD']].map(([v, t]) => h('button', { class: deckMode === v ? 'sel' : '', title: v === 'add' ? 'Generated pages after the existing pages' : 'Generated pages replace every page of this deck', onclick: () => {

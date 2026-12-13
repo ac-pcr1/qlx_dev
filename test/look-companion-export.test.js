@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadShow } from '../src/look/show.js';
-import { MODELS, autoFill } from '../src/look/deck.js';
+import { MODELS, autoFill, autoFillDeck } from '../src/look/deck.js';
 import { companionPageExport, companionDeckExport, companionPollExport, gridPos, dialPos, litVar, COMPANION_FILE_VERSION, KEY_HEADER } from '../src/look/companion-export.js';
 import { startLookServer } from '../src/look/server.js';
 
@@ -278,4 +278,19 @@ test('server: EXPORT COMPANION · ALL PAGES', async () => {
     assert.equal((await (await fetch(`${at}/api/deck/companion-export-all?deck=empty`)).json()).ok, false);
     assert.equal((await (await fetch(`${at}/api/deck/companion-export-all?deck=nope`)).json()).ok, false);
   } finally { await s.close(); }
+});
+
+test('MAIN + SPACES: MAIN keys jump back to the first page, in page and all-pages files', () => {
+  const show = loadShow(sample()).show;
+  const r = autoFillDeck(show, 'mk2');
+  const d = { name: 'PCR', model: 'mk2', pages: r.pages };
+  const n = r.plan[1].first;
+  assert.ok(n > 0);
+  const jump = c => c.steps[0].action_sets.down[0].options.page;
+  const one = companionPageExport(show, 'pcr', d, n, {});
+  assert.equal(one.page.controls[1][4].style.text, 'MAIN', 'key 9 on a 3 x 5: row 1, column 4');
+  assert.deepEqual(jump(one.page.controls[1][4]), { isExpression: true, value: `$(this:page) - ${n}` });
+  const all = companionDeckExport(show, 'pcr', d, { start: 4 });
+  assert.deepEqual(jump(all.pages[4 + n].controls[1][4]), { isExpression: true, value: `$(this:page) - ${n}` });
+  assert.ok(!Object.values(all.pages[4].controls).flatMap(x => Object.values(x)).some(c => c.style.text === 'MAIN'));
 });
