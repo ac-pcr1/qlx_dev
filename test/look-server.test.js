@@ -234,8 +234,8 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   assert.match(setup, /'DEMO SHOWS…'/);
   assert.match(setup, /'EXPORT…'/);
   assert.match(setup, /'SHOW WIZARD…'/);
-  assert.match(setup, /'THIS SHOW · KIND'/, 'show kind is set on the SHOW WIZARD page');
-  assert.doesNotMatch(setup, /onclick: pickKind/, 'the overview shows KIND as text only');
+  assert.match(setup, /'THIS SHOW · SHOW TYPE'/, 'show type is set on the SHOW WIZARD page');
+  assert.doesNotMatch(setup, /onclick: pickKind/, 'the overview shows SHOW TYPE as text only');
   assert.doesNotMatch(setup, /'IMPORT FROM FILE'/, 'import review is its own page; no idle tile');
   assert.doesNotMatch(setup, /'SAVE LOCATION'\)\);\n    const locForm[\s\S]*class: 'panel showlocs' },\n      h\('div', \{ class: 'toolbar' \}, h\('span', \{ class: 'ttl' \}, 'LOCATION'\)/);
   assert.doesNotMatch(setup, /IMPORT · EXPORT/, 'IMPORT is for other consoles; a copy for this computer is SAVE AS');
@@ -244,7 +244,8 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   assert.match(setup, /'IMPORT…'/);
   assert.match(setup, /'SAVE AS…'/);
   assert.match(setup, /'FROM THIS COMPUTER…'/);
-  assert.match(setup, /'KIND NOT SET'/, 'a missing show kind reads as the kind, not the save state');
+  assert.match(setup, /'SHOW TYPE NOT SET'/, 'a missing show type reads as the type, not the save state');
+  assert.doesNotMatch(setup, /'KIND NOT SET'|`KIND: /, 'the UI says SHOW TYPE, not KIND');
   assert.match(setup, /AUTOSAVE ON/);
   assert.doesNotMatch(setup, /class: 'panel showoverview'/, 'the show name and kind appear once');
   assert.doesNotMatch(setup, /'ON DISK'/, 'no separate ON DISK tile on SETUP > SHOW');
