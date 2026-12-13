@@ -913,25 +913,48 @@
   // Leaving the browser's full screen (Escape, F11) leaves the mode too.
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && Q.full) Q.setFull(false); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && Q.full && !document.querySelector('dialog[open]')) Q.setFull(false); });
-  // SAVE (AC, Dec 6: "if I'm a user, I kind of want a save button"): writes the show file now and keeps a copy in
-  // HISTORY. Every change is already saved as it is made; this is the one to press before walking away.
+  // AUTOSAVE: every change is written to the show file as it is made (and to the network store, when the station has
+  // one). SAVE (AC, Dec 6): write the show where it is saved: the show file, and its shows-folder file after SAVE AS or
+  // OPEN from there; a copy goes to HISTORY. SAVE AS (AC, Dec 13): a name and a place, as in any app.
+  const keepSaved = r => { if (Q.state) Q.state.saved = { ...(Q.state.saved || {}), at: r.at, ok: true, message: null, rev: r.rev, pending: r.pending, savedAs: r.savedAs, savedAt: r.savedAt }; };
   Q.saveShow = async () => {
     const r = await Q.call('POST', '/api/show/save');
     Q.actionResult('SAVE SHOW', r);
     if (!r.ok) return Q.toast(r.message || 'NOT SAVED', true);
-    if (Q.state) Q.state.saved = { at: r.at, ok: true, message: null, rev: r.rev, pending: r.pending };
-    Q.toast(`SAVED ${new Date(r.at).toLocaleTimeString()}`);
+    keepSaved(r);
+    Q.toast(`${r.message} ${new Date(r.at).toLocaleTimeString()}`);
     Q.pages[Q.page]?.saved?.();
     Q.render();
   };
-  // SAVE AS: save, and keep a named version (as Eos SAVE AS) in SETUP > SHOW > HISTORY; OPEN THIS VERSION brings it back.
+  // SAVE AS: name + place. SHOWS FOLDER: the station's shows folder (the network store mirrors it when there is one);
+  // SAVE then writes there too. THIS COMPUTER: a .qlx.json download; the station is unchanged.
   Q.saveShowAs = async () => {
-    const name = await Q.prompt('Save as a named version. Name:', Q.show?.name || '');
-    if (!name) return;
-    const r = await Q.call('POST', '/api/show/saveas', { name });
+    const lib = await Q.call('GET', '/api/show/library');
+    const where = lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER · STATION';
+    const nameInp = h('input', { class: 'm', value: lib.savedAs || String(Q.show?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), style: { width: '100%' } });
+    let to = 'folder';
+    const seg = h('div', { class: 'seg' },
+      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => { to = 'folder'; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); } }, where),
+      h('button', { type: 'button', title: 'Download a .qlx.json to this computer. Station unchanged.', onclick: e => { to = 'computer'; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); } }, 'THIS COMPUTER'));
+    const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
+      h('div', { class: 'k' }, 'NAME'), nameInp,
+      h('div', { class: 'k' }, 'WHERE'), seg,
+      h('p', { class: 'dim m' }, lib.dir || ''),
+      h('menu', {}, h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
+    nameInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
+    const ok = await new Promise(res => { d.onclose = () => { res(d.returnValue === 'ok'); d.remove(); }; document.body.append(d); d.showModal(); nameInp.focus(); nameInp.select(); });
+    const name = nameInp.value.trim();
+    if (!ok || !name) return;
+    if (to === 'computer') {
+      const a = h('a', { href: `/api/show/export?name=${encodeURIComponent(name)}`, download: '' }); document.body.append(a); a.click(); a.remove();
+      Q.actionResult('SAVE SHOW AS', { ok: true, message: `DOWNLOAD ${name.toUpperCase()}` });
+      return;
+    }
+    let r = await Q.call('POST', '/api/show/saveas', { name });
+    if (!r.ok && r.exists && await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true)) r = await Q.call('POST', '/api/show/saveas', { name, overwrite: true });
     Q.actionResult('SAVE SHOW AS', r);
-    if (!r.ok) return Q.toast(r.message || 'NOT SAVED', true);
-    if (Q.state) Q.state.saved = { at: r.at, ok: true, message: null, rev: r.rev, pending: r.pending };
+    if (!r.ok) return r.exists ? null : Q.toast(r.message || 'NOT SAVED', true);
+    keepSaved(r);
     Q.toast(r.message);
     Q.pages[Q.page]?.saved?.();
     Q.render();
@@ -965,7 +988,7 @@
       h('div', { class: 'showchipline' }, h('b', {}, (Q.show?.name || '').toUpperCase()), h('span', { class: 'ver' }, `v${sv.rev ?? 1}`), sv.pending ? h('span', { class: 'pend' }, `+${sv.pending}`) : null),
       h('div', { class: 'row' },
         h('button', { class: 'on', onclick: async () => { await Q.saveShow(); d.close(); } }, 'SAVE'),
-        h('button', { onclick: async () => { await Q.saveShowAs(); d.close(); } }, 'SAVE AS…')),
+        h('button', { onclick: async () => { d.close(); await Q.saveShowAs(); } }, 'SAVE AS…')),
       h('div', { class: 'k' }, 'HISTORY'),
       h('div', { class: 'histlist' }, hist.length ? hist.slice(0, 12).map(x => h('div', { class: 'histrow' },
         h('span', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : x.file),
@@ -1207,7 +1230,7 @@
           h('div', { id: 'stat', 'aria-label': 'Status' }),
           diagnosticsButton(),
           h('span', { id: 'panelclock', class: 'm dim' }),
-          Q.mode !== 'run' ? h('button', { id: 'savebtn', class: 'chrome-save', title: 'Save the show file now (Ctrl+S). Every change is also saved as it is made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
+          Q.mode !== 'run' ? h('button', { id: 'savebtn', class: 'chrome-save', title: 'Save where the show is saved (Ctrl+S). Changes autosave as made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
           viewerIcon(),
           h('div', { class: 'view-tools' },
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
