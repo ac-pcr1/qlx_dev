@@ -73,3 +73,12 @@ test('phase 6: Ctrl+Alt+F full screen, Ctrl+Alt+= / - / 0 density, listed in HEL
   assert.equal(D.step('compact', -1), 'compact');
   assert.equal(D.step('bogus', 1), 'standard');
 });
+
+test('SETUP > OUTPUTS and SHOW: no UNSET wording for a show without a SHOW TYPE', () => {
+  const outputs = read('public/look/outputs.js'), setup = read('public/look/setup.js');
+  assert.doesNotMatch(outputs, /UNSET/);
+  assert.match(outputs, /p\.kind \? `NOT SET · \$\{KINDS\[p\.kind\] \|\| U\(p\.kind\)\}` : 'NOT SET'/);
+  assert.doesNotMatch(outputs, /NAMES`/);
+  assert.match(setup, /\(id \? U\(id\) : 'NOT SET'\)/);
+  assert.doesNotMatch(setup, /'UNSET'/);
+});
