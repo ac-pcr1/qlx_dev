@@ -281,7 +281,7 @@
   const NAV = {
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
-    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW']],
+    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW'], ['locations', 'LOCATIONS']],
   };
   // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
   // Phone EDIT keeps PROGRAMMER + PLAYBACK in the bottom nav; Talent and the rest stay on Views.
@@ -927,24 +927,34 @@
     Q.render();
   };
   // SAVE AS: name + place. SHOWS FOLDER: the station's shows folder (the network store mirrors it when there is one);
-  // SAVE then writes there too. THIS COMPUTER: a .qlx.json download; the station is unchanged.
+  // SAVE then writes there too. THIS COMPUTER: a .qlx.json download; the station is unchanged. Locations
+  // (public/look/locations.js): a copy written there; SAVE still writes the shows folder. ADD LOCATION… adds one.
   Q.saveShowAs = async () => {
-    const lib = await Q.call('GET', '/api/show/library');
+    const [lib, locs] = await Promise.all([Q.call('GET', '/api/show/library'), Q.locations?.saveTargets?.() || []]);
     const where = lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER · STATION';
     const nameInp = h('input', { class: 'm', value: lib.savedAs || String(Q.show?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), style: { width: '100%' } });
     let to = 'folder';
+    const path = h('p', { class: 'dim m' }, lib.dir || '');
+    const pick = (e, t, p) => { to = t; path.textContent = p || ''; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); };
     const seg = h('div', { class: 'seg' },
-      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => { to = 'folder'; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); } }, where),
-      h('button', { type: 'button', title: 'Download a .qlx.json to this computer. Station unchanged.', onclick: e => { to = 'computer'; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); } }, 'THIS COMPUTER'));
+      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => pick(e, 'folder', lib.dir) }, where),
+      h('button', { type: 'button', title: 'Download a .qlx.json to this computer. Station unchanged.', onclick: e => pick(e, 'computer', 'DOWNLOAD') }, 'THIS COMPUTER'),
+      locs.map(x => h('button', { type: 'button', disabled: !x.available, title: x.available ? x.where || '' : x.reason || '',
+        onclick: e => pick(e, `loc:${x.id}`, `${x.where || ''} · COPY: SAVE STILL WRITES THE SHOWS FOLDER`) }, x.available ? String(x.label).toUpperCase() : `${String(x.label).toUpperCase()} · ${x.reason}`)));
     const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
       h('div', { class: 'k' }, 'NAME'), nameInp,
       h('div', { class: 'k' }, 'WHERE'), seg,
-      h('p', { class: 'dim m' }, lib.dir || ''),
-      h('menu', {}, h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
+      path,
+      h('menu', {},
+        Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: () => d.close('add') }, 'ADD LOCATION…') : null,
+        h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
     nameInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
-    const ok = await new Promise(res => { d.onclose = () => { res(d.returnValue === 'ok'); d.remove(); }; document.body.append(d); d.showModal(); nameInp.focus(); nameInp.select(); });
+    const res = await new Promise(res => { d.onclose = () => { res(d.returnValue); d.remove(); }; document.body.append(d); d.showModal(); nameInp.focus(); nameInp.select(); });
+    if (res === 'add') { if (await Q.locations.add()) return Q.saveShowAs(); return; }
+    const ok = res === 'ok';
     const name = nameInp.value.trim();
     if (!ok || !name) return;
+    if (to.startsWith('loc:')) { const x = locs.find(l => `loc:${l.id}` === to); await Q.locations.saveTo(x.id, name, x.label); return; }
     if (to === 'computer') {
       const a = h('a', { href: `/api/show/export?name=${encodeURIComponent(name)}`, download: '' }); document.body.append(a); a.click(); a.remove();
       Q.actionResult('SAVE SHOW AS', { ok: true, message: `DOWNLOAD ${name.toUpperCase()}` });
@@ -1568,7 +1578,7 @@
     const sel = $('#cmdspace');
     // Patch, config and the other whole-show pages are not "typed into" one space. The menu stays for
     // playback and for recording a look, where a command does not already name its target.
-    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair'].includes(Q.page);
+    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair', 'locations'].includes(Q.page);
     if (sel) sel.hidden = wholeShow;
     if (el && Q.bar && wholeShow) {
       el.textContent = Q.page.toUpperCase();

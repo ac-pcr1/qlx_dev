@@ -5,9 +5,8 @@
 //   folder    a folder on this computer: a mapped network share (SMB/NFS path), or a desktop sync client's folder
 //             (Google Drive for desktop, OneDrive, Dropbox). The sync client does the upload, sign-in and offline
 //             copy; QLX only reads and writes files. Sync folders on this computer are found by detectSyncFolders().
-//   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). With QLX_STORE set (Launch), the store's
-//             bucket is offered as location "store", prefix <store prefix>/shows (apart from the mirrored station
-//             folder, so the running server's mirror never overwrites it).
+//   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). The Launch store (QLX_STORE) is not
+//             listed here: the station's shows folder already lives in it (SETUP > SHOW).
 //   gdrive    Google Drive API v3, scope drive.file (QLX sees only files it made), folder "QLX" in My Drive.
 //             Sign-in: OAuth device flow (code shown in SETUP, entered on any phone or computer).
 //   onedrive  Microsoft Graph, scope Files.ReadWrite.AppFolder (Apps/<app name>) or Files.ReadWrite + a folder.
@@ -35,7 +34,7 @@ import path from 'node:path';
 import net from 'node:net';
 import dns from 'node:dns/promises';
 import crypto from 'node:crypto';
-import { S3Store, credentialChain, storeConfig } from './store.js';
+import { S3Store, credentialChain } from './store.js';
 
 const KINDS = new Set(['folder', 's3', 'gdrive', 'onedrive', 'dropbox']);
 const SUFFIX = '.qlx.json';
@@ -75,14 +74,8 @@ export function locationsConfig({ env = process.env, dir = null } = {}) {
     if (seen.has(id)) { problems.push(`location ${id}: listed twice`); continue; }
     seen.add(id); out.push({ ...L, id });
   }
-  // The Launch store (QLX_STORE), as location "store": its bucket, under <prefix>/shows.
-  const sc = storeConfig(env);
-  if (sc && sc.bucket && !seen.has('store')) {
-    out.unshift({ id: 'store', kind: 's3', label: env.QLX_STORE_LABEL || 'NETWORK STORE', bucket: sc.bucket, prefix: [sc.prefix, 'shows'].filter(Boolean).join('/'),
-      region: sc.region, endpoint: sc.endpoint, pathStyle: sc.pathStyle, fromStore: true });
-  }
   const detect = conf.detect ?? (env.QLX_LOCATIONS_DETECT ? env.QLX_LOCATIONS_DETECT !== '0' : true);
-  return { file, locations: out, detect: !!detect, problems };
+  return { file, locations: out, detect: !!detect, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
 }
 
 // ---- desktop sync folders on this computer ----
@@ -453,6 +446,19 @@ class DropboxBackend extends OAuthBackend {
 const BACKENDS = { gdrive: GoogleDriveBackend, onedrive: OneDriveBackend, dropbox: DropboxBackend };
 const KIND_LABEL = { folder: 'FOLDER', s3: 'S3', gdrive: 'GOOGLE DRIVE', onedrive: 'ONEDRIVE', dropbox: 'DROPBOX' };
 
+// Fields per kind, for SETUP > LOCATIONS (and its checks). secret: never sent back to the panel.
+export const FIELDS = {
+  folder: [{ key: 'path', label: 'PATH', required: true }],
+  s3: [{ key: 'bucket', label: 'BUCKET', required: true }, { key: 'prefix', label: 'PREFIX' }, { key: 'region', label: 'REGION' }, { key: 'endpoint', label: 'ENDPOINT' },
+    { key: 'profile', label: 'AWS PROFILE' }, { key: 'accessKeyId', label: 'ACCESS KEY ID' }, { key: 'secretAccessKey', label: 'SECRET ACCESS KEY', secret: true }],
+  gdrive: [{ key: 'clientId', label: 'CLIENT ID', required: true }, { key: 'clientSecret', label: 'CLIENT SECRET', secret: true, required: true }, { key: 'folder', label: 'FOLDER' }],
+  onedrive: [{ key: 'clientId', label: 'APPLICATION ID', required: true }, { key: 'tenant', label: 'TENANT' }, { key: 'folder', label: 'FOLDER' }],
+  dropbox: [{ key: 'appKey', label: 'APP KEY', required: true }, { key: 'folder', label: 'FOLDER' }],
+};
+const COMMON = ['id', 'kind', 'label', 'probe'];
+const allowed = kind => new Set([...COMMON, ...(FIELDS[kind] || []).map(f => f.key)]);
+const secretKeys = kind => (FIELDS[kind] || []).filter(f => f.secret).map(f => f.key);
+
 // ---- the registry ----
 
 export class Locations {
@@ -481,7 +487,7 @@ export class Locations {
         : L.kind === 's3' ? new S3Backend(L, o) : new BACKENDS[L.kind](L, o);
       if (L.kind === 'folder' && !L.path) throw new Error('no path');
       if (L.pollMs != null && backend.auth !== undefined) backend.pollMs = Number(L.pollMs);
-      return { id: L.id, kind: L.kind, label: String(L.label || KIND_LABEL[L.kind]).toUpperCase().slice(0, 40), sync: L.sync || null, fromStore: !!L.fromStore, probe: L.probe || null, backend };
+      return { id: L.id, kind: L.kind, label: String(L.label || KIND_LABEL[L.kind]).toUpperCase().slice(0, 40), sync: L.sync || null, probe: L.probe || null, backend };
     } catch (e) { this.warn(`locations: ${L.id}: ${e.message}`); return null; }
   }
   get(id) { return this.items.find(x => x.id === id) || null; }
@@ -497,7 +503,7 @@ export class Locations {
     const reach = await this.reachable(x);
     const why = !reach ? 'UNREACHABLE' : x.backend.ready();
     const auth = x.backend.authInfo ? x.backend.authInfo() : null;
-    return { id: x.id, kind: x.kind, label: x.label, sync: x.sync, store: x.fromStore, where: x.backend.where(),
+    return { id: x.id, kind: x.kind, label: x.label, sync: x.sync, where: x.backend.where(),
       available: !why, reason: why, signin: x.kind in BACKENDS ? (x.backend.missing() ? 'config' : 'oauth') : null, ...(auth ? { auth } : {}) };
   }
   // Every location, hidden ones (probe not answering) included with available false.
@@ -535,6 +541,96 @@ export class Locations {
     const m = x.backend.missing();
     if (m) throw err(m);
     return x.backend;
+  }
+  // ---- config editing (SETUP > LOCATIONS, Setup PIN). The file keeps "env:" values as written. ----
+  configFile() { return this.env.QLX_LOCATIONS_FILE || (this.dir ? path.join(this.dir, 'locations.json') : null); }
+  readConfig() {
+    const file = this.configFile();
+    let j = {};
+    if (file && fs.existsSync(file)) { try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw err('LOCATIONS.JSON CAN\'T BE READ: FIX OR REMOVE IT'); } }
+    if (Array.isArray(j)) j = { locations: j };
+    if (!Array.isArray(j.locations)) j.locations = [];
+    return { file, j };
+  }
+  writeConfig(j) {
+    const file = this.configFile();
+    if (!file) throw err('NO CONFIG FOLDER');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 }); fs.renameSync(tmp, file);
+    this.load();
+  }
+  // What SETUP shows: config entries with secrets masked, the ones from QLX_LOCATIONS (read only), sync folders found.
+  configView() {
+    const { file, j } = this.readConfig();
+    const mask = L => Object.fromEntries(Object.entries(L).map(([k, v]) => (secretKeys(L.kind).includes(k) && !(typeof v === 'string' && v.startsWith('env:')) ? [k, ''] : [k, v])));
+    const set = L => Object.fromEntries(secretKeys(L.kind).filter(k => L[k]).map(k => [k, true]));
+    const fileIds = new Set(j.locations.map(L => String(L?.id || '').toLowerCase()));
+    return { file, detect: j.detect ?? (this.env.QLX_LOCATIONS_DETECT ? this.env.QLX_LOCATIONS_DETECT !== '0' : true), kinds: FIELDS,
+      locations: j.locations.filter(L => L && typeof L === 'object').map(L => ({ ...mask(L), secretSet: set(L) })),
+      fromEnv: this.items.filter(x => !x.sync && !fileIds.has(x.id)).map(x => ({ id: x.id, kind: x.kind, label: x.label })),
+      detected: this.detectFn ? this.detectFn({ env: this.env }).map(L => ({ id: L.id, sync: L.sync, label: L.label, path: L.path })) : [] };
+  }
+  // A config entry from the panel: known fields only, trimmed; a blank secret keeps the one already saved.
+  clean(raw, prev = null) {
+    const kind = String(raw?.kind || prev?.kind || '');
+    if (!KINDS.has(kind)) throw err('PICK A TYPE');
+    const keep = allowed(kind), L = { kind };
+    for (const [k, v] of Object.entries(raw || {})) if (keep.has(k) && k !== 'kind' && v != null && String(v).trim() !== '') L[k] = String(v).trim().slice(0, 500);
+    for (const k of secretKeys(kind)) if (!L[k] && prev?.[k] && !raw?.clear?.includes?.(k)) L[k] = prev[k];
+    for (const f of FIELDS[kind]) if (f.required && !L[f.key]) throw err(`${f.label} REQUIRED`);
+    if (L.probe && !/^(tcp:\/\/[^/\s]+:\d+|dns:\S+|https?:\/\/\S+)$/i.test(L.probe)) throw err('PROBE: tcp://host:port, dns:host OR http(s)://…');
+    if (L.label) L.label = L.label.slice(0, 40);
+    delete L.id;
+    return L;
+  }
+  editConfig({ op, loc, id, detect } = {}) {
+    const { j } = this.readConfig();
+    const idx = i => j.locations.findIndex(L => String(L?.id || '').toLowerCase() === i);
+    if (op === 'detect') { j.detect = !!detect; this.writeConfig(j); return { ok: true }; }
+    if (op === 'remove') {
+      const i = idx(String(id || '')); if (i < 0) throw err('NO SUCH LOCATION');
+      const x = this.get(j.locations[i].id); if (x?.backend.disconnect) x.backend.disconnect();
+      j.locations.splice(i, 1); this.writeConfig(j); return { ok: true, id };
+    }
+    if (op === 'add' || op === 'edit') {
+      const prevI = op === 'edit' ? idx(String(id || loc?.id || '')) : -1;
+      if (op === 'edit' && prevI < 0) throw err('NO SUCH LOCATION');
+      const prev = prevI >= 0 ? j.locations[prevI] : null;
+      const L = this.clean(loc, prev);
+      let newId = prev ? prev.id : String(loc?.id || L.label || L.kind).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || L.kind;
+      if (!prev) { const taken = new Set([...j.locations.map(x => String(x?.id || '').toLowerCase()), ...this.items.map(x => x.id)]); let n = 2; const b = newId; while (taken.has(newId)) newId = `${b}-${n++}`; }
+      // Keys the panel doesn't edit (pollMs, URL overrides, scope…) stay as written.
+      const extras = prev ? Object.fromEntries(Object.entries(prev).filter(([k]) => !allowed(L.kind).has(k) && k !== 'kind')) : {};
+      const entry = { id: newId, ...L, ...extras };
+      if (prev) j.locations[prevI] = entry; else j.locations.push(entry);
+      this.writeConfig(j);
+      return { ok: true, id: newId };
+    }
+    throw err('UNKNOWN OP');
+  }
+  // TEST before saving: reachable, configured, and a listing (sign-in kinds: config only until connected).
+  async test(raw, id = null) {
+    const { j } = this.readConfig();
+    const prev = id ? j.locations.find(L => String(L?.id || '').toLowerCase() === id) : null;
+    const L = this.clean(raw, prev);
+    const t = { id: id || '_test', ...Object.fromEntries(Object.entries(L).map(([k, v]) => [k, deref(v, this.env)])) };
+    if (id && this.get(id)) t.id = id;
+    const x = this.make(t);
+    if (!x) throw err('CAN\'T BUILD THAT LOCATION');
+    try {
+      if (!(await this.reachable({ ...x, id: `_test:${t.id}` }))) return { ok: false, message: 'UNREACHABLE (PROBE)' };
+      const why = x.backend.ready();
+      if (why) return { ok: why === 'NOT CONNECTED', message: why === 'NOT CONNECTED' ? 'CONFIG OK · CONNECT AFTER SAVE' : why, where: x.backend.where() };
+      const files = await x.backend.list();
+      return { ok: true, message: `OK · ${files.length} SHOW${files.length === 1 ? '' : 'S'}`, where: x.backend.where() };
+    } catch (e) { return { ok: false, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
+    finally { x.backend.stop?.(); }
+  }
+  async read(id, name) {
+    if (!isShowFile(name)) throw err('NO SUCH FILE');
+    const x = await this.use(id);
+    return x.backend.read(name);
   }
   async connect(id) { return this.oauth(id).connect(); }
   async finish(id, code) { return this.oauth(id).finish(code); }

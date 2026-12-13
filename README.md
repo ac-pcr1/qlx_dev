@@ -621,10 +621,11 @@ provider in [docs/LOCATIONS.md](docs/LOCATIONS.md).
 
 - **Config:** `<data folder>/locations.json` (or the show's folder), `QLX_LOCATIONS_FILE`, `QLX_LOCATIONS` (JSON). `"env:NAME"` reads a value from the environment. Never committed (`.gitignore`).
 - **Sync folders:** found on this computer (`detect`, default on): Google Drive for desktop, OneDrive, Dropbox. QLX writes to a `QLX` subfolder; the sync client uploads.
-- **Launch store:** with `QLX_STORE`, its bucket is location `store` (label `QLX_STORE_LABEL`), prefix `<prefix>/shows`, apart from the station mirror.
+- **Launch store:** not a location: with `QLX_STORE` the shows folder (SETUP > SHOW) is already in the store. Add an `s3` location for another bucket.
 - **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (a company network check without naming it in code).
 - **Sign-in:** Google Drive and OneDrive by device code; Dropbox by a pasted code (PKCE). Tokens in `<data>/.locations/<id>.json` (mode 600) or `QLX_LOCATION_<ID>_REFRESH_TOKEN`.
-- **API:** `GET /api/locations`, `GET /api/locations/files?loc=`, `POST /api/locations/save` `{loc, name, replace}` (no PIN), `POST /api/locations/open` `{loc, file}`, `/connect`, `/finish` `{loc, code}`, `/disconnect`, `/reload` (Setup PIN). Panel calls: `Q.locations` (`public/look/locations.js`).
+- **Panel:** OPEN SHOW and SAVE AS list every location; ones whose probe isn't answering are left out, ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
+- **API:** `GET /api/locations`, `GET /api/locations/files?loc=`, `POST /api/locations/save` `{loc, name, replace}` (no PIN), `POST /api/locations/open` `{loc, file}`, `/connect`, `/finish` `{loc, code}`, `/disconnect`, `/reload`, `GET`/`POST /api/locations/config` `{op: add|edit|remove|detect, loc, id}`, `POST /api/locations/test` `{loc, id}` (Setup PIN). `POST /api/show/open/read` also takes `{loc, file}` (preview, then take, as the shows folder). Panel calls: `Q.locations` (`public/look/locations.js`).
 
 ## Files
 

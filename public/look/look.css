@@ -1369,3 +1369,18 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
   .setrow{grid-template-columns:1fr 72px}
   .setrow .setlab{grid-column:1/-1}
 }
+/* Locations (public/look/locations.js): ADD / EDIT / CONNECT dialogs, OPEN SHOW blocks, SETUP > LOCATIONS */
+dialog.locdlg{width:min(560px,94vw)}
+dialog.locdlg .locfield{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+dialog.locdlg .locfield input{width:100%}
+dialog.locdlg .loctypes{flex-wrap:wrap;margin:0 0 6px}
+dialog.locdlg .locsync{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}
+dialog.locdlg .locadv{margin-top:8px} dialog.locdlg .locadv summary{cursor:pointer}
+dialog.locdlg .loctest{min-height:1.4em;margin-top:8px;word-break:break-word}
+dialog.locdlg .locsteps{margin:8px 0;padding-left:1.4em;line-height:1.7}
+dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;font-weight:700;letter-spacing:.12em;margin:6px 0 10px}
+.show-open .locopen .locblock{margin-top:10px}
+.show-open .locopen .locblock .k{display:flex;gap:8px;align-items:center}
+.locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:28rem}
+.locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
+.locpage label input{vertical-align:middle}

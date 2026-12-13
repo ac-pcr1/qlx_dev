@@ -17,6 +17,21 @@ this repo. Client IDs, secrets, bucket names and internal hostnames go there or 
 Desktop installs: use the sync folder. It is found automatically (`"detect": true`, the default) and needs no app
 registration. Headless or cloud installs (Docker, Launch): use the API kinds.
 
+## In the panel
+
+- **OPEN SHOW…** (SETUP > SHOW): the shows folder, then one list per location. Pick a show: preview, then OPEN, as
+  for the shows folder (the current show goes to HISTORY). A location that needs a sign-in shows CONNECT…; one missing
+  its client ID or app key shows SETUP….
+- **SAVE AS…**: each location is a WHERE choice beside SHOWS FOLDER and THIS COMPUTER. It writes a copy; SAVE keeps
+  writing the shows folder. An existing name asks REPLACE.
+- Both offer **ADD LOCATION…**: type, fields, TEST, SAVE, then sign-in for the API kinds (device code for Google
+  Drive and OneDrive, a pasted code for Dropbox). Sync folders found on this computer are one click on FOLDER.
+- **SETUP > LOCATIONS**: every location with its status (OK, NOT CONNECTED, NO CLIENT ID, UNREACHABLE…): TEST, EDIT,
+  CONNECT / DISCONNECT, REMOVE, and the switch for sync folders found here. Rows from `QLX_LOCATIONS` are read only.
+- Adding, editing, testing and sign-in need the Setup PIN (asked in place when Setup is locked). Secrets typed there
+  are written to `locations.json` only and never sent back to a panel; a blank secret on EDIT keeps the saved one.
+- Locations whose probe isn't answering are left out of OPEN SHOW and SAVE AS.
+
 ## Config
 
 ```json
@@ -50,8 +65,8 @@ Any S3 or S3-compatible bucket (`endpoint` for MinIO, Wasabi, a NAS). Keys: `<pr
 Credentials: `accessKeyId`/`secretAccessKey` in the config, else `"profile": "<name>"` from `~/.aws` (static keys or
 `credential_process`), else the default chain (environment, `~/.aws` default profile, web identity, container, EC2).
 
-With `QLX_STORE` set (Launch), the store's own bucket is added as location `store`, label `QLX_STORE_LABEL`, under
-`<store prefix>/shows`, apart from the mirrored station folder, so the running server's mirror never overwrites it.
+With `QLX_STORE` set (Launch), the shows folder in SETUP > SHOW already lives in the store (the data folder is
+mirrored), so the store is not listed again as a location. For another bucket, add an `s3` location with its own prefix.
 
 ## Google Drive (API)
 
@@ -103,4 +118,4 @@ hides or shows the location; access still needs AWS credentials that the bucket 
 - On the machine: `~/.aws` profile (`"profile": "…"`), ideally `credential_process` with the company's
   short-lived credential tool, not long-lived keys.
 - Keep the bucket, prefix, region and probe host in the machine's `locations.json` or the private deploy copy.
-- Use a prefix apart from the deployed server's station folder (as location `store` does with `/shows`).
+- Use a prefix apart from the deployed server's station folder, so its mirror never overwrites the files.

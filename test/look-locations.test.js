@@ -38,7 +38,7 @@ test('names: show name to file name', () => {
   assert.equal(showFileName(''), null);
 });
 
-test('config: file + QLX_LOCATIONS, env: secrets, the Launch store as "store", bad entries reported', () => {
+test('config: file + QLX_LOCATIONS, env: secrets, bad entries reported; the Launch store is not a location', () => {
   const dir = tmp('cfg');
   fs.writeFileSync(path.join(dir, 'locations.json'), JSON.stringify({ detect: false, locations: [
     { id: 'Share', kind: 'folder', path: '/mnt/share' },
@@ -47,10 +47,9 @@ test('config: file + QLX_LOCATIONS, env: secrets, the Launch store as "store", b
   const env = { GD_SECRET: 's3cret', QLX_LOCATIONS: JSON.stringify([{ id: 'dbx', kind: 'dropbox', appKey: 'k' }]),
     QLX_STORE: 'qlxproduction', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_PREFIX: 'env/prod', QLX_STORE_LABEL: 'Studio share' };
   const c = locationsConfig({ env, dir });
-  assert.deepEqual(c.locations.map(l => l.id), ['store', 'share', 'gd', 'dbx']);
-  assert.equal(c.locations[0].prefix, 'env/prod/shows', 'shows apart from the mirrored station folder');
-  assert.equal(c.locations[0].label, 'Studio share');
-  assert.equal(c.locations[2].clientSecret, 's3cret');
+  assert.deepEqual(c.locations.map(l => l.id), ['share', 'gd', 'dbx'], 'the shows folder already lives in the store');
+  assert.deepEqual([...c.fromEnv], ['dbx']);
+  assert.equal(c.locations[1].clientSecret, 's3cret');
   assert.equal(c.detect, false);
   assert.equal(c.problems.length, 3, c.problems.join('; '));
   assert.equal(locationsConfig({ env: {}, dir: tmp('none') }).locations.length, 0);
@@ -333,6 +332,70 @@ test('server: /api/locations, SAVE with no PIN, OPEN behind the Setup PIN, show 
     assert.equal((await call('POST', '/api/locations/connect', { loc: 'share' }, key)).body.message, 'NO SIGN-IN FOR THIS LOCATION');
     const js = await fetch(`${base}/look/locations.js`);
     assert.equal(js.status, 200); assert.match(await js.text(), /Q\.locations = /);
+  } finally { await s.close(); }
+});
+
+test('server: SETUP > LOCATIONS config (PIN, secrets never sent back, blank keeps), TEST, OPEN SHOW preview from a location', async () => {
+  const dir = tmp('cfgsrv'), share = tmp('cfgshare'), nas = tmp('cfgnas');
+  const showFile = path.join(dir, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234',
+    locations: { env: { QLX_LOCATIONS: JSON.stringify([{ id: 'share', kind: 'folder', label: 'Show share', path: share }]) }, detect: () => [{ id: 'dropbox-sync', kind: 'folder', sync: 'dropbox', label: 'Dropbox (sync)', path: share }] } });
+  const base = `http://127.0.0.1:${s.port}`;
+  const call = async (method, p, body, headers = {}) => { const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  try {
+    assert.equal((await call('GET', '/api/locations/config')).status, 403);
+    assert.equal((await call('POST', '/api/locations/config', { op: 'add', loc: { kind: 'folder', path: nas } })).status, 403);
+    assert.equal((await call('POST', '/api/locations/test', { loc: { kind: 'folder', path: nas } })).status, 403);
+    const key = { 'x-qlx-setup': (await call('POST', '/api/setup/unlock', { pin: '1234' })).body.key };
+    let c = (await call('GET', '/api/locations/config', null, key)).body;
+    assert.equal(c.ok, true); assert.deepEqual(c.locations, []);
+    assert.deepEqual(c.fromEnv.map(x => x.id), ['share'], 'QLX_LOCATIONS rows are read only');
+    assert.deepEqual(c.detected.map(x => x.id), ['dropbox-sync']);
+    assert.ok(c.kinds.gdrive.some(f => f.key === 'clientSecret' && f.secret));
+    // TEST before saving
+    const t = (await call('POST', '/api/locations/test', { loc: { kind: 'folder', path: nas } }, key)).body;
+    assert.equal(t.ok, true, t.message); assert.match(t.message, /^OK · 0 SHOWS/);
+    assert.equal((await call('POST', '/api/locations/test', { loc: { kind: 'gdrive', clientId: 'cid', clientSecret: 'sec' } }, key)).body.message, 'CONFIG OK · CONNECT AFTER SAVE');
+    assert.equal((await call('POST', '/api/locations/test', { loc: { kind: 'gdrive', clientId: 'cid' } }, key)).body.message, 'CLIENT SECRET REQUIRED');
+    // ADD: id from the label, written to locations.json beside the show (mode 600), listed at once
+    const a = (await call('POST', '/api/locations/config', { op: 'add', loc: { kind: 'folder', label: 'Studio NAS', path: nas, bogus: 'x' } }, key)).body;
+    assert.equal(a.ok, true, a.message); assert.equal(a.id, 'studio-nas');
+    const g = (await call('POST', '/api/locations/config', { op: 'add', loc: { kind: 'gdrive', label: 'Drive', clientId: 'cid', clientSecret: 'TOPSECRET' } }, key)).body;
+    assert.equal(g.id, 'drive');
+    const file = path.join(dir, 'locations.json');
+    const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(onDisk.locations[0], { id: 'studio-nas', kind: 'folder', label: 'Studio NAS', path: nas });
+    assert.equal(onDisk.locations[1].clientSecret, 'TOPSECRET');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    const l = (await call('GET', '/api/locations')).body.items;
+    assert.deepEqual(l.map(i => [i.id, i.available, i.reason]), [['studio-nas', true, null], ['drive', false, 'NOT CONNECTED'], ['share', true, null], ['dropbox-sync', true, null]]);
+    // The secret never comes back; EDIT with it blank keeps it; another id is refused
+    c = (await call('GET', '/api/locations/config', null, key)).body;
+    const d = c.locations.find(x => x.id === 'drive');
+    assert.equal(d.clientSecret, ''); assert.deepEqual(d.secretSet, { clientSecret: true });
+    assert.doesNotMatch(JSON.stringify(c), /TOPSECRET/);
+    const e = (await call('POST', '/api/locations/config', { op: 'edit', id: 'drive', loc: { ...d, label: 'Team drive', clientSecret: '' } }, key)).body;
+    assert.equal(e.ok, true, e.message);
+    const after = JSON.parse(fs.readFileSync(file, 'utf8')).locations[1];
+    assert.equal(after.clientSecret, 'TOPSECRET'); assert.equal(after.label, 'Team drive'); assert.equal(after.id, 'drive');
+    assert.equal((await call('POST', '/api/locations/config', { op: 'edit', id: 'nope', loc: { kind: 'folder', path: nas } }, key)).body.message, 'NO SUCH LOCATION');
+    assert.equal((await call('POST', '/api/locations/config', { op: 'add', loc: { kind: 'ftp' } }, key)).body.message, 'PICK A TYPE');
+    // detect off hides the sync folders
+    await call('POST', '/api/locations/config', { op: 'detect', detect: false }, key);
+    assert.deepEqual((await call('GET', '/api/locations')).body.items.map(i => i.id), ['studio-nas', 'drive', 'share']);
+    // OPEN SHOW from a location: preview (nothing changes), then take; a non-show name refused
+    fs.writeFileSync(path.join(nas, 'Night.qlx.json'), JSON.stringify({ ...SHOW, name: 'Night show' }));
+    assert.equal((await call('POST', '/api/show/open/read', { loc: 'studio-nas', file: '../show.qlx.json' }, key)).body.message, 'NO SUCH FILE');
+    const r = (await call('POST', '/api/show/open/read', { loc: 'studio-nas', file: 'Night.qlx.json' }, key)).body;
+    assert.equal(r.ok, true, r.message); assert.equal(r.show.name, 'Night show');
+    assert.notEqual(s.engine.doc.name, 'Night show');
+    const o = (await call('POST', '/api/show/open', { id: r.id }, key)).body;
+    assert.equal(o.ok, true, o.message); assert.equal(s.engine.doc.name, 'Night show');
+    // REMOVE
+    assert.equal((await call('POST', '/api/locations/config', { op: 'remove', id: 'studio-nas' }, key)).body.ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).locations.map(x => x.id), ['drive']);
+    assert.ok(fs.existsSync(path.join(nas, 'Night.qlx.json')), 'files there stay');
   } finally { await s.close(); }
 });
 

@@ -877,6 +877,24 @@ export async function startLookServer(opts = {}) {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       return locCall(async () => ({ ok: true, auth: locations.disconnect(String(b.loc || '')) }));
     },
+    // Config (locations.json): Setup PIN. Secrets are never sent back; a blank secret on EDIT keeps the saved one.
+    'GET /api/locations/config': (q, b, req) => {
+      if (!isSetup(req)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+      try { return { ok: true, ...locations.configView() }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
+    },
+    'POST /api/locations/config': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => {
+        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect });
+        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN' }[b.op];
+        return { ...r, message: r.id ? `${what} ${String(r.id).toUpperCase()}` : what, problems: locations.problems };
+      });
+    },
+    'POST /api/locations/test': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(() => locations.test(b.loc, b.id != null ? String(b.id).toLowerCase() : null));
+    },
     'POST /api/locations/reload': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
@@ -993,13 +1011,22 @@ export async function startLookServer(opts = {}) {
     // changes; the panel shows what it is) then take. The show file on disk (with --data, <data>/show.qlx.json, which
     // the store uploads) is replaced; the show it replaces is copied to HISTORY first. Anything else is refused and
     // pointed at IMPORT: console exports are converted there, not opened.
-    'POST /api/show/open/read': (q, b, req) => {
+    'POST /api/show/open/read': async (q, b, req) => {
       if (!firstStart() && !isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
-      // From the shows folder (b.file, a name listed by /api/show/library), or a file from this computer (name, data).
-      const lib = b.file != null ? libFile(b.file) : null;
-      if (b.file != null && (!lib || !fs.existsSync(lib))) return { ok: false, message: 'NOT IN THE SHOWS FOLDER' };
-      const name = lib ? path.basename(lib) : String(b.name || 'file').slice(0, 200);
-      const buf = lib ? fs.readFileSync(lib) : Buffer.from(String(b.data || ''), 'base64');
+      // From the shows folder (b.file, a name listed by /api/show/library), a location (b.loc + b.file, listed by
+      // /api/locations/files), or a file from this computer (name, data).
+      let buf, name, lib = null;
+      if (b.loc != null) {
+        if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+        try { buf = await locations.read(String(b.loc), String(b.file || '')); }
+        catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
+        name = String(b.file);
+      } else {
+        lib = b.file != null ? libFile(b.file) : null;
+        if (b.file != null && (!lib || !fs.existsSync(lib))) return { ok: false, message: 'NOT IN THE SHOWS FOLDER' };
+        name = lib ? path.basename(lib) : String(b.name || 'file').slice(0, 200);
+        buf = lib ? fs.readFileSync(lib) : Buffer.from(String(b.data || ''), 'base64');
+      }
       if (!buf.length) return { ok: false, message: 'EMPTY FILE' };
       let fmt = null; try { fmt = detect(name, buf); } catch (e) { fmt = null; }
       if (fmt !== 'qlx') {
