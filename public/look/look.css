@@ -166,7 +166,7 @@ dialog{background:color-mix(in srgb,var(--p2) var(--pop),transparent);backdrop-f
 /* STUDIO select: amber until the next command runs against the new home space. */
 #cmd #cmdspace.pending,#phspace.pending{border-color:var(--edited);color:var(--edited);background:var(--edited-fill);box-shadow:inset 0 0 0 1px var(--edited)}
 #cmd .cmdrow{display:flex;align-items:center;gap:10px;min-width:0}
-#page{height:calc(100% - var(--chrome-h) - var(--cmd-h))}
+#page{height:calc(100% - var(--chrome-h) - var(--state-h, 0px) - var(--cmd-h))}
 body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 #cmd #cmdlayer{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cmd #cmdlayer.onstage{color:var(--next)}
@@ -461,7 +461,7 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .fullbtn{font:600 11px var(--mono);letter-spacing:.08em}
 .fullstat{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--dim)}
 body.full #chrome,body.full #cmd{display:none}
-body.full #page{height:calc(100% - var(--compact-feedback-height));overflow:hidden}
+body.full #page{height:calc(100% - var(--state-h, 0px) - var(--compact-feedback-height));overflow:hidden}
 body.full .playpage{height:100%;display:flex;flex-direction:column;padding:10px}
 body.full .playpage #pfilter{flex:0 0 auto;margin-bottom:10px}
 body.full #boards{flex:1 1 auto;min-height:0}
@@ -1471,10 +1471,10 @@ body.full .layer-tab{min-height:clamp(32px,3cqi,44px);font-size:max(calc(11px * 
    #undersize (app.js Q.paintUndersize) names the window size below 1024x600. It takes no clicks. SETUP and EDIT have
    no minimum. */
 body.playback .playpage{min-width:1024px;box-sizing:border-box}
-#undersize{position:fixed;top:calc(var(--chrome-h) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
+#undersize{position:fixed;top:calc(var(--chrome-h) + var(--state-h, 0px) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
   padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
   color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-body.full #undersize{top:6px}
+body.full #undersize{top:calc(var(--state-h, 0px) + 6px)}
 /* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
    stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
 body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
@@ -1517,3 +1517,28 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
 .locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
 .locpage label input{vertical-align:middle}
+
+/* ---------- output state bar (app.js renderStateBar, src/look/output-state.js) ----------
+   Full time, every page and FULL SCREEN, one row under the chrome. Tally colours: LIVE program red, STANDBY preview
+   green, OUTPUT OFF amber across the whole row. Static: no animation. Scales with DENSITY (rem and --ui-scale). */
+:root{--state-h:calc(22px * var(--ui-scale,1))}
+#statebar{display:flex;align-items:center;gap:.5714rem;height:var(--state-h);box-sizing:border-box;padding:0 .7143rem;overflow:hidden;white-space:nowrap;
+  background:var(--bar);border-bottom:1px solid var(--ln);color:var(--tx2);font:700 .7143rem/1 var(--mono);letter-spacing:.04em;cursor:pointer}
+#statebar>*{flex:none}
+#statebar .sb-state{display:inline-flex;align-items:center;height:calc(var(--state-h) - 6px);padding:0 .5714rem;border:1px solid currentColor;border-radius:3px;letter-spacing:.1em}
+#statebar[data-state="live"] .sb-state{color:var(--program);background:var(--program-fill)}
+#statebar[data-state="standby"] .sb-state{color:var(--preview);background:var(--preview-fill)}
+#statebar[data-state="off"]{background:var(--edited-fill);border-bottom-color:var(--edited)}
+#statebar[data-state="off"] .sb-state{color:#07090b;background:var(--edited);border-color:var(--edited)}
+#statebar .sb-reason{color:var(--edited)}
+#statebar .sb-who+.sb-who::before,#statebar .sb-pri::before,#statebar .sb-u::before,#statebar .sb-ctl::before{content:'·';margin-right:.5714rem;color:var(--ln2)}
+#statebar .sb-bad{color:var(--edited)}
+#statebar .sb-warn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--edited)}
+body.phone #statebar{gap:.4rem;padding:0 6px}
+body.phone #statebar .sb-u,body.phone #statebar .sb-reason{display:none}
+
+/* SETUP > PAIR and OUTPUTS: warnings, the ADVANCED / KILL folds and the two danger buttons (FORCE FAILOVER, KILL OUTPUT). */
+td.warn,div.warn,span.warn,summary.warn{color:var(--warn)}
+details>summary.hd{cursor:pointer;list-style:revert;padding:6px 0}
+button.danger{color:#ffb4ae;border-color:#5a2a27}
+.pairstat td:first-child{color:var(--dim);white-space:nowrap}

@@ -54,7 +54,11 @@ async function tick() {
         <div>LEADER ${esc(P.leader || '—')} · TERM ${P.term ?? 0} · TAKEOVERS ${P.takeovers ?? 0}${P.pending ? ` · <span class="warn">${P.pending} PENDING</span>` : ''}</div>
         <div class="dim">PEER ${esc(P.peerUrl)} · ${P.peer?.ok ? `RTT ${P.peer.rttMs ?? '?'} ms` : `LAST OK ${P.peer?.lastOkMsAgo == null ? 'NEVER' : Math.round(P.peer.lastOkMsAgo / 1000) + ' s AGO'}`} · FAILOVER ${P.failoverMs} ms</div>
         ${P.peer?.error ? `<div class="bad">${esc(P.peer.error)}</div>` : ''}${P.copyError ? `<div class="bad">SHOW COPY: ${esc(P.copyError)}</div>` : ''}`;
-    $('#st').innerHTML = `
+    const O = look.state.output;
+    const outline = !O ? '' : `<div class="panel wide"><h2>OUTPUT</h2><div><b class="${O.state === 'live' ? 'bad' : O.state === 'standby' ? 'ok' : 'warn'}">${esc(O.label)}</b>${O.reason && O.state !== 'live' ? ` <span class="warn">${esc(O.reason)}</span>` : ''}
+      · ${O.paired ? `PRIMARY ${esc(O.primary?.node || '—')}${O.primary?.url ? ' ' + esc(O.primary.url) : ''} · SECONDARY ${esc(O.secondary?.node || '—')}${O.secondary?.url ? ' ' + esc(O.secondary.url) : ''}` : `UNPAIRED${O.backup ? ` · BACKUP ${esc(O.backup.name)} ${O.backup.priority}` : ''}`}
+      · sACN ${esc(O.priority ?? '—')} · U ${esc(O.universes)}${O.control ? ` · RIG ${esc(O.control.text)}` : ''}</div>${(O.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join('')}</div>`;
+    $('#st').innerHTML = `${outline}
       <div class="panel wide"><h2>SPACES</h2><table class="t"><tr><th>SPACE</th><th>LOOK</th><th>AIR</th><th>SAFE</th><th>GM</th><th>OVERLAYS</th><th>FX</th><th>PROGRAMMER / MANUAL</th></tr>${spaces}</table></div>
       <div class="panel"><h2>PAIR</h2>${pair}</div>
       <div class="panel"><h2>SACN OUTPUT</h2>${sacn}</div>

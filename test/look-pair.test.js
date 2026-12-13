@@ -217,3 +217,30 @@ test('pair: PAIR and HAND OVER keys on a copy that is not paired', async () => {
     assert.deepEqual([v.pair_on, v.pair_lead, v.pair_role, v.pair_text], [0, 1, 'single', 'NO PAIR']);
   } finally { await X.s.close(); }
 });
+
+const untilA = async (fn, ms = 4000) => { const t0 = Date.now(); while (!await fn()) { if (Date.now() - t0 > ms) return false; await wait(50); } return true; };
+test('pair: KILL on the leader silences both copies; RELEASE on the follower releases both; no takeover', async () => {
+  const A = await copy('ka'), B = await copy('kb');
+  try {
+    const key = (await A.call('/api/pair/newkey', {}, A.pin)).key;
+    await A.call('/api/pair', { set: { enabled: true, node: 'A', peer: B.addr, key } }, A.pin);
+    await B.call('/api/pair', { set: { enabled: true, node: 'B', peer: A.addr, key } }, B.pin);
+    assert.ok(await until(() => B.s.pairStatus().role === 'follower' && A.s.pairStatus().peer?.ok));
+    assert.equal((await A.call('/api/outputs/kill', { how: 'stop' })).status, 403, 'KILL is behind the Setup PIN');
+    const k = await A.call('/api/outputs/kill', { how: 'stop' }, A.pin);
+    assert.equal(k.ok, true, k.message); assert.match(k.message, /^OUTPUT KILLED · STOPPED/);
+    assert.ok(await untilA(async () => (await B.call('/api/outputs')).kill?.how === 'stop'), 'the follower copies the kill');
+    const st = await B.call('/api/outputs');
+    assert.equal(st.output.label, 'OUTPUT OFF'); assert.match(st.output.reason, /^KILLED/);
+    const c = await A.call('/api/companion');
+    assert.equal(c.out_killed, 1); assert.equal(c.out_state, 'OUTPUT OFF');
+    await wait(1600);
+    assert.equal(B.s.pairStatus().role, 'follower', 'a killed leader is still the leader');
+    const r = await B.call('/api/outputs/release', {}, B.pin);
+    assert.equal(r.ok, true, r.message);
+    assert.ok(await untilA(async () => !(await A.call('/api/outputs')).kill && !(await B.call('/api/outputs')).kill), 'both released');
+    assert.equal((await A.call('/api/outputs', { set: { kill: { how: 'stop' } } }, A.pin)).ok, false, 'kill only through its own route');
+  } finally {
+    await A.s.close(); await B.s.close();
+  }
+});
