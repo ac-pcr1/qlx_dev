@@ -9,6 +9,7 @@ The rig in 3D, on the look server's live levels (`{ type: 'levels' }` on `/ws`, 
 - PACK / PLAIN (M): when a matching studio pack is installed, switch to the show-map floor/grid without renaming `~/QLX/viewer`. PLAIN keeps the pack on disk.
 - In PLAIN (or with no pack): click a fixture to set TRIM (head height, ft) and AIM (plan degrees); SAVE writes `fixtures.<id>.map` (Setup PIN). 3D drag is not shipped yet.
 - Hover a fixture: id, label, level, universe/address.
+- FC (C) and MAP (H): footcandle estimate, below.
 
 Taken from KGO 3D (`src/studios/build/viewer_app.js`): fixture heads (spot, fresnel, soft panel), lens glow, the additive beam shader, brightness `level^0.55` times a per-type gain (Maverick 1.5, Force 1.35, Cineo 1.1), the Studio 1 placement. Left in KGO 3D: building, cable, cameras, jib, green screen simulation, room sets, cue player and cue editor, site menu.
 
@@ -36,6 +37,15 @@ fixtures, floor to just over the steel). Rerun the tool after an update to get t
 
 HUD: WALLS and GRID hide the studio walls and the grid and steel; X-RAY (X) makes the walls, grid and set scenery
 see-through, leaving the floor and desks solid so the light landing on them shows.
+
+### Footcandles: FC (C), MAP (H)
+An estimate from the live levels, for checking against a meter. Direct light only: no bounce, no shadow, no spill off the set.
+- FC: click the set or floor to drop a pin (up to 24). Each pin reads V (facing the camera's horizontal direction) and H (up), in fc, at pin height (PIN STAND 5.2 ft, SIT 4.0 ft). Hover a pin for its top 5 fixtures. CLR PINS removes them.
+- MAP: off, FACE (vertical fc at pin height, facing the camera) or FLOOR (horizontal fc at the floor), over the rig's footprint plus 6 ft. Legend shows the maximum.
+- Per fixture: E = cd(angle) / d² × cos(incidence) × dimming × colour. cd at full and beam/field angles per type in `public/viewer/fc.js`, from published photometrics where found (source in each entry); entries marked guessed are guesses.
+- DIM: LIN (output follows level) or SQ (level²). Dimmer channels are always square.
+- CAL: one factor on everything. Set it so a pin matches the meter at the same spot, height and facing.
+- Settings and pins are kept in the browser (localStorage).
 
 ## sACN: `/sacn`
 sACN View style monitor. The look server listens on UDP 5568: the show's universes, any universe added with WATCH, and the discovery group (239.255.250.214). This box's own stream comes from the output tap, so it shows with unicast output too; ON WIRE says whether it is also heard on the network.
