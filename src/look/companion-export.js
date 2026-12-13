@@ -123,13 +123,14 @@ function gridSize(model) {
   return { minColumn: 0, maxColumn: M.cols - 1, minRow: 0, maxRow: M.rows - 1 };
 }
 
-// One deck page as a Companion page export. opts: { base, key, id, build }.
-export function companionPageExport(show, deckId, d, n, opts = {}) {
+const baseUrl = opts => String(opts.base || 'http://CONTROLLER:8080').replace(/\/$/, '');
+
+// One deck page's Companion page content { name, controls, gridSize }.
+function pageContent(show, deckId, d, n, opts, id) {
   const M = MODELS[d?.model];
   if (!M) throw new Error(`deck ${deckId}: unknown model`);
   const page = d.pages?.[n];
   if (!page) throw new Error(`deck ${deckId}: no page ${Number(n) + 1}`);
-  const id = opts.id || randomId, base = String(opts.base || 'http://CONTROLLER:8080').replace(/\/$/, '');
   const controls = {};
   const put = (pos, c) => { (controls[pos.row] ||= {})[pos.column] = c; };
   for (let k = 0; k < M.cols * M.rows; k++) {
@@ -150,37 +151,78 @@ export function companionPageExport(show, deckId, d, n, opts = {}) {
       right: [httpGet(id, `${dial}&step=1`, opts)],
     }, [], true));
   }
+  return { name: String(page.name || `${d.name || deckId} ${n + 1}`).toUpperCase(), controls, gridSize: gridSize(d.model) };
+}
+
+// One deck page as a Companion page export. opts: { base, key, id, build }.
+export function companionPageExport(show, deckId, d, n, opts = {}) {
+  const id = opts.id || randomId;
+  const page = pageContent(show, deckId, d, n, opts, id);
   return {
     version: COMPANION_FILE_VERSION,
     type: 'page',
     companionBuild: opts.build || 'qlx',
-    page: { name: String(page.name || `${d.name || deckId} ${n + 1}`).toUpperCase(), controls, gridSize: gridSize(d.model) },
-    instances: connection(base),
+    page,
+    instances: connection(baseUrl(opts)),
     connectionCollections: undefined,
     oldPageNumber: n + 1,
   };
 }
 
 // The trigger that keeps $(custom:qlx) current, as a Companion trigger list export.
+function pollTriggers(opts, id) {
+  return {
+    [id()]: {
+      type: 'trigger',
+      options: { name: 'QLX TALLY POLL', enabled: true, sortOrder: 0 },
+      actions: [refresh(id, opts)],
+      condition: [],
+      events: [{ id: id(), type: 'interval', enabled: true, options: { seconds: 1 } }],
+      localVariables: [],
+    },
+  };
+}
+
 export function companionPollExport(opts = {}) {
-  const id = opts.id || randomId, base = String(opts.base || 'http://CONTROLLER:8080').replace(/\/$/, '');
-  const tid = id();
+  const id = opts.id || randomId;
   return {
     version: COMPANION_FILE_VERSION,
     type: 'trigger_list',
     companionBuild: opts.build || 'qlx',
-    triggers: {
-      [tid]: {
-        type: 'trigger',
-        options: { name: 'QLX TALLY POLL', enabled: true, sortOrder: 0 },
-        actions: [refresh(id, opts)],
-        condition: [],
-        events: [{ id: id(), type: 'interval', enabled: true, options: { seconds: 1 } }],
-        localVariables: [],
-      },
-    },
+    triggers: pollTriggers(opts, id),
     triggerCollections: undefined,
-    instances: connection(base),
+    instances: connection(baseUrl(opts)),
+    connectionCollections: undefined,
+  };
+}
+
+// Every page of a deck in one Companion 'full' export (EXPORT COMPANION · ALL PAGES), with the tally poll trigger
+// and the custom variables. Pages are numbered from opts.start (default 1). In Companion 5.1.4 (IMPORT):
+// - Buttons tab: import file page -> any Companion page, one at a time, nothing else touched.
+// - Full Import, "Import Preserving Unselected" with Buttons (+ Triggers, Custom Variables) ticked: all pages in one
+//   go at their numbers here. Ticking Buttons replaces every existing Companion page; Triggers and Custom
+//   Variables replace those too. Connections are merged by label, surfaces and settings kept.
+// PAGE keys jump relative to the current page, so the pages only need to stay consecutive.
+export function companionDeckExport(show, deckId, d, opts = {}) {
+  const id = opts.id || randomId;
+  if (!MODELS[d?.model]) throw new Error(`deck ${deckId}: unknown model`);
+  const start = Math.max(1, Math.floor(Number(opts.start) || 1));
+  const pages = {};
+  (d.pages || []).forEach((_, n) => { pages[start + n] = pageContent(show, deckId, d, n, opts, id); });
+  if (!Object.keys(pages).length) throw new Error(`deck ${deckId}: no pages`);
+  const custom_variables = {
+    [STATE_VAR]: { description: 'QLX /api/companion (key feedback)', defaultValue: '', persistCurrentValue: false, sortOrder: 0 },
+    ...(opts.key ? { [KEY_VAR]: { description: `QLX ${KEY_HEADER} value (set on this machine)`, defaultValue: '', persistCurrentValue: true, sortOrder: 1 } } : {}),
+  };
+  return {
+    version: COMPANION_FILE_VERSION,
+    type: 'full',
+    companionBuild: opts.build || 'qlx',
+    pages,
+    triggers: opts.poll === false ? undefined : pollTriggers(opts, id),
+    triggerCollections: undefined,
+    custom_variables,
+    instances: connection(baseUrl(opts)),
     connectionCollections: undefined,
   };
 }

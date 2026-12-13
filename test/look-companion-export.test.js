@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadShow } from '../src/look/show.js';
 import { MODELS, autoFill } from '../src/look/deck.js';
-import { companionPageExport, companionPollExport, gridPos, dialPos, litVar, COMPANION_FILE_VERSION, KEY_HEADER } from '../src/look/companion-export.js';
+import { companionPageExport, companionDeckExport, companionPollExport, gridPos, dialPos, litVar, COMPANION_FILE_VERSION, KEY_HEADER } from '../src/look/companion-export.js';
 import { startLookServer } from '../src/look/server.js';
 
 const sample = () => JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
@@ -192,5 +192,90 @@ test('server: EXPORT COMPANION downloads, and lit variables exist in /api/compan
     const poll = await fetch(`${at}/api/deck/companion-poll?base=http://10.0.0.20:8080`);
     assert.match(poll.headers.get('content-disposition'), /qlx-tally-poll\.companionconfig/);
     assert.equal((await poll.json()).instances.qlx.config.prefix, 'http://10.0.0.20:8080');
+  } finally { await s.close(); }
+});
+
+// A 'full' file as Companion 5.1.4's import reads it (ExportFullv6; ImportExport/Controller.ts + Import.ts importFull):
+// pages keyed by Companion page number, triggers, custom_variables, instances. No surfaces or settings, so a Full
+// Import never touches them.
+const CUSTOM_VAR_KEYS = ['defaultValue', 'description', 'persistCurrentValue', 'sortOrder'];
+function checkFullFile(f, model) {
+  assert.equal(f.type, 'full');
+  assert.equal(f.version, COMPANION_FILE_VERSION);
+  assert.equal(typeof f.companionBuild, 'string');
+  for (const k of ['surfaces', 'surfaceGroups', 'surfaceInstances', 'surfacesRemote', 'expressionVariables', 'imageLibrary', 'userconfig']) assert.ok(!(k in f), `no ${k}`);
+  let controls = 0;
+  const ids = new Set();
+  for (const [num, page] of Object.entries(f.pages)) {
+    assert.ok(Number.isInteger(Number(num)) && Number(num) >= 1, 'pages keyed by Companion page number');
+    controls += checkPageFile({ version: f.version, type: 'page', companionBuild: f.companionBuild, page, instances: f.instances, oldPageNumber: Number(num) }, model);
+    for (const c of Object.values(page.controls).flatMap(r => Object.values(r)))
+      for (const e of [...Object.values(c.steps[0].action_sets).flat(), ...c.feedbacks]) { assert.ok(!ids.has(e.id), 'ids unique across pages'); ids.add(e.id); }
+  }
+  for (const [name, v] of Object.entries(f.custom_variables)) {
+    assert.match(name, /^[\w-]+$/);
+    assert.deepEqual(Object.keys(v).sort(), CUSTOM_VAR_KEYS);
+  }
+  return controls;
+}
+
+test('all pages: one Companion full export, pages consecutive from start', () => {
+  const show = loadShow(sample()).show;
+  for (const model of Object.keys(MODELS)) {
+    const d = deckFor(show, model);
+    const f = JSON.parse(JSON.stringify(companionDeckExport(show, 'pcr', d, { base: 'http://10.0.0.20:8080/' })));
+    const want = d.pages.reduce((a, p) => a + Object.keys(p.keys).length + d.dials.filter(Boolean).length, 0);
+    assert.equal(checkFullFile(f, model), want, `${model}: every key and dial of every page`);
+    assert.deepEqual(Object.keys(f.pages).map(Number), d.pages.map((_, n) => n + 1));
+    assert.equal(f.instances.qlx.config.prefix, 'http://10.0.0.20:8080');
+    assert.deepEqual(Object.keys(f.custom_variables), ['qlx']);
+    const [t] = Object.values(f.triggers);
+    assert.equal(t.events[0].type, 'interval');
+    assert.equal(t.actions[0].options.jsonResultDataVariable.value, 'qlx');
+  }
+  const d = deckFor(show, 'studio');
+  const f = companionDeckExport(show, 'pcr', d, { start: 5 });
+  assert.deepEqual(Object.keys(f.pages).map(Number), d.pages.map((_, n) => n + 5));
+  // each page's keys still press their own deck page
+  let presses = 0;
+  for (const [num, page] of Object.entries(f.pages)) for (const c of Object.values(page.controls).flatMap(r => Object.values(r))) {
+    const url = c.steps[0].action_sets.down[0]?.options.url?.value || '';
+    if (url.startsWith('/api/deck/press')) { presses++; assert.match(url, new RegExp(`&page=${Number(num) - 5}&`)); }
+  }
+  assert.ok(presses);
+  assert.equal(companionDeckExport(show, 'pcr', d, { poll: false }).triggers, undefined);
+  assert.throws(() => companionDeckExport(show, 'pcr', { model: 'mk2', pages: [] }), /no pages/);
+  // key header: custom variable for it, never a value
+  const keyed = companionDeckExport(show, 'pcr', d, { key: true });
+  assert.deepEqual(Object.keys(keyed.custom_variables).sort(), ['qlx', 'qlx_key']);
+  assert.equal(keyed.custom_variables.qlx_key.defaultValue, '');
+  assert.ok(!JSON.stringify(companionDeckExport(show, 'pcr', d, {})).includes(KEY_HEADER));
+});
+
+test('server: EXPORT COMPANION · ALL PAGES', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-cxa-'));
+  const doc = sample();
+  doc.decks = { pcr: { name: 'PCR', model: 'mk2', pages: [
+    { name: 'A', keys: { 0: { do: 'look', id: 'night' }, 1: { do: 'page', page: 1 } } },
+    { name: 'B', keys: { 0: { do: 'page', page: 0 } } }] }, empty: { name: 'E', model: 'mk2', pages: [] } };
+  const showFile = path.join(tmp, 'show.qlx.json');
+  fs.writeFileSync(showFile, JSON.stringify(doc));
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
+  try {
+    const at = `http://127.0.0.1:${s.port}`;
+    const r = await fetch(`${at}/api/deck/companion-export-all?deck=pcr`);
+    assert.match(r.headers.get('content-disposition'), /filename="qlx-pcr-all-pages\.companionconfig"/);
+    const f = await r.json();
+    assert.equal(checkFullFile(f, 'mk2'), 3);
+    assert.deepEqual(Object.keys(f.pages), ['1', '2']);
+    assert.equal(f.instances.qlx.config.prefix, at);
+    const back = f.pages[2].controls[0][0].steps[0].action_sets.down[0];
+    assert.deepEqual(back.options.page, { isExpression: true, value: '$(this:page) - 1' });
+    const at3 = await (await fetch(`${at}/api/deck/companion-export-all?deck=pcr&start=3&key=1`)).json();
+    assert.deepEqual(Object.keys(at3.pages), ['3', '4']);
+    assert.ok('qlx_key' in at3.custom_variables);
+    assert.equal((await (await fetch(`${at}/api/deck/companion-export-all?deck=pcr&start=0`)).json()).ok, false);
+    assert.equal((await (await fetch(`${at}/api/deck/companion-export-all?deck=empty`)).json()).ok, false);
+    assert.equal((await (await fetch(`${at}/api/deck/companion-export-all?deck=nope`)).json()).ok, false);
   } finally { await s.close(); }
 });
