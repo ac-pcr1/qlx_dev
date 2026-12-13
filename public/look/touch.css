@@ -67,11 +67,11 @@
 @media (max-width:900px){
   #top{gap:8px;padding:0 8px}
   #nav{margin-left:4px}
-  /* Portrait tablet: the one-row bar wraps its page tabs onto a second row. */
-  body:not(.phone) #chrome #top{height:82px;flex-wrap:wrap;row-gap:0}
-  body:not(.phone) #chrome #top #nav{order:1;flex:0 0 100%;height:42px;margin:0}
+  /* Portrait tablet: the page tabs take a second row; the first keeps left, status and right zones. */
+  body:not(.phone) #chrome #top{height:82px;grid-template-columns:max-content minmax(6px,1fr) max-content minmax(6px,1fr) max-content;
+    grid-template-rows:40px 42px;grid-template-areas:"left . status . actions" "nav nav nav nav nav"}
+  body:not(.phone) #chrome #top #nav{height:42px;margin:0}
   body:not(.phone) #chrome #top .showchip{max-width:23vw}
-  body:not(.phone) #chrome #top #stat{max-width:min(40vw,100%);overflow:visible}
   body:not(.phone):has(#chrome #top) #page{height:calc(100% - 82px - 86px - var(--kb,0px))}
   .gsplit,.prog2,.showpage,.kioskpage,.deckpage,.dlower{grid-template-columns:1fr}
   .gpick,.pside,.kleft{position:static;max-height:none}

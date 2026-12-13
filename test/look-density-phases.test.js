@@ -48,8 +48,8 @@ test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
     '#panelclock{font-size:.7143rem}']) {
     assert.ok(css.includes(rule), rule);
   }
-  // The LINK chip tucks into VIEWS at a wider bar when the chrome is larger.
-  assert.match(app, /LINK_BAR_HIDE_TOP \* k/);
+  // The top bar measures itself at each size: tabs fold, then the right-hand buttons shrink, then fold into MENU.
+  assert.match(app, /const FITS = \['full', 'tight', 'fold'\]/);
 });
 
 test('phase 6: focus outline on PLAYBACK controls, high-contrast LIVE / PGM, no layout change', () => {

@@ -31,8 +31,8 @@ test('shared top bar: tab pack assumes VIEWS visible; link diagnostics tucks whe
   assert.match(app, /const packChrome = \(\) => \{[\s\S]*?if \(viewsBtn\) viewsBtn\.hidden = false;\s*packPrefix\(\)/,
     'pack chrome with VIEWS shown so nav width is not measured too wide');
   assert.match(app, /const tabsFullyVisible = \(slack = 0\) =>/, 'reject partially clipped tab labels');
-  assert.match(app, /LINK_BAR_HIDE_TOP|TAB_PACK_SLACK/, 'hysteresis avoids tuck/pack oscillation at width thresholds');
-  assert.match(app, /const linkDiagnosticsTucked = \(\) => !linkChipInBar/, 'LINK · DIAGNOSTICS tucks when the bar needs space');
+  assert.match(app, /TAB_PACK_SLACK/, 'slack avoids pack oscillation at width thresholds');
+  assert.match(app, /const linkDiagnosticsTucked = \(\) => topFit === 'fold'/, 'LINK · DIAGNOSTICS folds into MENU when the bar needs space');
   assert.match(app, /\.\.\.\(linkDiagnosticsTucked\(\) \? \[linkDiagnosticsMenuItem\(\)\] : \[\]\)/,
     'TOOLS lists diagnostics when tucked');
 });

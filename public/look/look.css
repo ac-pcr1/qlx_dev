@@ -9,17 +9,33 @@ button:active{transform:none}
 #top .appmark{font:700 15px var(--mono);letter-spacing:.12em;color:var(--sel)}
 /* One font for the whole panel: the console mono. Buttons, links and fields take it too. */
 body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:tabular-nums}
-/* Chrome: one slim row shared by every page: mark, show, RUN/EDIT/SETUP, the mode's views (once), status, tools. */
+/* Top bar: one row on every page. Left: mark, RUN / EDIT / SETTINGS, show, scope switch; then the page tabs.
+   Centre: status only, never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS, TOOLS (or MENU), one size and style.
+   The two 1fr gaps either side of the status zone keep it in the middle of the free space. */
 :root{--chrome-top:40px;--cmd-h:86px;--chrome-h:var(--chrome-top)}
 #chrome{display:flex;flex-direction:column;flex:none;background:#07090b;border-bottom:1px solid var(--ln)}
-#chrome #top{border-bottom:0;height:var(--chrome-top);display:flex;align-items:center;gap:6px;padding:0 8px 0 10px}
+#chrome #top{border-bottom:0;height:var(--chrome-top);display:grid;align-items:center;column-gap:6px;padding:0 8px 0 10px;overflow:hidden;
+  grid-template-columns:max-content minmax(0,max-content) minmax(6px,1fr) max-content minmax(6px,1fr) max-content;grid-template-areas:"left nav . status . actions"}
+#top .tb-left{grid-area:left;display:flex;align-items:center;gap:6px;min-width:0}
+#chrome #top #nav.view-links{grid-area:nav}
+#top .tb-status{grid-area:status;display:flex;align-items:center;gap:4px;white-space:nowrap}
+#top .topbanner[hidden],#top #nolink[hidden],#morebtn[hidden],#viewbtn[hidden]{display:none !important}
+#top .tb-actions{grid-area:actions;display:flex;align-items:center;gap:4px}
+/* Right-hand buttons share one face: the chrome-tool box. DIAGNOSTICS keeps its link dot. */
+#top .tb-actions > :is(button,a){display:inline-flex;align-items:center;text-decoration:none;min-height:var(--tool-h);padding:0 .5714rem;border:1px solid var(--ln);border-radius:4px;background:var(--p1);color:var(--tx);font:700 .7857rem var(--mono);letter-spacing:.06em;white-space:nowrap}
+#top .tb-actions > :is(button,a):hover{border-color:var(--ln2)}
+/* Narrower: smaller buttons, labels kept. Narrowest: everything but MENU folds into it. */
+#top[data-fit=tight] .tb-actions > :is(button,a){padding:0 .3571rem;font-size:.7143rem;letter-spacing:.03em}
+#top[data-fit=tight] .tb-actions{gap:3px}
+#top[data-fit=fold] .tb-actions > :not(#morebtn){display:none !important}
+#top[data-fit=fold] .showchip{max-width:16ch}
 #chrome #top #nav.view-links{flex:1 1 0%;min-width:0;align-self:stretch}
 #chrome #top .modes{flex:none}
 #chrome #top .modes button{min-height:26px;padding:0 10px;font:700 11px var(--mono);letter-spacing:.08em}
 #chrome #top #nav.view-links button{flex:0 0 auto;align-self:stretch;display:inline-flex;align-items:center;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:0 8px;color:var(--mut);white-space:nowrap}
 #chrome #top #nav.view-links button.sel{color:var(--tx);border-bottom-color:currentColor}
 #chrome #top #nav.view-links button:hover{color:var(--tx)}
-#chrome #top #stat{display:flex;align-items:center;gap:3px;flex:0 0 auto;width:max-content;max-width:min(40vw,100%);min-width:0;overflow:visible}
+#chrome #top #stat{display:flex;align-items:center;gap:3px;flex:0 0 auto;width:max-content;min-width:0;overflow:visible}
 #chrome #top #stat .stat-slot.ghost{display:none}
 #chrome #top #stat .stat-slot.progchip{flex:0 0 auto;width:max-content;max-width:none;padding:0}
 .modes button{background:#1c2229;color:#8b97a3;border-color:transparent}
@@ -36,10 +52,6 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 #chrome #top #nav.view-links button{overflow:visible;text-overflow:clip}
 .stat-slot .pc,.stat-slot .px{background:none;border:0;color:inherit;font:inherit;padding:1px 5px;cursor:pointer;min-height:0}
 .stat-slot .px{padding:1px 4px;opacity:.8}
-#top .decksel{display:flex;align-items:center;gap:4px;min-width:0;flex:none}
-#top .decksel[hidden]{display:none !important}
-#top .decksel .k{font:700 10px var(--mono);letter-spacing:.08em;color:var(--dim)}
-#top .decksel .seg{flex:none;max-width:min(360px,30vw);overflow:auto}
 #top .view-tools{display:flex;gap:3px;flex:none}
 .chrome-tool{min-height:28px;padding:0 8px;border:1px solid var(--ln);border-radius:4px;background:var(--p1);color:var(--tx);font:700 11px var(--mono);letter-spacing:.06em;white-space:nowrap;cursor:pointer}
 .chrome-tool[aria-expanded=true]{border-color:#7c6347;color:var(--warn)}
@@ -52,8 +64,6 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 .showchip .ver{color:var(--dim);font:600 11px var(--mono);display:inline-block;width:9ch;text-align:right;overflow:hidden}
 .showchip .pend{color:var(--warn);background:none;border:0;padding:0;font:700 11px var(--mono);display:inline-block;width:3.2ch;text-align:right}
 .showchip .pend:empty{visibility:hidden}
-.viewicon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:6px;color:var(--dim);border:1px solid var(--ln);border-radius:5px}
-.viewicon[hidden]{display:none}
 #stat .m{display:inline-block;width:8ch;text-align:right}
 #nav button .n{display:inline-block;width:3ch;margin-left:6px;text-align:right}
 #nav button .n:empty{visibility:hidden}
@@ -1160,7 +1170,6 @@ dialog.dsheet pre{max-height:60vh;overflow:auto;white-space:pre;font:500 11px/1.
 .thisshow .savedline{font:700 14px var(--mono);letter-spacing:.05em;margin:2px 0 10px}
 .thisshow .savedline.ok{color:var(--ok,#2ecc71)} .thisshow .savedline.bad{color:var(--bad,#ff5a5a)}
 .thisshow .kv b{word-break:break-all}
-#top #savebtn{height:26px;padding:0 10px;font:700 11px var(--mono);letter-spacing:.08em;margin-left:6px}
 .histlist tr.named td{background:#12263d55}
 /* OPEN DEMO / first start */
 dialog.demos{width:min(680px,94vw)}
@@ -1408,7 +1417,7 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 #panelclock{font-size:.7143rem}
 #prog{font-size:.7857rem;padding:.2143rem .5714rem}
 .crumbs{font-size:.7857rem}
-#top .decksel .k,.chipm{font-size:.7143rem}
+.chipm{font-size:.7143rem}
 /* command bar (and its chips, tally and details panel) follows the chrome: rem = the SMALL px size / 14. Its ENTER,
    CLEAR LINE, ? and space picker grow with the field, so no small action button is left behind. */
 #cmd{height:var(--cmd-h)}

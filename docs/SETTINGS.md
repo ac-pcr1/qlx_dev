@@ -1,6 +1,6 @@
 # Settings map (AC, Dec 13)
 
-One settings place: SETUP, in three scopes. TOOLS holds actions only.
+One settings place: SETUP (the mode button reads SETTINGS), in three scopes. TOOLS holds actions only.
 
 - **SHOW**: saved in the show file. Behind the Setup PIN.
 - **SYSTEM**: this machine's files beside the show, never in the show file. Behind the Setup PIN.

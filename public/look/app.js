@@ -1,4 +1,4 @@
-// QLX web UI (milestone 4): the shell for the look engine's panel. Top bar with RUN / EDIT / SETUP, the page, and
+// QLX web UI (milestone 4): the shell for the look engine's panel. Top bar with RUN / EDIT / SETTINGS, the page, and
 // one command line at the bottom of every page. Built on the v2 panel's pieces (core.css, the command bar, boards)
 // but talks to the look server (src/look/server.js).
 //
@@ -6,9 +6,9 @@
 // same parser as the terminal CLI (POST /api/cmd). The server prints each command back as the line it stands for,
 // and the bar shows it, so a button reads the same as typing it.
 //
-// RUN: PLAYBACK, STAGE, DECK. Typing on RUN pages goes into MANUAL.
+// RUN: operating the show only: PLAYBACK (and STAGE until AC decides). Typing on RUN pages goes into MANUAL.
 // EDIT: PROGRAMMER, LIBRARY (looks, overlays, FX), GROUPS, PALETTES, STAGE. Typing goes into the PROGRAMMER.
-// SETUP: the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
+// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: OUTPUTS, PAIR, LOCATIONS, MACHINE) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
@@ -281,7 +281,9 @@
     return out;
   };
   const NAV = {
-    run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
+    // RUN is where the show runs: PLAYBACK, and STAGE until AC decides on it. The deck is the physical Stream Deck;
+    // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
+    run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
     setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
       ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'],
@@ -876,9 +878,11 @@
   Q.loadDoc = async () => (Q.doc ||= await Q.call('GET', '/api/show'));
 
   // ---------- modes and setup ----------
+  // RUN always opens on PLAYBACK, the default state; EDIT and SETTINGS reopen their last page.
+  const landingFor = mode => (mode === 'run' ? NAV.run[0][0] : pageFor(mode));
   Q.setMode = async mode => {
     const changed = Q.mode !== mode;
-    const page = pageFor(mode);
+    const page = landingFor(mode);
     if (!changed && Q.page === page) return true;
     if (!await Q.resolveUnsaved()) { Q.syncBar(); Q.render(); return false; }
     Q.mode = mode; session.set('qlx.mode', mode);
@@ -887,7 +891,10 @@
     Q.feedback(changed ? `MODE · ${mode}` : `VIEW · ${page}`);
     return true;
   };
+  // Pages that moved: RUN > DECK is now SETTINGS > SHOW > DECKS.
+  const MOVED = { deck: 'decks' };
   Q.go = id => {
+    if (MOVED[id]) id = MOVED[id];
     // A SETUP page asked for from RUN or EDIT (TOOLS > SETTINGS, the PAIR chip, older links): switch mode first.
     if (Q.mode !== 'setup' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
       return Q.setMode('setup').then(ok => { if (ok) Q.go(id); });
@@ -1057,37 +1064,25 @@
   }
 
   // ---------- shell ----------
-  // App chrome: one row (#top) with identity, the mode pill, the mode's views, reserved status slots (so chips never
-  // reflow neighbours) and Views ▾ / Tools ▾ overflow (tablet + phone).
+  // Top bar (AC, Dec 13). Left: the mark, RUN / EDIT / SETTINGS (always full size: it says where you are), the
+  // show, SETTINGS' scope switch, then the mode's page tabs. Centre: status only (#topbanner slot for the LIVE /
+  // STANDBY banner, pair, ON AIR, WORK, PROG, M, clock); it never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS,
+  // TOOLS, one size and style, text labels kept. As the bar narrows, the page tabs fold into VIEWS first, then the
+  // right-hand buttons get smaller (data-fit=tight), then they fold into one MENU (data-fit=fold).
   let built = false;
-  const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETUP' };
-  const MODE_TITLE = { run: 'Playback; commands go to MANUAL', edit: 'Looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Settings: SHOW, SYSTEM (Setup PIN) and USER' };
-  const viewerIcon = () => {
-    const a = h('a', { id: 'viewicon', class: 'viewicon', href: '/viewer', target: '_blank', title: 'VIEWER', 'aria-label': 'VIEWER', hidden: Q.about?.viewer !== true });
-    a.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>';
-    return a;
-  };
-  const linkDiagnosticsLabel = (compact = document.body.classList.contains('phone')) =>
-    compact ? (Q.connected ? '● LINK' : '● DIAG') : `${Q.connected ? 'LINK' : 'NO LINK'} · DIAGNOSTICS`;
-  const LINK_BAR_HIDE_TOP = 1020;
-  const LINK_BAR_SHOW_TOP = 1080;
+  const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETTINGS' };
+  const MODE_TITLE = { run: 'Run the show: PLAYBACK; commands go to MANUAL', edit: 'Build: looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Settings: SHOW, SYSTEM (Setup PIN) and USER' };
+  const FITS = ['full', 'tight', 'fold'];
+  let topFit = 'full';
+  const viewerButton = () => h('a', { id: 'viewbtn', class: 'chrome-tool', href: '/viewer', target: '_blank', title: 'Open the 3D viewer in a new tab',
+    hidden: Q.about?.viewer !== true }, 'VIEWER');
+  const linkDiagnosticsLabel = (phone = document.body.classList.contains('phone')) =>
+    phone ? (Q.connected ? '● LINK' : '● DIAG')
+      : topFit === 'tight' ? `${Q.connected ? 'LINK' : 'NO LINK'} · DIAG` : `${Q.connected ? 'LINK' : 'NO LINK'} · DIAGNOSTICS`;
   const TAB_PACK_SLACK = 48;
-  let linkChipInBar = true;
-  const navScale = () => 1 + ((window.QLXDensity?.scaleOf(Q.density?.()) || 1) - 1) / 2;
   let stableNavVisible = 0;
-  const linkDiagnosticsTucked = () => !linkChipInBar;
-  const syncLinkChipWidthHysteresis = () => {
-    if (Q.page === 'diagnostics') {
-      linkChipInBar = true;
-      return;
-    }
-    const w = $('#top')?.clientWidth || 0;
-    if (w <= 0) return;
-    // The chrome grows with SIZE, so the widths that tuck the LINK chip grow with it.
-    const k = navScale();  // 1 + (scale - 1) / 2: only part of the bar grows with the scale
-    if (linkChipInBar && w < LINK_BAR_HIDE_TOP * k) linkChipInBar = false;
-    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP * k) linkChipInBar = true;
-  };
+  // Folded: DIAGNOSTICS is in MENU, and NO LINK shows in the status zone.
+  const linkDiagnosticsTucked = () => topFit === 'fold';
   const linkDiagnosticsMenuItem = () => ({
     label: linkDiagnosticsLabel(false),
     title: Q.page === 'diagnostics' ? 'Return to the previous panel' : 'Open Diagnostics',
@@ -1096,9 +1091,7 @@
   const diagnosticsButton = () => h('button', { id: 'linkchip', type: 'button', onclick: Q.toggleDiagnostics });
   const navOverflowIds = () => new Set([...document.querySelectorAll('#nav button[data-p][hidden]')].map(b => b.dataset.p));
   const openViewsMenu = (anchor) => {
-    const diag = Q.page === 'diagnostics';
-    const locked = Q.mode === 'setup' && !Q.setupOk && !diag;
-    if (diag) {
+    if (Q.page === 'diagnostics') {
       Q.menu(anchor, [
         { label: 'OVERVIEW', run: () => Q.pages.diagnostics?.selectTab?.(0) },
         { label: 'sACN', run: () => Q.pages.diagnostics?.selectTab?.(1) },
@@ -1107,17 +1100,32 @@
       ]);
       return;
     }
-    const overflow = navOverflowIds();
-    const list = locked && Q.needsPin(Q.page)
-      ? [{ label: 'HELP', run: () => Q.help?.() }, { label: 'UNLOCK SETUP…', run: () => Q.go(Q.page) }]
-      : navFor(Q.mode).filter(([id]) => !overflow.size || overflow.has(id))
-        .map(([id, l]) => ({ label: `${Q.page === id ? '● ' : ''}${l}`, run: () => Q.go(id) }));
-    if (linkDiagnosticsTucked()) list.push(linkDiagnosticsMenuItem());
-    Q.menu(anchor, list);
+    Q.menu(anchor, [...viewsItems(), ...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : [])]);
   };
-  const openToolsMenu = (anchor) => {
+  // The page tabs for VIEWS (all of them when none is hidden) or MENU (only the hidden ones).
+  const viewsItems = (onlyHidden = false) => {
+    const locked = Q.mode === 'setup' && !Q.setupOk && Q.page !== 'diagnostics';
+    const overflow = navOverflowIds();
+    return locked && Q.needsPin(Q.page)
+      ? [...(onlyHidden ? [] : [{ label: 'HELP', run: () => Q.help?.() }]), { label: 'UNLOCK SETTINGS…', run: () => Q.go(Q.page) }]
+      : navFor(Q.mode).filter(([id]) => (!onlyHidden && !overflow.size) || overflow.has(id))
+        .map(([id, l]) => ({ label: `${Q.page === id ? '● ' : ''}${l}`, run: () => Q.go(id) }));
+  };
+  const openToolsMenu = (anchor) => Q.menu(anchor, [...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : []), ...toolsItems()]);
+  // Folded bar: one MENU with what the right-hand buttons held: DIAGNOSTICS, SAVE, VIEWER, the tabs that did not
+  // fit, then TOOLS.
+  const openMoreMenu = (anchor) => {
+    const diag = Q.page === 'diagnostics';
+    Q.menu(anchor, [
+      linkDiagnosticsMenuItem(),
+      ...(Q.mode !== 'run' ? [{ label: 'SAVE', run: () => Q.saveShow() }] : []),
+      ...(Q.about?.viewer === true ? [{ label: 'VIEWER', run: () => window.open('/viewer', '_blank') }] : []),
+      ...(diag ? [] : viewsItems(true)),
+      ...toolsItems().filter(it => it.label !== 'SAVE' && it.label !== 'VIEWER'),
+    ]);
+  };
+  const toolsItems = () => {
     const items = [
-      ...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : []),
       { label: 'ABOUT', run: () => Q.go('about') },
       { label: 'HELP', run: () => Q.help?.() },
       { label: 'SETTINGS', title: 'SETUP: SHOW, SYSTEM and USER settings', run: () => Q.openSettings() },
@@ -1127,7 +1135,7 @@
       { label: 'LABS', title: 'Test tweaks and simulators, not final settings', run: () => Q.go('labs') },
       ...(Q.mode === 'setup' && Q.setupOk ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
     ];
-    Q.menu(anchor, items);
+    return items;
   };
   // The tab row: the mode's pages, or in SETUP only the pages of the current scope (SHOW, SYSTEM or USER).
   const navFor = mode => {
@@ -1154,24 +1162,14 @@
     requestAnimationFrame(() => { navLayoutQueued = false; layoutNavTabs(); });
   };
   const layoutNavTabs = () => {
+    const top = $('#top');
     const nav = $('#nav');
     const viewsBtn = $('#viewsbtn');
-    if (!nav) return;
+    if (!top || !nav) return;
     const buttons = [...nav.querySelectorAll('button[data-p]')];
-    if (!buttons.length) {
-      if (viewsBtn) viewsBtn.hidden = true;
-      nav.dataset.overflow = '0';
-      return;
-    }
     const tabClipX = () => {
       const box = nav.getBoundingClientRect();
-      let right = box.right;
-      for (const el of [$('#decksel'), $('#stat')]) {
-        if (!el || el.hidden) continue;
-        const r = el.getBoundingClientRect();
-        if (r.left < right && r.left > box.left + 8) right = r.left;
-      }
-      return { left: box.left, right };
+      return { left: box.left, right: box.right };
     };
     const tabsFullyVisible = (slack = 0) => {
       const { left, right } = tabClipX();
@@ -1222,6 +1220,11 @@
       stableNavVisible = buttons.filter(b => !b.hidden).length;
     };
     const packChrome = () => {
+      if (!buttons.length) {
+        if (viewsBtn) viewsBtn.hidden = true;
+        nav.dataset.overflow = '0';
+        return;
+      }
       if (viewsBtn) viewsBtn.hidden = false;
       packPrefix();
       if (nav.dataset.overflow === '0') {
@@ -1233,16 +1236,23 @@
         }
       }
     };
+    // The bar fits when nothing runs past its right edge and the current tab shows whole.
+    const barFits = () => top.scrollWidth <= top.clientWidth + 0.5 && nav.scrollWidth <= nav.clientWidth + 0.5;
+    const setFit = fit => {
+      topFit = fit;
+      top.dataset.fit = fit;
+      const more = $('#morebtn');
+      if (more) more.hidden = fit !== 'fold';
+    };
+    // Narrowing: the right-hand buttons get smaller first (tight), then page tabs fold into VIEWS, then the
+    // right-hand buttons fold into MENU (fold). The status zone and the mode switch keep their size at every step.
     const runLayout = () => {
-      syncLinkChipWidthHysteresis();
-      paintLinkDiagnostics();
-      packChrome();
-      if (linkChipInBar && nav.dataset.overflow === '1') linkChipInBar = false;
-      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP * navScale()) {
-        linkChipInBar = true;
+      for (const fit of FITS) {
+        setFit(fit);
         paintLinkDiagnostics();
         packChrome();
-        if (nav.dataset.overflow === '1') linkChipInBar = false;
+        const ok = barFits() && (fit !== 'full' || nav.dataset.overflow !== '1');
+        if (ok || fit === 'fold') break;
       }
       paintLinkDiagnostics();
     };
@@ -1250,6 +1260,9 @@
     requestAnimationFrame(runLayout);
   };
   const paintLinkDiagnostics = () => {
+    // Folded bar: DIAGNOSTICS is in MENU, so a lost link shows in the status zone.
+    const lost = $('#nolink');
+    if (lost) lost.hidden = !(linkDiagnosticsTucked() && !Q.connected);
     const chip = $('#linkchip');
     if (!chip) return;
     const active = Q.page === 'diagnostics';
@@ -1276,31 +1289,37 @@
     const phoneEdit = Q.phone && Q.mode === 'edit';
     document.body.classList.toggle('phone', Q.phone);
     document.body.classList.toggle('phone-edit', phoneEdit);
-    // One slim bar shared by every page and mode, including phone (SB-LX board): mark,
-    // show, RUN/EDIT/SETUP (colour-coded), that mode's page tabs once, then status and tools.
+    // One slim bar shared by every page and mode, including phone: see the top bar note above.
     const { nav } = viewButtons();
     document.body.replaceChildren(
       h('div', { id: 'chrome', 'data-mode': Q.mode },
-        h('div', { id: 'top', 'data-mode': Q.mode },
-          h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
-          h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
-            h('b', {}, Q.show.name.toUpperCase()),
-            h('span', { class: 'ver', id: 'showver' }, 'v1'),
-            h('span', { class: 'pend', id: 'showpend' })),
-          h('div', { class: 'seg modes', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETUP']].map(([id, l]) =>
-            h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
-          scopeSwitch(),
+        h('div', { id: 'top', 'data-mode': Q.mode, 'data-fit': topFit },
+          // Left: where you are.
+          h('div', { class: 'tb-left' },
+            h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
+            h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETTINGS']].map(([id, l]) =>
+              h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
+            h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
+              h('b', {}, Q.show.name.toUpperCase()),
+              h('span', { class: 'ver', id: 'showver' }, 'v1'),
+              h('span', { class: 'pend', id: 'showpend' })),
+            scopeSwitch()),
           h('nav', { id: 'nav', class: 'view-links', 'aria-label': `${modeLabel[Q.mode]} pages` },
             nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) }, l))),
-          h('div', { id: 'decksel', class: 'decksel', hidden: true, 'aria-label': 'Stream Decks' }),
-          h('div', { id: 'stat', 'aria-label': 'Status' }),
-          diagnosticsButton(),
-          h('span', { id: 'panelclock', class: 'm dim' }),
-          Q.mode !== 'run' ? h('button', { id: 'savebtn', class: 'chrome-save', title: 'Save where the show is saved (Ctrl+S). Changes autosave as made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
-          viewerIcon(),
-          h('div', { class: 'view-tools' },
+          // Centre: status only; never shrinks. #topbanner is the slot for the LIVE / STANDBY / OUTPUT OFF banner.
+          h('div', { class: 'tb-status', id: 'tbstatus', role: 'status', 'aria-label': 'Status' },
+            h('div', { id: 'topbanner', class: 'topbanner', hidden: true }),
+            h('span', { id: 'nolink', class: 'stat-slot air', hidden: true, title: 'No link to the look server. MENU > DIAGNOSTICS.' }, 'NO LINK'),
+            h('div', { id: 'stat' }),
+            h('span', { id: 'panelclock', class: 'm dim' })),
+          // Right: menus and actions, one size and style.
+          h('div', { class: 'tb-actions view-tools' },
+            diagnosticsButton(),
+            Q.mode !== 'run' ? h('button', { type: 'button', id: 'savebtn', class: 'chrome-tool chrome-save', title: 'Save where the show is saved (Ctrl+S). Changes autosave as made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
+            viewerButton(),
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
-            h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS')))),
+            h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS ▾'),
+            h('button', { type: 'button', class: 'chrome-tool', id: 'morebtn', hidden: topFit !== 'fold', 'aria-haspopup': 'menu', title: 'Diagnostics, Save, Viewer, Views and Tools', onclick: e => openMoreMenu(e.currentTarget) }, 'MENU ▾')))),
       h('div', { id: 'page' }),
       ...(Q.phone && Q.mode === 'run' ? [] : [cmdBar()]),
       compactFeedback());
@@ -1364,27 +1383,6 @@
     for (const b of document.querySelectorAll('#nav button[data-p]')) b.classList.toggle('sel', b.dataset.p === Q.page);
     for (const b of document.querySelectorAll('#scopesel button[data-g]')) b.classList.toggle('sel', b.dataset.g === scopeOf(Q.page));
     queueNavLayout();
-    // RUN multi-deck selector: visible on any RUN page when the show has more than one Stream Deck.
-    const deckSel = $('#decksel');
-    if (deckSel) {
-      const decks = Object.entries(Q.show?.decks || {});
-      const showDecks = Q.mode === 'run' && !Q.phone && decks.length > 1;
-      deckSel.hidden = !showDecks;
-      if (showDecks) {
-        const active = Q.runDeckId?.() || Q.store.get('qlx.deck') || decks[0][0];
-        const key = decks.map(([id]) => id).join(',') + '|' + active + '|' + Q.page;
-        if (deckSel.dataset.key !== key) {
-          deckSel.dataset.key = key;
-          deckSel.replaceChildren(
-            h('span', { class: 'k' }, 'DECK'),
-            h('div', { class: 'seg' }, decks.map(([id, d]) => h('button', {
-              class: id === active ? 'sel' : '',
-              title: `Open ${d.name || id} on RUN > DECK`,
-              onclick: () => Q.setRunDeck?.(id),
-            }, String(d.name || id).toUpperCase()))));
-        }
-      }
-    }
   }
   let pending = false, force = false;
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
@@ -1401,7 +1399,7 @@
     Q.paintUndersize?.();
     paintFeedback();
     $('#aboutnav')?.classList.toggle('upd', !!(Q.about?.update?.newer || Q.about?.update?.branchBehind));
-    const view = $('#viewicon'); if (view) view.hidden = Q.about?.viewer !== true;
+    const view = $('#viewbtn'); if (view) view.hidden = Q.about?.viewer !== true;
     document.getElementById('chrome')?.setAttribute('data-mode', Q.mode);
     document.getElementById('top')?.setAttribute('data-mode', Q.mode);
     const cl = $('#cmdline'); if (cl && cl.placeholder !== Q.pageHint()) cl.placeholder = Q.pageHint();

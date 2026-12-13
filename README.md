@@ -700,12 +700,15 @@ change and restored at start; every trigger goes to `<show>.log.jsonl`. SIGHUP r
 
 ## Look engine web UI (milestone 4)
 
-The look engine's own server and panel. RUN (playback boards with preview before TAKE, a stage map, the trigger
-log), EDIT (programmer, looks, overlays, FX, groups, palettes and the home palette) and SETUP, the one settings
-place, in three scopes: SHOW (saved in the show file: show info, config, triggers, TSL, patch, kiosks, decks) and
+The look engine's own server and panel. RUN holds only ways to operate the show: PLAYBACK (boards with preview
+before TAKE), and STAGE for now; clicking RUN always opens PLAYBACK. EDIT builds (programmer, looks, overlays, FX,
+groups, palettes and the home palette). SETTINGS (shown as SETTINGS; the mode id and older text say SETUP) is the
+one settings place, in three scopes: SHOW (saved in the show file: show info, config, triggers, TSL, patch, kiosks, decks) and
 SYSTEM (this machine: outputs, pair, locations, PIN, ports, HTTPS, tablet defaults), both behind the shared PIN,
 and USER (this browser's preferences, no PIN). TOOLS holds actions only: SHOW FILE (open, import, export, save as,
-wizard, history), SAVE, LABS (test tweaks that may go), LOCK. Map: `docs/SETTINGS.md`. One command bar on every page checks each line as it is typed with the same
+wizard, history), SAVE, LABS (test tweaks that may go), LOCK. Map: `docs/SETTINGS.md`. The top bar: RUN / EDIT / SETTINGS and the show on the left, status in the
+middle (never shrinks), menus and actions on the right, which get smaller and then fold into one MENU on narrow
+screens. One command bar on every page checks each line as it is typed with the same
 parser as the server; F1 opens the help. Design and choices: `docs/design/2026-12-06-look-engine-m4.md`.
 
 ```
@@ -714,15 +717,15 @@ npm run look -- --show=examples/sample-show.qlx.json --setup-pin=1234   # panel 
 
 `/status` is a read-only status page, `/help` the printable cheat sheet, `/api/companion` Companion's variables.
 
-### Stream Decks (SETUP > DECKS, RUN > DECK)
+### Stream Decks (SETUP > DECKS)
 
 - **SETUP > DECKS**: NEW DECK lays a deck out from a space (its looks, overlays and FX, with ALL OFF, ON AIR and
   BLACKOUT at the end; more pages when it doesn't fit). Pick the model (Studio 2 × 16 + 2 dials, XL, MK.2, +, Neo,
   Mini), click any key on the drawing to set what it does (look, overlay or FX on/off, ALL OFF, ON AIR, BLACKOUT, SAFE,
   go to page, any command line), its label and colour; add pages; point the dials at a space. SAVE, then
   **COMPANION MAP** downloads the build sheet: per key, the GET Companion sends and the variable that lights it.
-- **RUN > DECK** draws the saved deck live: keys light from what is up, whoever fired it (switcher, panel, kiosk), and
-  a tap presses the key as Companion does. Dials: ◀ ▶ walk the space's looks, PUSH takes the one shown.
+- The live RUN > DECK view is gone (AC, Dec 13): the deck is the physical Stream Deck. Old links to it open
+  SETUP > DECKS.
 - Companion: each key is `GET /api/deck/press?deck=<id>&page=<n>&key=<n>`; dials `GET /api/deck/dial?deck=&dial=&step=±1`
   and `&push=1`; feedback polls `/api/companion` (`look_<id>`, `overlay_<id>`, `fx_<id>`, `<space>_onair` …).
 - **EXPORT COMPANION** (deck editor) downloads a Companion 5.x page import file for the page on screen
