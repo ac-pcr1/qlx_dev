@@ -601,6 +601,18 @@ docker run --rm -p 8080:8080 -e LX_ARGS=--no-sacn qlx   # try the look panel (Do
 - **Options:** `LX_STATION` picks the station, `LX_PORT` the HTTP port, `QLX_SETUP_PIN` the Setup PIN, and `LX_ARGS` passes any other server option (look engine: `--no-sacn`, `--unicast=`, `--setup-timeout=`; Dec 5 images: `--sim`, `--node=B --peer=http://A:8080`, `--programmer-pin=...`).
 - **Two copies (Dec 5 images):** run one container on each controller with `LX_ARGS="--node=A --peer=http://<B>:8080"` and the reverse.
 
+### Launch / S3 store
+
+Launch has no lasting disk, so the data folder (`/data/<station>`) is kept in the environment's S3 store. Set `QLX_STORE` to the store's name (`qlxproduction`, `qlxsandbox`); unset, nothing changes (desktop, Tauri, local Docker).
+
+- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`.
+- **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
+- **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`.
+- **Start:** the bucket's files are written into the data folder before the show loads. Empty bucket: the station imports as usual and is uploaded.
+- **Running:** the folder is checked every 2 s; changed files are uploaded (one PUT each), removed files (pruned history) deleted. sACN and the engine never wait on S3. A failed upload is retried, backing off to once a minute. SIGTERM: one last upload, at most 5 s.
+- **Errors:** missing variables, or a bucket that can't be read at start (access denied, no credentials): one log line, then local-only for that run. Nothing is uploaded then, so the bucket's copy is never replaced by a fresh import.
+- **Status:** `store` in `GET /api/health` and ABOUT: `mode` (`sync` / `local-only`), `bucket`, `prefix`, `lastSync`, `pending`, `error`.
+
 ## Files
 
 - `stations/<id>/`: one folder per station (profile, branding, Eos map, saved data); `stations/default` names the
