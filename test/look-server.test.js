@@ -241,6 +241,7 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   assert.match(setup, /'KIND NOT SET'/, 'a missing show kind reads as the kind, not the save state');
   assert.match(setup, /AUTOSAVE ON/);
   assert.doesNotMatch(setup, /class: 'panel showoverview'/, 'the show name and kind appear once');
+  assert.doesNotMatch(setup, /'EDIT · PALETTES'|'EDIT · PROGRAMMER'|'SPACES…'/, 'SHOW summaries are read-only: no jumps to edit pages');
   assert.doesNotMatch(setup, /'DOWNLOAD'\)/);
   assert.doesNotMatch(setup, /'DOWNLOAD A COPY'/);
   assert.doesNotMatch(setup, /'DOWNLOAD SHOW'/, 'no button that reads like it loads a show');

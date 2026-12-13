@@ -1062,7 +1062,6 @@
   };
   const sectCount = (o) => Object.keys(o || {}).filter(k => !k.startsWith('_')).length;
   const presetReady = P => !!(P && ((P.values && Object.keys(P.values).length) || (P.profiles && Object.keys(P.profiles).length)));
-  const jump = async (mode, pageId) => { if (Q.mode !== mode && !await Q.setMode(mode)) return; Q.go(pageId); };
   const saveShowField = async (key, value) => {
     const r = await Q.send({ op: 'config', section: 'show', key, value });
     if (r.ok) { Q.doc = null; if (!Q.unsaved().length) redrawShow(); }
@@ -1395,17 +1394,8 @@
         tallyCell(sectCount(doc.looks), 'LOOKS'),
         tallyCell(sectCount(doc.overlays), 'OVERLAYS'),
         tallyCell(sectCount(doc.fx), 'FX')),
-      h('p', { class: 'dim m showpreset-hint' },
-        'INVENTORY ONLY — COUNTS FROM THIS SHOW FILE. RECORD AND EDIT ON ',
-        h('button', { type: 'button', class: 'helplink', onclick: () => jump('edit', 'palettes') }, 'EDIT · PALETTES'),
-        '; APPLY FROM ',
-        h('button', { type: 'button', class: 'helplink', onclick: () => jump('edit', 'programmer') }, 'EDIT · PROGRAMMER'),
-        '.'),
-      doc.homePalette ? h('div', { class: 'dim m' }, `SHOW HOME PALETTE: ${U(doc.presets?.[doc.homePalette]?.name || doc.homePalette)}`) : null,
-      presets.length ? null : h('div', { class: 'dim m' },
-        'NO PRESETS YET — OPEN A DEMO OR RECORD CP / IP / PR ON ',
-        h('button', { type: 'button', class: 'helplink', onclick: () => jump('edit', 'palettes') }, 'EDIT · PALETTES'),
-        '.'));
+      h('p', { class: 'dim m showpreset-hint' }, 'COUNTS FROM THIS SHOW FILE.'),
+      doc.homePalette ? h('div', { class: 'dim m' }, `SHOW HOME PALETTE: ${U(doc.presets?.[doc.homePalette]?.name || doc.homePalette)}`) : null);
 
     // ---- SHOW WIZARD: guided new-show creation ----
     wizardStep = Math.max(0, Math.min(wizardStep, WIZ_STEPS.length - 1));
