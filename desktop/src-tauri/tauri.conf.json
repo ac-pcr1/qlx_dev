@@ -16,7 +16,10 @@
         "title": "QLX",
         "width": 1440,
         "height": 900,
+        "minWidth": 1280,
+        "minHeight": 720,
         "resizable": true,
+        "maximizable": true,
         "create": false
       }
     ],

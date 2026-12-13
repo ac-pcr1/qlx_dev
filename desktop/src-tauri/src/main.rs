@@ -11,7 +11,8 @@ use std::thread;
 use std::time::Duration;
 
 use tauri::webview::{DownloadEvent, NewWindowResponse};
-use tauri::{AppHandle, Manager, RunEvent, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 struct EngineState(Mutex<Option<Child>>);
 
@@ -19,6 +20,12 @@ const DEFAULT_PORT: u16 = 8080;
 const HTTPS_PORT: u16 = 8443;
 const SHELL_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAIN_WINDOW: &str = "main";
+// Window floor (logical px). Matches tauri.conf.json minWidth / minHeight; lowered to the monitor's work area
+// when the monitor is smaller (1366x768 at 125 % is 1093x614 logical).
+const MIN_W: f64 = 1280.0;
+const MIN_H: f64 = 720.0;
+// QLX_ZOOM: optional WebView zoom override (0.5 to 3.0) for a WebView2 / WKWebView that renders too small.
+const ZOOM_RANGE: (f64, f64) = (0.5, 3.0);
 // Only web links leave the app; file:, javascript: and the like are dropped.
 const BROWSER_SCHEMES: [&str; 2] = ["http", "https"];
 
@@ -181,8 +188,52 @@ fn spawn_engine(path: &Path, port: u16) -> Result<Child, String> {
     .map_err(|e| format!("Could not start engine {}: {e}", path.display()))
 }
 
+// Window floor that fits the monitor: never larger than its work area.
+fn min_size_for(work_w: f64, work_h: f64) -> (f64, f64) {
+  let w = if work_w > 0.0 { MIN_W.min(work_w) } else { MIN_W };
+  let h = if work_h > 0.0 { MIN_H.min(work_h) } else { MIN_H };
+  (w, h)
+}
+
+// QLX_ZOOM=1.25 -> Some(1.25). Blank, unparsable or out of range -> None (no zoom change).
+fn zoom_from(raw: Option<&str>) -> Option<f64> {
+  let z: f64 = raw?.trim().parse().ok()?;
+  (z.is_finite() && z >= ZOOM_RANGE.0 && z <= ZOOM_RANGE.1).then_some(z)
+}
+
+// Size, position and maximized state are restored by tauri-plugin-window-state. With no saved state (first
+// run), the window opens maximized. The minimum size is clamped to the monitor so the window always fits.
+fn apply_window_guardrails(win: &WebviewWindow, first_run: bool) {
+  let scale = win.scale_factor().unwrap_or(1.0);
+  if let Ok(Some(monitor)) = win.current_monitor() {
+    let area = monitor.work_area();
+    let ms = monitor.scale_factor();
+    let (w, h) = min_size_for(area.size.width as f64 / ms, area.size.height as f64 / ms);
+    if let Err(e) = win.set_min_size(Some(LogicalSize::new(w, h))) {
+      eprintln!("QLX: could not set the minimum window size: {e}");
+    }
+  }
+  if first_run {
+    if let Err(e) = win.maximize() {
+      eprintln!("QLX: could not maximize the window: {e}");
+    }
+  }
+  let zoom = zoom_from(std::env::var("QLX_ZOOM").ok().as_deref());
+  eprintln!("QLX: window scale factor {scale}, webview zoom {}", zoom.map_or("default".into(), |z| z.to_string()));
+  if let Some(z) = zoom {
+    if let Err(e) = win.set_zoom(z) {
+      eprintln!("QLX: could not set webview zoom {z}: {e}");
+    }
+  }
+}
+
 fn main() {
   tauri::Builder::default()
+    .plugin(
+      tauri_plugin_window_state::Builder::default()
+        .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+        .build(),
+    )
     .manage(EngineState(Mutex::new(None)))
     .setup(|app| {
       let handle = app.handle().clone();
@@ -226,6 +277,12 @@ fn main() {
         .ok_or("tauri.conf.json has no main window")?
         .clone();
       let downloads_dir = app.path().download_dir().ok();
+      // No saved window state yet: first run on this machine (or the state file was removed).
+      let first_run = app
+        .path()
+        .app_config_dir()
+        .map(|dir| !dir.join(app.handle().filename()).exists())
+        .unwrap_or(true);
       let win = WebviewWindowBuilder::from_config(app, &config)?
         .on_new_window(|target, _features| {
           open_in_browser(&target);
@@ -248,6 +305,7 @@ fn main() {
           true
         })
         .build()?;
+      apply_window_guardrails(&win, first_run);
       win.navigate(url)?;
       Ok(())
     })
@@ -265,4 +323,29 @@ fn main() {
         }
       }
     });
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn min_size_is_1280_by_720_on_a_large_monitor() {
+    assert_eq!(min_size_for(2560.0, 1400.0), (1280.0, 720.0));
+  }
+
+  #[test]
+  fn min_size_fits_a_small_monitor() {
+    assert_eq!(min_size_for(1093.0, 614.0), (1093.0, 614.0));
+    assert_eq!(min_size_for(0.0, 0.0), (1280.0, 720.0));
+  }
+
+  #[test]
+  fn zoom_accepts_only_a_sane_factor() {
+    assert_eq!(zoom_from(Some("1.25")), Some(1.25));
+    assert_eq!(zoom_from(Some(" 2 ")), Some(2.0));
+    for bad in [None, Some(""), Some("abc"), Some("0.2"), Some("4"), Some("NaN")] {
+      assert_eq!(zoom_from(bad), None, "{bad:?}");
+    }
+  }
 }
