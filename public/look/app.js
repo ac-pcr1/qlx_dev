@@ -281,7 +281,7 @@
   const NAV = {
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
-    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['show', 'SHOW']],
+    setup: [['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW']],
   };
   // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
   // Phone EDIT keeps PROGRAMMER + PLAYBACK in the bottom nav; Talent and the rest stay on Views.
@@ -1247,7 +1247,14 @@
     const saveSlot = !ver && sv.ok === false
       ? h('span', { class: 'stat-slot on air', title: 'The show file could not be written. SETUP > SHOW.' }, 'SHOW NOT SAVED')
       : null;
-    el.replaceChildren(...[airSlot, workSlot, progSlot, manSlot, saveSlot].filter(Boolean));
+    // Pair (SETUP > PAIR): this copy's letter and role; amber when the peer is not answering or this copy follows.
+    const pr = Q.state?.pair;
+    const pairSlot = pr?.paired
+      ? h('button', { class: 'stat-slot pairchip' + (pr.role === 'leader' && pr.peer?.ok ? ' on' : ' warn'), title: `PAIR · ${pr.peerUrl || ''}`,
+        onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } },
+        `${pr.node} ${pr.role === 'leader' ? 'LEAD' : pr.role === 'follower' ? 'FOLLOW' : 'SYNC'} · ${pr.peer?.node || 'PEER'} ${pr.peer?.ok ? 'OK' : 'DOWN'}`)
+      : null;
+    el.replaceChildren(...[pairSlot, airSlot, workSlot, progSlot, manSlot, saveSlot].filter(Boolean));
     paintLinkDiagnostics();
     const clock = $('#panelclock');
     if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -1538,7 +1545,7 @@
     const sel = $('#cmdspace');
     // Patch, config and the other whole-show pages are not "typed into" one space. The menu stays for
     // playback and for recording a look, where a command does not already name its target.
-    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks'].includes(Q.page);
+    const wholeShow = ['patch', 'config', 'triggers', 'tsl', 'show', 'diagnostics', 'kiosks', 'pair'].includes(Q.page);
     if (sel) sel.hidden = wholeShow;
     if (el && Q.bar && wholeShow) {
       el.textContent = Q.page.toUpperCase();

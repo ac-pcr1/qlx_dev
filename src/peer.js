@@ -33,6 +33,8 @@ export class PeerNode {
     this.station = opts.station || opts.engine?.station?.id || 'default'; // both copies must run the same station file
     this.persisted = opts.persisted || null; // last state this copy saved, for a restart with no peer
     this.onRole = opts.onRole || (() => {});
+    this.keyOf = opts.keyOf || inputKey; // how a broadcast input is matched between copies
+
     this.term = this.persisted?.term || 0;
     this.startedAt = this.now();
     this.lastPeerOk = null;
@@ -47,6 +49,9 @@ export class PeerNode {
     this.takeovers = 0;
     this.role = null;
     if (!this.transport) this._setRole('leader', 'single copy, no peer configured', { log: false });
+    // startAs 'leader': a copy that was already running alone keeps its output while it pairs (no syncing gap).
+    // If the peer is also leading, the usual rule (higher term, then A) settles it on the first answer.
+    else if (opts.startAs === 'leader') { this.term = Math.max(this.term, 1); this._setRole('leader', 'paired while running', { log: false }); }
     else this._setRole('syncing', 'starting', { log: false });
   }
 
@@ -69,7 +74,7 @@ export class PeerNode {
     if (this.role === 'leader') return this._execLocal(cmd);
     if (cmd.broadcast) {
       // the leader got this too; hold it until we see the leader ran it
-      this.pending.push({ id: ++this.pid, key: inputKey(cmd), cmd, at: this.now(), forwarding: false });
+      this.pending.push({ id: ++this.pid, key: this.keyOf(cmd), cmd, at: this.now(), forwarding: false });
       return { ok: true, pending: true };
     }
     try {
@@ -82,11 +87,15 @@ export class PeerNode {
     }
   }
 
+  // Run a command here without going through submit (the caller knows this copy leads). Broadcast inputs are
+  // still recorded so the follower can match them.
+  runLocal(cmd) { return this._execLocal(cmd); }
+
   _execLocal(cmd) {
     const r = this.exec(cmd);
     if (cmd.broadcast) {
       const now = this.now();
-      this.recent.push({ seq: ++this.seq, key: inputKey(cmd), at: now, claimed: false });
+      this.recent.push({ seq: ++this.seq, key: this.keyOf(cmd), at: now, claimed: false });
       this._pruneRecent(now);
     }
     return r;

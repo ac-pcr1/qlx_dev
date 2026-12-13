@@ -17,6 +17,7 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 
 ## Unreleased
 
+- SETUP > PAIR: primary/backup pair for the look server (NODE, PEER + pair key + TEST LINK, TIMING, APPLY), live without a restart. Leader/follower from the older controller's peer logic (`src/peer.js`): follower copies show and state, sends sACN 10 below, takes over after 1.5 s; HAND OVER, UNPAIR, top-bar LEAD/FOLLOW chip. `--node`/`--peer`/`--pair-key` for headless.
 - VIEWER: packs bind to station / showName (`tools/kgo3d-viewer-pack.js --station=<id>` stamps the pack, default
   out `~/QLX/viewer/<id>`). PACK / PLAIN (M) toggles the show-map floor without renaming the pack folder. Plain path
   reads `fixtures.<id>.map.trim` (head ft) and `map.aim` (plan °); click + SAVE (Setup) writes them. 3D drag deferred.

@@ -15,6 +15,8 @@
 // Options: --port=8080 --host=, --rosstalk=7788 --closures=7789 --osc=8000 (0 = off), --no-sacn, --unicast=ip[,ip@1+2,ip@3-6] (one or more receivers, each all universes or only those after @), --iface=,
 // --no-tsl, --no-sacn-monitor (or --sacn-monitor with --no-sacn), --no-viewer, --viewer-pack=dir, --state=file, --log=file, --setup-pin=nnnn (or QLX_SETUP_PIN), --setup-timeout=30 (minutes),
 // --https-port=8443, --no-https, --cert=file --key=file (own certificate), --tls-dir=dir (default ~/QLX/tls), --version.
+// Pair (primary/backup, SETUP > PAIR, src/look/pair.js): --node=A|B --peer=host[:port] --pair-key=… (or QLX_PAIR_KEY)
+// override <show>.pair.json for this run.
 //
 // The Setup PIN guards the Setup pages only (AC, Dec 6): config, triggers, TSL, universes and patch. Looks,
 // overlays, FX, groups, palettes, playback and typing levels never ask for it. With no --setup-pin, the first
@@ -62,6 +64,7 @@ import { inspectShowMode, profileCatalog, resolveQlxProfileBin } from './qlx-pro
 import { applyPatch, resolveQlxPatchBin, reviewPatch } from './qlx-patch.js';
 import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.js';
 import { openTriggerLog, logCsv } from './log-file.js';
+import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -133,6 +136,8 @@ export async function startLookServer(opts = {}) {
   const writeRev = () => { try { writeJsonAtomic(revPath, revInfo); } catch (e) { warn(`rev: ${e.message}`); } };
   const revFields = () => ({ rev: revInfo.saved, pending: Math.max(0, revInfo.rev - revInfo.saved) });
   let lastDoc = loaded.doc, lastSnap = 0;
+  // The show's identity for a pair: new on every change here, the leader's after this copy takes the leader's show.
+  let docTag = crypto.randomUUID();
   // A named version (SAVE AS) ends .named.qlx.json and is never pruned; the rest keep the newest 100.
   const snapshot = (doc, why = 'auto', named = false) => {
     if (!doc) return null;
@@ -312,6 +317,57 @@ export async function startLookServer(opts = {}) {
   };
   const badPins = new Map();
 
+  // ---- pair: primary/backup (SETUP > PAIR, src/look/pair.js) ----
+  // Every command goes through engine.exec: alone or leading it runs here; following, it goes to the leader. A
+  // RossTalk line, closure or OSC packet both copies receive is a "wire" input, matched between them by its key.
+  const rawExec = engine.exec.bind(engine), rawReplaceDoc = engine.replaceDoc.bind(engine);
+  let wire = null, pair = null;
+  function fromWire(key, fn) { const prev = wire; wire = { key, n: 0 }; try { return fn(); } finally { wire = prev; } }
+  engine.exec = (cmd, o = {}) => (pair ? pair.submit(cmd, o, wire ? `${wire.key}#${wire.n++}` : null) : rawExec(cmd, o));
+  engine.replaceDoc = (doc, why = 'IMPORT', o) => (pair && !pair.leading
+    ? { ok: false, message: `FOLLOWER: ${String(why).toUpperCase()} ON ${pair.leaderLetter || 'THE LEADER'}` } : rawReplaceDoc(doc, why, o));
+  const pairFile = `${base}.pair.json`;
+  const pairCli = {
+    ...(opts.node != null && opts.node !== true ? { node: String(opts.node) } : {}),
+    ...(typeof opts.peer === 'string' && opts.peer ? { peer: opts.peer, enabled: true } : {}),
+    ...(typeof opts.pairKey === 'string' && opts.pairKey ? { key: opts.pairKey } : {}),
+  };
+  const pairFromCli = !!pairCli.peer;
+  let pairCfg = pairConfig({ ...readJson(pairFile), ...pairCli });
+  const sourceName = () => engine.show.output?.sourceName || 'QLX';
+  const pairStatus = () => (pair ? pair.status() : { paired: false, node: pairCfg.node, role: null, enabled: pairCfg.enabled });
+  const applyRole = () => {
+    const role = pair?.role ?? null;
+    if (out) { out.priorityOffset = role === 'follower' ? pairCfg.priorityOffset : 0; out.hold = role === 'syncing'; }
+    hub?.broadcast({ type: 'pair', pair: pairStatus() });
+  };
+  const stopPair = () => {
+    if (pair) { pair.close(); pair = null; }
+    if (out) out.sourceName = sourceName();
+    applyRole();
+  };
+  // startAs 'leader': pairing a copy that is running (keeps its output on; if the peer already leads, this copy yields).
+  const startPair = startAs => {
+    stopPair();
+    if (!pairCfg.enabled || !pairCfg.peer || !pairCfg.key) return;
+    pair = new LookPair(pairCfg, {
+      engine, rawExec, rawReplaceDoc, startAs,
+      tag: { get: () => docTag, adopt: t => { docTag = t; } },
+      beforeCopy: doc => snapshot(doc, 'before pair copy'),
+      onRole: (role, prev, reason) => { if (pair) applyRole(); if (prev) log(`Pair: ${pairCfg.node} ${prev} -> ${role} (${reason})`); },
+    });
+    if (out) out.sourceName = `${sourceName()} ${pairCfg.node}`.slice(0, 63);
+    applyRole();
+  };
+  // A call from the other copy: the pair key must match. 503 when this copy is not paired.
+  const peerCall = (req, fn) => {
+    if (!pair) return { __status: 503, ok: false, paired: false, message: 'NOT PAIRED' };
+    if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, message: 'PAIR KEY' };
+    return fn();
+  };
+  const pairView = (q, req) => ({ ok: true, ...pairStatus(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
+    config: { ...pairCfg, key: undefined, keySet: !!pairCfg.key, ...(q?.get?.('reveal') && isSetup(req) ? { key: pairCfg.key } : {}) } });
+
   // ---- command lines: one bar per panel tab (selection, open object, history), plus RossTalk and OSC ----
   const bars = new Map();
   const barFor = (client, by = 'panel') => {
@@ -341,13 +397,13 @@ export async function startLookServer(opts = {}) {
   const rtPort = opts.rosstalk === undefined ? 7788 : +opts.rosstalk;
   const ccPort = opts.closures === undefined ? 7789 : +opts.closures;
   const oscPort = opts.osc === undefined ? 8000 : +opts.osc;
-  const rossTalk = cmd => {
+  const rossTalk = cmd => fromWire(`rosstalk|${cmd.text}`, () => {
     const m = String(cmd.text).match(/^CMD\s+(.+)$/i);
     if (m) return remoteLine('rosstalk', m[1]);
     return handleRossTalkLine(engine, cmd.text, cmd.by);
-  };
+  });
   const rt = rtPort ? startRossTalk(rossTalk, onError, rtPort, health) : null;
-  const cc = ccPort ? startClosureUdp(cmd => handleClosureInput(engine, cmd.n, cmd.state, cmd.by), onError, ccPort, health) : null;
+  const cc = ccPort ? startClosureUdp(cmd => fromWire(`closure|${cmd.n}|${cmd.state}`, () => handleClosureInput(engine, cmd.n, cmd.state, cmd.by)), onError, ccPort, health) : null;
   let osc = null;
   const handleOsc = (buf, by = 'osc') => {
     let msgs;
@@ -363,7 +419,7 @@ export async function startLookServer(opts = {}) {
   if (oscPort) {
     health.osc = { port: oscPort, last: null, listening: false };
     osc = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-    osc.on('message', (buf, rinfo) => { health.osc.last = Date.now(); handleOsc(buf, `osc ${rinfo.address}`); });
+    osc.on('message', (buf, rinfo) => { health.osc.last = Date.now(); fromWire(`osc|${buf.toString('base64')}`, () => handleOsc(buf, `osc ${rinfo.address}`)); });
     osc.on('error', e => { health.osc.error = e.message; });
     osc.bind(oscPort, () => { health.osc.listening = true; });
   }
@@ -418,10 +474,10 @@ export async function startLookServer(opts = {}) {
   const runtimeState = () => {
     const st = engine.status();
     for (const [id, rt] of Object.entries(engine.runtime.spaces)) st[id].back = rt.prev ? rt.prev.look : undefined;
-    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo };
+    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus() };
   };
   function showChanged() {
-    showSeq++; summaryCache = null;
+    showSeq++; summaryCache = null; docTag = crypto.randomUUID();
     packDir = resolvePackDir();
     if (out) out.show = engine.show;
     if (mon) for (const u of showUniverses()) mon.watch(u);
@@ -1045,6 +1101,54 @@ export async function startLookServer(opts = {}) {
       hub?.broadcast({ type: 'settings', settings: appSettings });
       return { ok: true, settings: appSettings, message: r.message };
     },
+    // SETUP > PAIR. Reading the status is open (the chrome shows LEAD / FOLLOW); everything else needs the Setup PIN.
+    'GET /api/pair': (q, b, req) => pairView(q, req),
+    'POST /api/pair': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      if (pairFromCli) return { ok: false, message: 'SET BY --peer ON THE COMMAND LINE' };
+      const r = pairEdit(pairCfg, b?.set);
+      if (!r.ok) return r;
+      try { writeJsonAtomic(pairFile, r.cfg); } catch (e) { return { ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
+      const following = pair && !pair.leading;
+      pairCfg = r.cfg;
+      startPair(following ? undefined : 'leader');
+      engine._log({ at: engine.now(), input: 'SETUP PAIR', by: 'panel', cmd: null, ok: true, message: pairCfg.enabled ? `PAIR ON · ${pairCfg.node} · PEER ${pairCfg.peer}` : 'PAIR OFF' });
+      return { ...pairView(q, req), message: pairCfg.enabled ? `PAIRED AS ${pairCfg.node}` : 'UNPAIRED' };
+    },
+    'POST /api/pair/newkey': (q, b, req) => (isSetup(req, true) ? { ok: true, key: newPairKey() } : { ok: false, setup: false, message: 'SETUP PIN' }),
+    'POST /api/pair/test': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      const url = peerUrl(b?.peer ?? pairCfg.peer);
+      if (!url) return { ok: false, message: 'PEER: HOST OR HOST:PORT' };
+      const key = typeof b?.key === 'string' && b.key ? b.key : pairCfg.key;
+      const node = typeof b?.node === 'string' ? b.node.toUpperCase() : pairCfg.node;
+      const r = await helloPeer(url, key, { from: node });
+      const notes = [];
+      if (r.ok && r.node === node) notes.push(`BOTH COPIES ARE NODE ${node}`);
+      if (r.version && r.version !== VERSION) notes.push(`VERSION ${r.version} THERE, ${VERSION} HERE`);
+      if (r.ok && r.show && r.show !== engine.show.name) notes.push(`SHOW THERE: ${String(r.show).toUpperCase()}`);
+      return { ...r, url, ok: r.ok && r.node !== node, notes };
+    },
+    'POST /api/pair/handover': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      if (!pair) return { ok: false, message: 'NOT PAIRED' };
+      const r = await pair.handover(`panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim());
+      return { ...r, ...pairStatus() };
+    },
+    // The other copy's calls (pair key).
+    'POST /api/peer/hello': (q, b, req) => {
+      if (!pairCfg.enabled || !pairCfg.key) return { __status: 403, ok: false, paired: false, version: VERSION };
+      if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, paired: true, version: VERSION };
+      return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer };
+    },
+    'POST /api/peer/sync': (q, b, req) => peerCall(req, () => pair.node.handleSync(b)),
+    'POST /api/peer/apply': (q, b, req) => peerCall(req, () => pair.node.handleApply(b)),
+    'POST /api/peer/promote': (q, b, req) => peerCall(req, () => pair.node.handlePromote(b)),
+    'POST /api/peer/handover': (q, b, req) => peerCall(req, async () => {
+      if (!pair.leading) return { ok: false, message: 'NOT LEADING' };
+      const r = await pair.node.handover(`peer ${b?.by || ''}`.trim());
+      return r.ok ? { ok: true, leader: r.leader } : { ok: false, message: r.message };
+    }),
   };
 
   // The socket's address, not X-Forwarded-For: a header anyone can write would let a tablet sign as another.
@@ -1071,13 +1175,16 @@ export async function startLookServer(opts = {}) {
     try {
       if (routes[key]) {
         // An import upload (a whole show, an MVR with its models) may be tens of MB as base64.
-        const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/import/read' ? 80e6 : 2e6) : {};
+        // A pair's sync and handover carry the whole show (the KGO show is ~4 MB).
+        const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/import/read' || url.pathname.startsWith('/api/peer/') ? 80e6 : 2e6) : {};
         const r = await routes[key](url.searchParams, body, req);
         if (r?.download) {
           res.writeHead(200, { 'content-type': r.download.type || 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${r.download.name.replace(/[^\w.-]/g, '_')}"`, 'cache-control': 'no-store' });
           return res.end(r.download.body);
         }
-        return send(res, r && r.setup === false ? 403 : 200, r);
+        const status = r?.__status || (r && r.setup === false ? 403 : 200);
+        if (r?.__status) delete r.__status;
+        return send(res, status, r);
       }
       // A kiosk's own two calls: its state (GET) and a fire (POST .../fire), each with the kiosk's key.
       const km = url.pathname.match(/^\/api\/k\/([a-z0-9_-]+)(\/fire)?$/i);
@@ -1204,7 +1311,7 @@ export async function startLookServer(opts = {}) {
         } else hub.send(c, { type: 'levels', stage: sub.stage, spaces: levels(sub.spaces, sub.stage) });
       }
     }
-    if (tsl) { const force = now - tslForce > 2000; if (force) tslForce = now; try { tsl.send(tslTargets(), { force }); } catch (e) { health.tsl = { error: e.message }; } }
+    if (tsl && (!pair || pair.leading)) { const force = now - tslForce > 2000; if (force) tslForce = now; try { tsl.send(tslTargets(), { force }); } catch (e) { health.tsl = { error: e.message }; } }
   }, 100);
   const housekeeping = setInterval(saveState, 500);
 
@@ -1233,16 +1340,18 @@ export async function startLookServer(opts = {}) {
     } catch (e) { tlsError = e.message; secure = null; warn(`HTTPS off: ${e.message}`); }
   }
   const close = () => new Promise(ok => {
-    clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState();
+    clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); if (pair) { pair.close(); pair = null; }
     rt?.close(); cc?.close(); osc?.close(); out?.close(); mon?.close(); tsl?.close();
     for (const c of hub.clients) c.socket.destroy();
     secure?.closeAllConnections?.(); secure?.close();
     server.close(() => ok());
   });
+  startPair();
+  if (pair) log(`  Pair: copy ${pairCfg.node}, peer ${pairCfg.peer}, failover ${pairCfg.failoverMs} ms`);
   log(`QLX look server ${VERSION}: ${engine.show.name} on http://localhost:${port}/${secure ? ` and https://localhost:${secure.address().port}/` : ''}`);
   log(`  RossTalk TCP ${rtPort || 'off'}, closures UDP ${ccPort || 'off'}, OSC UDP ${oscPort || 'off'}, sACN ${out ? 'on' : 'off'}, sACN monitor ${mon ? 'on' : 'off'}, TSL ${tsl ? 'on' : 'off'}`);
   log(viewerOn ? `  Viewer /viewer (pack: ${packDir || 'none, rig from show map · plain toggle in HUD'}), sACN view /sacn` : '  Viewer off, sACN view /sacn');
-  return { server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, reload, handleOsc, remoteLine };
+  return { server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, reload, handleOsc, remoteLine, pairStatus, get pair() { return pair; } };
 }
 
 // ---- command line entry (also the Windows / Mac single-file build: tools/sea/) ----
@@ -1253,6 +1362,7 @@ export function main(argv) {
   return startLookServer({
     show: a.show, station: a.station, data: a.data, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),
     sacn: a['no-sacn'] ? false : undefined, sacnMonitor: a['no-sacn-monitor'] ? false : a['sacn-monitor'] ? true : undefined, viewer: a['no-viewer'] ? false : undefined, viewerPack: a['viewer-pack'] ?? process.env.QLX_VIEWER_PACK, tsl: a['no-tsl'] ? false : undefined, unicast: a.unicast, iface: a.iface, state: a.state, log: a.log,
+    node: a.node, peer: a.peer, pairKey: a['pair-key'] ?? process.env.QLX_PAIR_KEY,
     setupPin: a['setup-pin'] ?? process.env.QLX_SETUP_PIN, setupTimeout: a['setup-timeout'], updateCheck: !a['no-update-check'],
     // HTTPS on by default beside HTTP: --no-https, --https-port=8443, --cert=… --key=… (own certificate), --tls-dir=…
     https: !a['no-https'] && process.env.QLX_HTTPS !== '0', httpsPort: num(a['https-port']), cert: a.cert, key: a.key, tlsDir: a['tls-dir'] ?? process.env.QLX_TLS_DIR,

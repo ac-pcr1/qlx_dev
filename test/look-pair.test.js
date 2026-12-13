@@ -1,0 +1,148 @@
+// QLX look server as a primary/backup pair (SETUP > PAIR, src/look/pair.js): config checks, two real servers on
+// loopback set up through the same API the wizard uses, the follower copying show and state, commands sent to
+// the follower run on the leader, a wire input both copies get runs once, HAND OVER, and takeover when the
+// leader stops. Plus the follower's lower sACN priority and the syncing hold.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startLookServer } from '../src/look/server.js';
+import { SacnOutput } from '../src/look/output.js';
+import { pairConfig, pairEdit, pairProblems, peerUrl, linkError, keyMatches, PAIR_DEFAULTS } from '../src/look/pair.js';
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) return false; await wait(25); } return true; };
+
+test('config: peer address, key, limits; edits refused whole', () => {
+  assert.equal(peerUrl('10.0.0.12'), 'http://10.0.0.12:8080');
+  assert.equal(peerUrl('lx-b:8081'), 'http://lx-b:8081');
+  assert.equal(peerUrl('http://lx-b:8080/'), 'http://lx-b:8080');
+  assert.equal(peerUrl('http://lx-b/x'), null);
+  assert.equal(peerUrl(''), null);
+  assert.deepEqual(pairConfig(null), PAIR_DEFAULTS);
+  assert.equal(pairConfig({ node: 'b' }).node, 'B');
+  assert.equal(pairConfig({ node: 'C' }).node, 'A');
+  assert.equal(pairConfig({ failoverMs: 50 }).failoverMs, 1500, 'out of range: default');
+  assert.deepEqual(pairProblems({ enabled: true }), ['PEER ADDRESS NEEDED', 'PAIR KEY NEEDED']);
+  assert.match(pairProblems({ key: 'short' })[0], /^KEY/);
+  assert.match(pairProblems({ failoverMs: 600, pollMs: 300 }).join(), /THIRD OF FAILOVER/);
+  const ok = pairEdit({}, { enabled: true, node: 'B', peer: 'lx-a', key: 'k'.repeat(20) });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.cfg.peer, 'http://lx-a:8080');
+  assert.equal(pairEdit(ok.cfg, { failoverMs: 99999 }).ok, false);
+  assert.equal(keyMatches('a'.repeat(20), 'a'.repeat(20)), true);
+  assert.equal(keyMatches('a'.repeat(20), 'b'.repeat(20)), false);
+  assert.equal(keyMatches('', ''), false);
+  assert.equal(linkError('peer answered 403'), 'PAIR KEY REFUSED');
+  assert.equal(linkError('fetch failed'), 'NO ANSWER');
+});
+
+test('sACN: a follower sends below the show priority; a syncing copy sends nothing', () => {
+  const show = { output: { sourceName: 'test', rateHz: 40 }, spaces: { a: { id: 'a', universes: { 1: { priority: 150 } } } } };
+  const sent = [];
+  const socket = { send: (buf, port, ip, cb) => { sent.push(buf.readUInt8(108)); cb?.(); }, close() {} };
+  const out = new SacnOutput({ show, frame: () => ({ a: { 1: new Uint8Array(512) } }), socket });
+  out.tick(); assert.deepEqual(sent, [150]);
+  out.priorityOffset = 10; out.tick(); assert.deepEqual(sent, [150, 140]);
+  out.hold = true; out.tick(); assert.deepEqual(sent, [150, 140]);
+});
+
+async function copy(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `qlx-pair-${name}-`));
+  const show = path.join(dir, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
+  const call = async (p, body, headers = {}) => {
+    const r = await fetch(`http://127.0.0.1:${s.port}${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) } : { headers });
+    return { status: r.status, ...(await r.json()) };
+  };
+  const pin = { 'x-qlx-setup': (await call('/api/setup/unlock', { pin: '2468' })).key };
+  return { s, dir, call, pin, addr: `127.0.0.1:${s.port}` };
+}
+
+test('pair: set up through the API, follow, forward, one run per wire input, hand over, take over', async () => {
+  const A = await copy('a'), B = await copy('b');
+  try {
+    // Setup is behind the PIN; reading the status is not.
+    assert.equal((await A.call('/api/pair', { set: { enabled: true } })).status, 403);
+    assert.equal((await A.call('/api/pair')).paired, false);
+    const key = (await A.call('/api/pair/newkey', {}, A.pin)).key;
+    assert.match(key, /^[A-Za-z0-9_-]{16,}$/);
+    // Before B is set up, TEST reaches it but it is not paired.
+    const t0 = await A.call('/api/pair/test', { peer: B.addr, key, node: 'A' }, A.pin);
+    assert.equal(t0.ok, false); assert.equal(t0.message, 'PEER NOT PAIRED YET');
+    assert.equal((await A.call('/api/pair', { set: { enabled: true, node: 'A', peer: B.addr, key } }, A.pin)).message, 'PAIRED AS A');
+    assert.equal(A.s.pairStatus().role, 'leader', 'a running copy keeps the lead while it pairs');
+    // Wrong key from B: reachable, refused.
+    assert.equal((await B.call('/api/pair/test', { peer: A.addr, key: 'x'.repeat(24), node: 'B' }, B.pin)).message, 'PAIR KEY MISMATCH');
+    const t1 = await B.call('/api/pair/test', { peer: A.addr, key, node: 'B' }, B.pin);
+    assert.equal(t1.ok, true); assert.equal(t1.node, 'A'); assert.equal(t1.role, 'leader');
+    assert.equal((await B.call('/api/pair/test', { peer: A.addr, key, node: 'A' }, B.pin)).ok, false, 'both copies A');
+    // The peer API is closed without the key.
+    assert.equal((await A.call('/api/peer/sync', { node: 'X' })).status, 403);
+
+    // A takes NIGHT before B pairs. B takes A's state and A's show (its own kept in history).
+    A.s.engine.exec({ op: 'fire', look: 'night' });
+    assert.equal((await B.call('/api/pair', { set: { enabled: true, node: 'B', peer: A.addr, key } }, B.pin)).ok, true);
+    assert.ok(await until(() => B.s.pairStatus().role === 'follower' && A.s.pairStatus().peer?.ok));
+    assert.ok(await until(() => B.s.engine.status().interview.look === 'night'), 'state copied');
+    assert.equal(fs.existsSync(path.join(B.dir, 'show.history')), true, 'B kept its own show in history');
+    assert.equal(B.s.pairStatus().leader, 'A');
+    assert.equal((await B.call('/api/pair')).role, 'follower');
+
+    // A command on B's panel runs on A.
+    const r = await B.call('/api/command', { cmd: { op: 'fire', look: 'day' } });
+    assert.equal(r.forwarded, true); assert.equal(r.message, 'SENT TO A');
+    assert.ok(await until(() => A.s.engine.status().interview.look === 'day'));
+    assert.ok(await until(() => B.s.engine.status().interview.look === 'day'));
+    // Show edits on the follower go to the leader; an import there is refused.
+    assert.match(B.s.engine.replaceDoc(B.s.engine.doc, 'IMPORT').message, /^FOLLOWER: IMPORT ON A/);
+
+    // A RossTalk line both copies get: B holds it, A runs it once, B matches it.
+    const runs = () => A.s.engine.log.filter(e => e.input === 'RossTalk "TAKE night"' && e.ok && e.message !== 'HELD FOR A').length;
+    const before = runs();
+    assert.equal(B.s.pair.submit({ op: 'fire', look: 'night' }, { input: 'RossTalk "TAKE night"', by: 'rosstalk' }, 'rosstalk|TAKE night#0').message, 'HELD FOR A');
+    A.s.pair.submit({ op: 'fire', look: 'night' }, { input: 'RossTalk "TAKE night"', by: 'rosstalk' }, 'rosstalk|TAKE night#0');
+    assert.ok(await until(() => B.s.pairStatus().pending === 0));
+    await wait(1000);   // past forwardAfterMs: nothing forwarded a second time
+    assert.equal(runs() - before, 1);
+
+    // HAND OVER from the follower's panel (PIN).
+    assert.equal((await B.call('/api/pair/handover', {})).status, 403);
+    const ho = await B.call('/api/pair/handover', {}, B.pin);
+    assert.equal(ho.ok, true); assert.equal(ho.message, 'B LEADS');
+    assert.ok(await until(() => A.s.pairStatus().role === 'follower' && B.s.pairStatus().role === 'leader'));
+
+    // B stops: A takes the lead after failoverMs.
+    await B.s.close();
+    const at = Date.now();
+    assert.ok(await until(() => A.s.pairStatus().role === 'leader', 5000));
+    assert.ok(Date.now() - at >= 1000, 'not before the failover time');
+    assert.equal(A.s.pairStatus().peer.ok, false);
+
+    // UNPAIR: single copy again.
+    assert.equal((await A.call('/api/pair', { set: { enabled: false } }, A.pin)).message, 'UNPAIRED');
+    assert.equal(A.s.pairStatus().paired, false);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(A.dir, 'show.pair.json'), 'utf8')).enabled, false);
+  } finally {
+    await A.s.close(); await B.s.close().catch(() => {});
+  }
+});
+
+test('pair: --node/--peer/--pair-key start a copy paired, read-only in SETUP > PAIR', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-cli-'));
+  const show = path.join(dir, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false,
+    node: 'b', peer: '127.0.0.1:9', pairKey: 'k'.repeat(24) });
+  try {
+    const st = s.pairStatus();
+    assert.equal(st.paired, true); assert.equal(st.node, 'B'); assert.equal(st.role, 'syncing', 'a copy starting paired syncs first');
+    assert.ok(await until(() => s.pairStatus().role === 'leader', 6000), 'leads when the peer never answers');
+    const base = `http://127.0.0.1:${s.port}`;
+    const key = (await (await fetch(`${base}/api/setup/unlock`, { method: 'POST', body: JSON.stringify({ pin: '2468' }) })).json()).key;
+    const r = await (await fetch(`${base}/api/pair`, { method: 'POST', headers: { 'x-qlx-setup': key }, body: JSON.stringify({ set: { enabled: false } }) })).json();
+    assert.equal(r.ok, false); assert.match(r.message, /--peer/);
+  } finally { await s.close(); }
+});
