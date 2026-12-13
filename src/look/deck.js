@@ -117,6 +117,39 @@ export function autoFill(show, space, model) {
   return pages;
 }
 
+// AUTO FILL into one page of an existing deck (SETUP > DECKS): page `at` is replaced by the space's layout; every
+// other page is kept. Overflow pages go in right after `at`, and "page" keys on the kept pages are moved to follow
+// the pages they pointed at. Returns { pages, added, left } (added = pages inserted after `at`; left = looks left out
+// by ONE PAGE).
+// ONE PAGE (opts.onePage): the space's looks with ALL OFF, ON AIR and BLACKOUT, no overlays or FX, never more than
+// page `at`; looks that don't fit are left out and counted in `left`.
+export function autoFillOne(show, space, model) {
+  const M = MODELS[model]; if (!M) return { page: null, left: 0 };
+  const n = M.cols * M.rows;
+  const looks = Object.entries(show.looks || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: 'look', id }));
+  const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
+  const room = n - fixed.length, keys = {};
+  looks.slice(0, room).forEach((k, i) => (keys[i] = k));
+  fixed.forEach((k, i) => (keys[n - fixed.length + i] = k));
+  return { page: { name: String(show.spaces[space]?.name || space).toUpperCase(), keys }, left: Math.max(0, looks.length - room) };
+}
+
+export function autoFillPage(pages, at, show, space, model, opts = {}) {
+  const out = JSON.parse(JSON.stringify(Array.isArray(pages) && pages.length ? pages : [{ name: 'PAGE 1', keys: {} }]));
+  if (!Number.isInteger(at) || at < 0 || at >= out.length) at = 0;
+  let fill, left = 0;
+  if (opts.onePage) { const one = autoFillOne(show, space, model); fill = one.page ? [one.page] : []; left = one.left; }
+  else fill = autoFill(show, space, model);
+  if (!fill.length) return { pages: out, added: 0, left };
+  const added = fill.length - 1;
+  for (const p of out) for (const k of Object.values(p.keys || {})) if (k?.do === 'page' && Number.isInteger(k.page) && k.page > at) k.page += added;
+  for (const p of fill) for (const k of Object.values(p.keys)) if (k.do === 'page') k.page += at;
+  const old = out[at]?.name;
+  if (old && !/^PAGE \d+$/i.test(old)) fill[0].name = old;
+  out.splice(at, 1, ...fill);
+  return { pages: out, added, left };
+}
+
 // The Companion build sheet for one deck: per page and key, the GET to send and the variable that lights it.
 export function companionSheet(show, id, d, base) {
   const M = MODELS[d.model];

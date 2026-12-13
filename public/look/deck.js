@@ -84,7 +84,7 @@
   });
 
   // ---------- SETUP > DECKS ----------
-  let sDeck = null, sPage = 0, sKey = null;
+  let sDeck = null, sPage = 0, sKey = null, autoOne = false;
   const drafts = {}; // deck id -> the deck being edited, until SAVE
   const save = async (key, value, what) => { const r = await Q.send({ op: 'config', section: 'decks', key, value }); if (r.ok) Q.toast(r.message || `SAVED ${what}`); return r; };
   const redraw = () => { if (Q.page === 'decks') Q.render(true); };
@@ -207,10 +207,20 @@
           h('div', { class: 'dlower' },
             h('div', { class: 'panel dinsp' }, inspector, sKey != null && key ? h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'mini danger', onclick: () => setKey(null) }, 'CLEAR KEY')) : null),
             h('div', { class: 'panel' },
-              h('div', { class: 'hd' }, 'AUTO FILL'), h('p', { class: 'dim m' }, "A SPACE'S LOOKS, OVERLAYS AND FX, WITH ALL OFF, ON AIR AND BLACKOUT; REPLACES THIS DECK'S PAGES."),
-              h('div', { class: 'row' }, autoSp, h('button', { class: 'mini', onclick: async () => {
-                if (!await Q.confirm(`Auto fill ${U(d.name || sDeck)} from ${U(doc.spaces?.[autoSp.value]?.name || autoSp.value)}? Replaces its pages (not saved until SAVE).`, 'AUTO FILL')) return;
-                d.pages = L.autoFill(show, autoSp.value, d.model); sPage = 0; sKey = null; draftChange('AUTO FILL');
+              h('div', { class: 'hd' }, 'AUTO FILL'),
+              h('p', { class: 'dim m' }, autoOne
+                ? `ONE PAGE: A SPACE'S LOOKS WITH ALL OFF, ON AIR AND BLACKOUT; NO OVERLAYS OR FX. REPLACES PAGE ${sPage + 1} ONLY; LOOKS PAST THE LAST KEY ARE LEFT OUT.`
+                : `A SPACE'S LOOKS, OVERLAYS AND FX, WITH ALL OFF, ON AIR AND BLACKOUT. REPLACES PAGE ${sPage + 1} ONLY; OVERFLOW INSERTS PAGES AFTER IT.`),
+              h('div', { class: 'row' }, autoSp,
+                h('div', { class: 'seg' }, [[false, 'ALL'], [true, 'ONE PAGE']].map(([v, t]) => h('button', { class: autoOne === v ? 'sel' : '', title: v ? 'Looks + ALL OFF, ON AIR, BLACKOUT on this page only' : 'Looks, overlays, FX; overflow pages inserted after this page', onclick: () => {
+                  if (autoOne !== v) { autoOne = v; redraw(); }
+                } }, t))),
+                h('button', { class: 'mini', onclick: async () => {
+                const at = sPage, pn = U(pg.name || `PAGE ${at + 1}`), sn = U(doc.spaces?.[autoSp.value]?.name || autoSp.value), one = autoOne;
+                if (!await Q.confirm(`Auto fill page ${pn} from ${sn}${one ? ' (one page, looks only)' : ''}? Replaces this page only. Other pages kept. Not saved until SAVE.`, 'AUTO FILL')) return;
+                const r = L.autoFillPage(d.pages, at, show, autoSp.value, d.model, { onePage: one });
+                d.pages = r.pages; sPage = at; sKey = null;
+                draftChange(`AUTO FILL${one ? ' ONE PAGE' : ''} · PAGE ${at + 1} · ${sn}${r.added ? ` · ${r.added} PAGE${r.added === 1 ? '' : 'S'} INSERTED AFTER IT` : ''}${r.left ? ` · ${r.left} LOOK${r.left === 1 ? '' : 'S'} LEFT OUT` : ''}${d.pages.length > 30 ? ' · OVER 30 PAGES' : ''}`);
               } }, 'AUTO FILL')),
               M.dials ? h('div', {}, h('div', { class: 'hd', style: { marginTop: '10px' } }, 'DIALS: TURN = SELECT LOOK, PUSH = TAKE'), ...dialSel.map((s, i) => h('div', { class: 'row' }, h('span', { class: 'k' }, `DIAL ${i + 1}`), s))) : null)),
           bar);
