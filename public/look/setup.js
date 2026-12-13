@@ -956,7 +956,7 @@
   const MODES = { replace: ['REPLACE SHOW', 'Replace the show with the file'], new: ['NEW SHOW', 'New show from the file; current show saved to HISTORY'],
     merge: ['MERGE', 'Add and update from the file; keep the rest'], sync: ['UPDATE SPACE', 'Merge, then remove items missing from the file'] };
   const whole = m => m === 'replace' || m === 'new'; // the show becomes the file: no sections to pick
-  let imp = null, impFile = null, impMode = 'merge', impSections = null, impBusy = false, impNames = {}, impOpen = false;
+  let imp = null, impFile = null, impMode = 'merge', impSections = null, impBusy = false, impNames = {}, impOpen = false, impRoom = true, impKind = 'import';
   const readFile = file => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, '')); r.onerror = () => bad(r.error); r.readAsDataURL(file); });
   // OPEN SHOW (whole QLX file): read then replace the live show in one step when Setup is unlocked.
   async function applyStagedImport({ confirm = true } = {}) {
@@ -975,22 +975,24 @@
       if (!await Q.confirm(`${MODES[impMode][0]}: ${n} change${n === 1 ? '' : 's'} from ${impFile.name}. Current show saved to HISTORY.`, 'APPLY', impMode !== 'merge')) return false;
     }
     impBusy = true; redrawShow();
-    const r = await Q.call('POST', '/api/import/apply', { id: imp.id, mode: impMode, sections: [...impSections], showName: impNames.show || '', spaceName: impNames.space || '' });
+    const r = await Q.call('POST', '/api/import/apply', { id: imp.id, mode: impMode, sections: [...impSections], showName: impNames.show || '', spaceName: impNames.space || '', room: impRoom });
     impBusy = false;
     Q.actionResult(whole(impMode) ? 'OPEN IMPORTED SHOW' : 'APPLY IMPORT', r);
     if (!r.ok) { Q.toast(r.message, true); return false; }
-    Q.toast(r.message);
-    imp = null; impFile = null; impNames = {}; impOpen = false; Q.doc = null;
+    Q.toast(r.viewer ? `${r.message} · ${r.viewer.ok ? `VIEWER: ${r.viewer.fixtures} FIXTURES` : r.viewer.message}` : r.message, r.viewer && !r.viewer.ok);
+    imp = null; impFile = null; impNames = {}; impOpen = false; impKind = 'import'; Q.doc = null;
     Q.render(true);
     return true;
   }
   async function readImport(options = {}) {
     impBusy = true; redrawShow();
-    const r = await Q.call('POST', '/api/import/read', { name: impFile.name, data: impFile.data, options });
+    const body = impFile.files ? { files: impFile.files, options } : { name: impFile.name, data: impFile.data, options };
+    const r = await Q.call('POST', '/api/import/read', body);
     impBusy = false;
     Q.actionResult(impOpen ? 'READ SHOW FILE' : 'READ IMPORT FILE', r);
     if (!r.ok) { Q.toast(r.message || 'CAN\'T READ THAT FILE', true); imp = null; return redrawShow(); }
-    imp = r; impMode = r.mode; impSections = new Set(r.sections);
+    if (impKind === 'eos' && !['eos', 'eoscsv'].includes(r.format)) { Q.toast(`NOT AN EOS EXPORT (${String(r.label).toUpperCase()})`, true); imp = null; impFile = null; return redrawShow(); }
+    imp = r; impMode = r.mode; impSections = new Set(r.sections); impRoom = !!r.room?.placed;
     // OPEN SHOW: whole QLX show → replace immediately (IMPORT still uses review + APPLY).
     if (impOpen && r.whole) {
       impMode = 'replace';
@@ -1175,19 +1177,30 @@
     const homeIds = new Set([doc.homePalette, ...spaces.map(([, S]) => S.homePalette)].filter(Boolean));
     await loadWizDemos();
     // ---- IMPORT ----
-    const chooser = h('input', { type: 'file', accept: '.json,.asc,.txt,.csv,.tsv,.gdtf,.mvr,.xml,.gma', style: { display: 'none' }, onchange: async e => {
-      const f = e.target.files?.[0]; if (!f) return;
-      if (f.size > 55e6) return Q.toast('FILE TOO BIG (55 MB MAX)', true);
-      impFile = { name: f.name, size: f.size, data: await readFile(f) }; impNames = {}; e.target.value = '';
+    // One file, or an Eos CSV export (.csv) with the same show's ASCII export (.asc) picked together.
+    const ACCEPT = { open: '.json', eos: '.csv,.asc,.txt', import: '.json,.asc,.txt,.csv,.tsv,.gdtf,.mvr,.xml,.gma' };
+    const choose = kind => { impKind = kind; impOpen = kind !== 'import'; chooser.accept = ACCEPT[kind]; chooser.multiple = kind !== 'open'; chooser.click(); };
+    const chooser = h('input', { type: 'file', multiple: true, accept: ACCEPT.import, style: { display: 'none' }, onchange: async e => {
+      const fs = [...(e.target.files || [])]; if (!fs.length) return;
+      const size = fs.reduce((a, f) => a + f.size, 0);
+      if (size > 55e6) return Q.toast('FILE TOO BIG (55 MB MAX)', true);
+      if (fs.length > 2) return Q.toast('ONE FILE, OR AN EOS .CSV WITH ITS .ASC', true);
+      const f = fs[0];
+      impFile = fs.length > 1
+        ? { name: fs.map(x => x.name).join(' + '), size, files: await Promise.all(fs.map(async x => ({ name: x.name, data: await readFile(x) }))) }
+        : { name: f.name, size: f.size, data: await readFile(f) };
+      impNames = {}; e.target.value = '';
       readImport();
     } });
-    const pickOpenShow = () => { impOpen = true; chooser.click(); };
-    const pickImport = () => { impOpen = false; chooser.click(); };
+    const pickOpenShow = () => choose('open');
+    const pickEos = () => choose('eos');
+    const pickImport = () => choose('import');
     const panel = h('div', { class: 'panel showimp' + (imp ? ' active' : '') },
       h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, imp ? 'IMPORT REVIEW' : 'IMPORT FROM FILE'),
         !imp ? h('span', { class: 'dim m' }, 'USE IMPORT · EXPORT IN SHOW FILE TO PICK A FILE; REVIEW APPEARS HERE.') : null),
       !imp ? h('div', { class: 'dim m imphint' },
         h('p', {}, 'OPEN SHOW: REPLACE THE SHOW AS SOON AS THE FILE IS READ. IMPORT: ADD OR UPDATE PATCH, FIXTURE TYPES, LOOKS (REVIEW, THEN APPLY).'),
+        h('p', {}, 'NEW SHOW FROM EOS: CSV EXPORT + ASCII EXPORT (.ASC), PICK BOTH; BUILDS THE PATCH, LOOKS AND VIEWER ROOM.'),
         h('p', {}, 'QLX SHOW (.QLX.JSON) · STATION FILE · EOS ASCII (.ASC) · GRANDMA2/3 XML (.XML/.GMA) · CSV PATCH · GDTF · MVR · OPEN FIXTURE LIBRARY (.JSON). APPLIED ON APPLY; UNDO WITH HISTORY > RESTORE.')) : null);
     if (imp) {
       const R = imp.review || {};
@@ -1201,17 +1214,35 @@
         const lists = opts.lists ? h('div', { class: 'implists' }, opts.lists.map(l => h('label', { class: 'chk' },
           h('input', { type: 'checkbox', value: l.id, checked: (opts.picked || []).includes(l.id) }), ` LIST ${l.id} ${String(l.label || '').toUpperCase()} · ${l.labelled} LABELLED CUE${l.labelled === 1 ? '' : 'S'}`))) : null;
         const picked = () => (lists ? [...lists.querySelectorAll('input:checked')].map(x => x.value) : undefined);
+        // Eos CSV export: suggested looks (macros that recall palettes, labelled presets), ticked ones become looks.
+        const looks = opts.looks ? h('div', { class: 'implists' }, opts.looks.map(L => h('label', { class: 'chk' },
+          h('input', { type: 'checkbox', value: L.id, checked: (opts.picked || []).includes(L.id) }),
+          ` ${String(L.name || L.id).toUpperCase()} · ${String(L.from || '').toUpperCase()} · ${(L.palettes || []).join(' ')}${L.group != null ? ` · GROUP ${L.group}` : ''}`))) : null;
+        const mGroups = opts.looks && (opts.macroGroupList || []).length ? h('input', { type: 'checkbox', checked: !!opts.macroGroups }) : null;
+        const again = sp => ({ space: sp, spaceName: impNames.space || undefined, lists: picked(),
+          ...(looks ? { looks: [...looks.querySelectorAll('input:checked')].map(x => x.value), macroGroups: !!mGroups?.checked } : {}) });
+        // A new space is named by the person (not every install calls it STUDIO).
         spSel.addEventListener('change', async () => {
           if (spSel.value !== '__new') return;
           const name = await Q.prompt('Space name:', '');
           if (!name) { spSel.value = opts.space; return; }
           impNames.space = name;
-          readImport({ space: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'space', spaceName: name, lists: picked() });
+          readImport(again(name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'space'));
         });
         panel.append(h('div', { class: 'impopts' },
           h('div', { class: 'row' }, h('span', { class: 'k' }, 'INTO SPACE'), spSel,
-            h('button', { onclick: () => readImport({ space: spSel.value === '__new' ? opts.space : spSel.value, spaceName: impNames.space || undefined, lists: picked() }) }, 'READ AGAIN')),
-          lists ? h('div', {}, h('span', { class: 'k' }, 'SEQUENCES / CUE LISTS AS LOOKS (LABELLED CUES ONLY)'), lists) : null));
+            h('button', { onclick: () => readImport(again(spSel.value === '__new' ? opts.space : spSel.value)) }, 'READ AGAIN')),
+          lists ? h('div', {}, h('span', { class: 'k' }, 'SEQUENCES / CUE LISTS AS LOOKS (LABELLED CUES ONLY)'), lists) : null,
+          looks ? h('div', {}, h('span', { class: 'k' }, 'LOOKS (TICK, THEN READ AGAIN)'), looks) : null,
+          mGroups ? h('label', { class: 'chk' }, mGroups, ` MACRO LOOKS KEEP THE MACRO'S GROUP (${opts.macroGroupList.map(String).join(', ').toUpperCase()}); OFF: EVERY CHANNEL IN THE PALETTES`) : null));
+      }
+      // Viewer room from the same Eos ASCII (Augment3d positions): saved as the show's viewer pack on APPLY.
+      if (imp.room) {
+        panel.append(h('div', { class: 'impopts' }, imp.room.placed
+          ? h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: impRoom, onchange: e => { impRoom = e.target.checked; } }),
+            ` VIEWER ROOM: ${imp.room.placed} FIXTURE${imp.room.placed === 1 ? '' : 'S'} PLACED FROM AUGMENT3D${imp.room.replaces === 'room' ? ' · REPLACES THE CURRENT ROOM (OLD FILES KEPT IN .PREV)' : imp.room.replaces === 'pack' ? ' · SHOWN IN PLACE OF THE CURRENT VIEWER PACK (KEPT)' : ''}`)
+          : h('div', { class: 'dim m' }, 'VIEWER ROOM: NO AUGMENT3D POSITIONS IN THE .ASC'),
+          imp.room.notes.length ? h('div', { class: 'dim m' }, imp.room.notes.slice(0, 3).join(' · ')) : null));
       }
       panel.append(h('div', { class: 'row impmode' }, h('span', { class: 'k' }, 'HOW'),
         h('div', { class: 'seg' }, Object.entries(MODES).filter(([m]) => (m !== 'replace' || imp.whole) && (m !== 'new' || (!imp.whole && (imp.spaces || []).length)) && (m !== 'sync' || (imp.spaces || []).length)).map(([m, [l, t]]) =>
@@ -1252,7 +1283,7 @@
       const canApply = () => !R.errorCount && !nothing && (whole(impMode) || impSections.size) && (impMode !== 'new' || String(impNames.space || '').trim());
       const goBtn = h('button', { class: 'on', disabled: !canApply(), onclick: () => applyStagedImport({ confirm: true }) }, whole(impMode) ? 'OPEN THIS SHOW' : 'APPLY');
       panel.append(h('div', { class: 'row impgo actbar' }, goBtn,
-        h('button', { onclick: () => { imp = null; impFile = null; impNames = {}; impOpen = false; Q.feedback('IMPORT REVIEW · DISCARDED'); redrawShow(); } }, 'CANCEL'),
+        h('button', { onclick: () => { imp = null; impFile = null; impNames = {}; impOpen = false; impKind = 'import'; Q.feedback('IMPORT REVIEW · DISCARDED'); redrawShow(); } }, 'CANCEL'),
         h('span', { class: 'dim m' }, nothing ? 'NOTHING WOULD CHANGE' : R.errorCount ? 'ERRORS ABOVE' : impMode === 'new' && !String(impNames.space || '').trim() ? 'SPACE NAME REQUIRED' : '')));
     }
 
@@ -1543,9 +1574,11 @@
           h('div', { class: 'k' }, 'IMPORT'),
           h('p', { class: 'dim m' }, 'OPEN SHOW REPLACES THIS SHOW WHEN YOU PICK A QLX FILE. IMPORT MERGES PATCH, TYPES, LOOKS, AND MORE — REVIEW BEFORE APPLY.'),
           h('p', { class: 'dim m' }, 'QLX SHOW · STATION FILE · EOS ASCII (.ASC) · GRANDMA2/3 XML (.XML/.GMA) · CSV PATCH · GDTF · MVR · OPEN FIXTURE LIBRARY (.JSON).'),
+          h('p', { class: 'dim m' }, 'NEW SHOW FROM EOS: CSV EXPORT + ASCII EXPORT (.ASC), PICK BOTH. BUILDS PATCH, LOOKS AND VIEWER ROOM.'),
           importPreview,
           h('div', { class: 'row iopick' },
             h('button', { class: 'act', title: 'Replace the show with a file. Current show saved to HISTORY.', onclick: () => { d.close(); pickOpenShow(); } }, 'OPEN SHOW…'),
+            h('button', { class: 'act', title: 'New show from an Eos CSV export and its ASCII export (.asc), picked together. Current show saved to HISTORY.', onclick: () => { d.close(); pickEos(); } }, 'NEW SHOW FROM EOS…'),
             h('button', { class: 'act', title: 'Add or update parts of the show from a file', onclick: () => { d.close(); pickImport(); } }, 'IMPORT…'),
             imp ? h('button', { onclick: () => d.close() }, 'REVIEW ON PAGE…') : null)),
         h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
@@ -1568,7 +1601,7 @@
           h('span', { id: 'savedline', class: `savedline sf-saved m ${saved0.ok === false ? 'bad' : 'ok'}`, title: saved0.ok === false ? '' : 'Last saved to disk' }, savedLabel)),
         h('div', { class: 'showfile-actions' },
           h('button', { class: 'act' + (wizardOpen ? ' sel' : ''), title: 'Guided new show: kind, location, universes, presets', onclick: toggleWizard }, wizardOpen ? 'CLOSE WIZARD' : 'NEW SHOW…'),
-          h('button', { class: 'act' + (impFile && impOpen ? ' sel' : ''), title: 'Replace the show with a file. Current show saved to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
+          h('button', { class: 'act' + (impFile && impKind === 'open' ? ' sel' : ''), title: 'Replace the show with a file. Current show saved to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
           h('button', { class: 'act' + (impFile || imp ? ' sel' : ''), title: 'Import from another file or download a copy of this show', onclick: openImportExport }, 'IMPORT · EXPORT…'),
           h('button', { class: 'act on', title: 'Write the show file now and keep a copy in HISTORY (Ctrl+S)', onclick: () => Q.saveShow() }, 'SAVE'),
           h('button', { class: 'act', title: 'Save, and keep a named version in HISTORY (Ctrl+Shift+S)', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),

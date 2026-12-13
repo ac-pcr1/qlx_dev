@@ -246,6 +246,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.type === 'levels') applyLevels(m.spaces?.[S.space]);
     else if (m.type === 'show') { S.show = m.show; spaces(); buildRig(); }
+    else if (m.type === 'viewer') location.reload(); // the pack was rebuilt (import or room editor SAVE TO QLX)
   };
   ws.onclose = () => { S.linked = false; $('#link').innerHTML = '<span class="bad">NO SERVER</span>'; setTimeout(connect, 1500); };
 }
@@ -414,6 +415,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
 async function start() {
   const [look, vw] = await Promise.all([fetch('/api/look').then(r => r.json()), fetch('/api/viewer').then(r => r.json()).catch(() => ({}))]);
   S.show = look.show; S.pack = vw.pack || null;
+  document.getElementById('editroom').hidden = !(vw.room && !vw.glbOnly);
   S.packOk = !!(S.pack && !(S.pack.problems || []).length);
   if (!S.packOk) S.mode = 'plain';
   else if (S.mode !== 'pack' && S.mode !== 'plain') S.mode = 'pack';
