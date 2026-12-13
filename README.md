@@ -717,6 +717,13 @@ npm run look -- --show=examples/sample-show.qlx.json --setup-pin=1234   # panel 
   Studio keys sit at columns 1-16 with the dials at columns 0 and 17; Stream Deck + dials on row 4.
   Behind Launch: the WITH KEY HEADER versions send `x-qlx-companion-key: $(custom:qlx_key)`; put the key in that
   Companion custom variable, never in the show or the repo.
+- **EXPORT COMPANION · ALL PAGES** downloads one Companion `full` file with every page of the deck (pages 1..N,
+  or from `start=`), the tally trigger and the custom variable `qlx` (plus `qlx_key` with the key-header variant). In
+  Companion's import: the **Buttons** tab imports file pages one at a time onto any Companion page, touching nothing
+  else; **Full Import > Import Preserving Unselected** with Buttons (and Triggers, Custom Variables) ticked imports all
+  pages at once at their numbers, but replaces every existing Companion page (and all triggers / custom variables if
+  ticked). Connections merge by label; surfaces and settings are kept. PAGE keys jump relative to the current page,
+  so keep the pages consecutive.
 - The layout lives in the show file (`decks`), so it exports, imports and restores with the show. One module
   (`src/look/deck.js`) draws, presses and writes the sheet, so the three agree.
 

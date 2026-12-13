@@ -56,7 +56,7 @@ import { stationFile, stationDir, defaultStation } from '../stations.js';
 import { showFromStation } from './import-station.js';
 import { readImport, mergeShow, review, SECTIONS, detect, FORMATS } from './importers.js';
 import { keyCommand, companionSheet } from './deck.js';
-import { companionPageExport, companionPollExport, fileSlug } from './companion-export.js';
+import { companionPageExport, companionDeckExport, companionPollExport, fileSlug } from './companion-export.js';
 import { VERSION, buildInfo, updateWatcher } from '../version.js';
 import { rawValues } from './program.js';
 import { PARAMS, classOf, rangeOf } from './params.js';
@@ -752,6 +752,17 @@ export async function startLookServer(opts = {}) {
       const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
       const name = `qlx-${fileSlug(d.id)}-p${n + 1}-${fileSlug(d.pages[n].name || '')}.companionconfig`;
       return { download: { name, body: JSON.stringify(companionPageExport(engine.show, d.id, d, n, opts), null, 1) } };
+    },
+    // Every page of the deck in one Companion 'full' file (pages numbered from start=, default 1), with the tally
+    // poll trigger and the qlx custom variables.
+    'GET /api/deck/companion-export-all': (q, b, req) => {
+      const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
+      if (!d.pages?.length) return { ok: false, message: 'NO PAGES' };
+      const start = Number(q.get('start') || 1);
+      if (!Number.isInteger(start) || start < 1) return { ok: false, message: 'BAD START PAGE' };
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', start, build: `qlx ${VERSION}` };
+      const name = `qlx-${fileSlug(d.id)}-all-pages.companionconfig`;
+      return { download: { name, body: JSON.stringify(companionDeckExport(engine.show, d.id, d, opts), null, 1) } };
     },
     'GET /api/deck/companion-poll': (q, b, req) => {
       const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
