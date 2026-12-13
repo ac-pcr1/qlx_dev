@@ -3,7 +3,7 @@
 // three never disagree. Pure JavaScript, no Node imports (served to the panel).
 //
 // Show file: "decks": { "<id>": { "name", "model", "pages": [{ "name", "keys": { "<index>": <key> } }] } }
-//   key: { "do": "look" | "overlay" | "fx" | "release" | "onair" | "blackout" | "safe" | "page" | "line",
+//   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line",
 //          "space", "id" (look/overlay/fx), "page" (index, for "page"), "line" (a command line), "label", "color" }
 // Keys count left to right, top to bottom, from 0. Dials (Studio, Plus) are listed by model; they step through a
 // space's looks (turn) and take the one shown (push), as on the Dec 5 deck.
@@ -16,7 +16,7 @@ export const MODELS = {
   neo: { name: 'Stream Deck Neo', cols: 4, rows: 2, dials: 0 },
   mini: { name: 'Stream Deck Mini', cols: 3, rows: 2, dials: 0 },
 };
-export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE' };
+export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE' };
 const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx' };
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 export const keyCount = model => (MODELS[model] ? MODELS[model].cols * MODELS[model].rows : 0);
@@ -38,7 +38,7 @@ export function deckProblems(show, id, d) {
       if (SECT[key.do]) {
         const o = show[SECT[key.do]]?.[key.id];
         if (!o) out.push(`${at}: no ${key.do} "${key.id}"`);
-      } else if (['release', 'onair', 'blackout', 'safe'].includes(key.do)) {
+      } else if (['fxstop', 'release', 'onair', 'blackout', 'safe'].includes(key.do)) {
         if (!show.spaces[key.space]) out.push(`${at}: no space "${key.space}"`);
       } else if (key.do === 'page') {
         if (!Number.isInteger(key.page) || key.page < 0 || key.page >= pages.length) out.push(`${at}: no page ${Number(key.page) + 1}`);
@@ -61,7 +61,7 @@ export function keyLabel(show, key) {
   if (key.do === 'page') return `PAGE ${Number(key.page) + 1}`;
   if (key.do === 'line') return key.line;
   const sp = show.spaces[key.space]?.name || key.space || '';
-  return { release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
+  return { fxstop: 'STOP ALL FX', release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
 }
 export const keySub = (show, key) => (!key ? '' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
 
@@ -75,6 +75,7 @@ export function keyLive(show, status, key) {
     case 'look': return st.look === key.id;
     case 'overlay': return !!st.overlays?.some(o => o.overlay === key.id);
     case 'fx': return !!st.fx?.some(o => o.fx === key.id);
+    case 'fxstop': return !!st.fx?.length; // armed: any FX running in the space
     case 'onair': return !!st.onAir;
     case 'blackout': return !!st.blackout;
     case 'safe': return !!st.safe;
@@ -89,6 +90,7 @@ export function keyCommand(show, status, key) {
     case 'look': return { op: 'fire', space: sp, look: key.id };
     case 'overlay': return { op: 'overlay', space: sp, overlay: key.id, on: !live };
     case 'fx': return { op: 'fx', space: sp, fx: key.id, on: !live };
+    case 'fxstop': return { op: 'fx', space: sp, fx: 'all', on: false }; // STOP ALL FX (OUT fade)
     case 'release': return { op: 'release', space: sp };
     case 'onair': return { op: 'onair', space: sp, on: !st.onAir };
     case 'blackout': return { op: 'blackout', space: sp, on: !st.blackout };
@@ -98,22 +100,38 @@ export function keyCommand(show, status, key) {
 }
 
 // A first layout for a space, as on the Dec 5 deck: its looks, then overlays and FX, with ALL OFF, ON AIR and
-// BLACKOUT at the end of the last row. More than fits goes onto more pages, each with a NEXT/BACK key.
+// BLACKOUT at the end of the last row. More than fits goes onto more pages, each with a NEXT/BACK key. A page that
+// holds FX keys also gets STOP ALL FX, just before the paging key (or before ALL OFF when there is no paging).
 export function autoFill(show, space, model) {
   const M = MODELS[model]; if (!M) return [];
   const n = M.cols * M.rows;
   const of = (sect, kind) => Object.entries(show[sect] || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: kind, id }));
   const items = [...of('looks', 'look'), ...of('overlays', 'overlay'), ...of('fx', 'fx')];
   const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
-  const room = n - fixed.length - 1; // one key for paging
-  const pages = [];
-  for (let p = 0; p === 0 || p * room < items.length; p++) {
+  const split = paging => {
+    const out = [];
+    for (let i = 0; i < items.length || !out.length;) {
+      const base = n - fixed.length - (paging ? 1 : 0);
+      let take = items.slice(i, i + base);
+      if (take.some(k => k.do === 'fx')) take = items.slice(i, i + base - 1);
+      out.push(take); i += take.length;
+      if (!take.length) break;
+    }
+    return out;
+  };
+  let groups = split(false);
+  const paging = groups.length > 1;
+  if (paging) groups = split(true);
+  const name = String(show.spaces[space]?.name || space).toUpperCase();
+  const stopAt = n - fixed.length - (paging ? 1 : 0) - 1;
+  const pages = groups.map((g, p) => {
     const keys = {};
-    items.slice(p * room, (p + 1) * room).forEach((k, i) => (keys[i] = k));
+    g.forEach((k, i) => (keys[i] = k));
+    if (g.some(k => k.do === 'fx')) keys[stopAt] = { do: 'fxstop', space };
     fixed.forEach((k, i) => (keys[n - fixed.length + i] = k));
-    pages.push({ name: p ? `${String(show.spaces[space]?.name || space).toUpperCase()} ${p + 1}` : String(show.spaces[space]?.name || space).toUpperCase(), keys });
-  }
-  if (pages.length > 1) pages.forEach((pg, p) => { pg.keys[n - fixed.length - 1] = { do: 'page', page: (p + 1) % pages.length, label: p + 1 < pages.length ? 'MORE ▶' : '◀ BACK' }; });
+    return { name: p ? `${name} ${p + 1}` : name, keys };
+  });
+  if (paging) pages.forEach((pg, p) => { pg.keys[n - fixed.length - 1] = { do: 'page', page: (p + 1) % pages.length, label: p + 1 < pages.length ? 'MORE ▶' : '◀ BACK' }; });
   return pages;
 }
 
@@ -161,7 +179,7 @@ export function companionSheet(show, id, d, base) {
       const key = p.keys?.[k]; if (!key) continue;
       const press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}\``;
       const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}`
-        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : '';
+        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running` : '';
       L.push(`| ${Math.floor(k / M.cols) + 1} | ${(k % M.cols) + 1} | ${keyLabel(show, key).toUpperCase()} | ${press} | ${lit ? `\`$(generic:${lit})\` = 1` : ''} |`);
     }
     L.push('');

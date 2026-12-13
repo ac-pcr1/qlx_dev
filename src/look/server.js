@@ -715,7 +715,7 @@ export async function startLookServer(opts = {}) {
         v[`${id}_look`] = s.look || ''; v[`${id}_look_name`] = s.look ? engine.show.looks[s.look]?.name || s.look : 'HOME';
         v[`${id}_onair`] = s.onAir ? 1 : 0; v[`${id}_safe`] = s.safe ? 1 : 0; v[`${id}_blackout`] = s.blackout ? 1 : 0; v[`${id}_gm`] = s.gm;
         v[`${id}_programmer`] = s.programmer; v[`${id}_manual`] = s.manual;
-        v[`${id}_overlays`] = s.overlays.map(o => o.overlay).join(' '); v[`${id}_fx`] = s.fx.map(o => o.fx).join(' ');
+        v[`${id}_overlays`] = s.overlays.map(o => o.overlay).join(' '); v[`${id}_fx`] = s.fx.map(o => o.fx).join(' '); v[`${id}_fx_running`] = s.fx.length ? 1 : 0;
         v[`${id}_bus`] = (s.bus || []).map(o => o.recipe).join(' '); v[`${id}_fxgm`] = s.fxgm ?? 100;
       }
       for (const [id, L] of Object.entries(engine.show.looks)) v[`look_${id}`] = st[L.space].look === id ? 1 : 0;
