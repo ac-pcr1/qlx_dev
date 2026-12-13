@@ -605,7 +605,7 @@ docker run --rm -p 8080:8080 -e LX_ARGS=--no-sacn qlx   # try the look panel (Do
 
 Launch has no lasting disk, so the data folder (`/data/<station>`) is kept in the environment's S3 store. Set `QLX_STORE` to the store's name (`qlxproduction`, `qlxsandbox`); unset, nothing changes (desktop, Tauri, local Docker).
 
-- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`.
+- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in SETUP > SHOW (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name. Any S3 bucket works outside Launch with `QLX_STORE_BUCKET`/`_PREFIX`/`_REGION`.
 - **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
 - **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`.
 - **Start:** the bucket's files are written into the data folder before the show loads. Empty bucket: the station imports as usual and is uploaded.

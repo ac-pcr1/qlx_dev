@@ -243,3 +243,72 @@ test('server: export, IMPORT behind the Setup PIN (read, review, apply), history
     assert.equal((await post('/api/show/restore', { file: '../show.qlx.json' }, key)).body.ok, false, 'only files in the history folder');
   } finally { await s.close(); }
 });
+
+test('server: OPEN SHOW takes a QLX show file (read, preview, take); IMPORT takes console exports only', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-open-'));
+  const showFile = path.join(tmp, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
+  try {
+    const base = `http://127.0.0.1:${s.port}`;
+    const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+    other.name = 'Other show';
+    const data = Buffer.from(JSON.stringify(other)).toString('base64');
+    assert.equal((await post('/api/show/open/read', { name: 'other.qlx.json', data })).status, 403, 'OPEN SHOW needs the Setup PIN');
+    const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
+    // Not a QLX show: refused, pointed at IMPORT.
+    const csv = Buffer.from('channel,label,address,type\nn1,New one,1/400,Dimmer\n').toString('base64');
+    const wrong = await post('/api/show/open/read', { name: 'p.csv', data: csv }, key);
+    assert.equal(wrong.body.ok, false);
+    assert.equal(wrong.body.use, 'import');
+    assert.match(wrong.body.message, /USE IMPORT/);
+    assert.equal((await post('/api/show/open/read', { name: 'x.json', data: Buffer.from('{"a":1}').toString('base64') }, key)).body.use, 'import');
+    // A QLX show on IMPORT: refused, pointed at OPEN SHOW.
+    const onImport = await post('/api/import/read', { name: 'other.qlx.json', data }, key);
+    assert.equal(onImport.body.ok, false);
+    assert.equal(onImport.body.use, 'open');
+    // A broken QLX show: refused with the checker's error, nothing changes.
+    const broken = Buffer.from(JSON.stringify({ ...other, fixtures: { x: { profile: 'nope', space: 'nowhere' } } })).toString('base64');
+    assert.match((await post('/api/show/open/read', { name: 'b.qlx.json', data: broken }, key)).body.message, /SHOW FILE HAS ERRORS/);
+    // Read: preview only.
+    const read = await post('/api/show/open/read', { name: 'other.qlx.json', data }, key);
+    assert.equal(read.body.ok, true, read.body.message);
+    assert.equal(read.body.show.name, 'Other show');
+    assert.ok(read.body.show.fixtures > 0);
+    assert.notEqual(s.engine.doc.name, 'Other show', 'reading changes nothing');
+    // Take: live show and the show file on disk replaced, the old one copied to HISTORY.
+    const take = await post('/api/show/open', { id: read.body.id }, key);
+    assert.equal(take.body.ok, true, take.body.message);
+    assert.ok(take.body.kept);
+    assert.equal(s.engine.doc.name, 'Other show');
+    assert.equal(JSON.parse(fs.readFileSync(showFile, 'utf8')).name, 'Other show', 'the show file is the opened show');
+    assert.equal(take.body.pending, 0);
+    assert.equal((await post('/api/show/open', { id: read.body.id }, key)).body.ok, false, 'one take per read');
+    // From the shows folder: SAVE AS there, then OPEN by name.
+    assert.equal((await post('/api/show/saveas', { name: 'Keep me' })).body.ok, true);
+    const lib = await post('/api/show/open/read', { file: 'keep-me' }, key);
+    assert.equal(lib.body.ok, true, lib.body.message);
+    assert.equal((await post('/api/show/open', { id: lib.body.id }, key)).body.savedAs, 'keep-me', 'opened from the shows folder: SAVE writes back there');
+    assert.equal((await post('/api/show/open/read', { file: '../show' }, key)).body.ok, false, 'only shows in the shows folder');
+  } finally { await s.close(); }
+});
+
+test('server --data (Docker/Launch): OPEN SHOW replaces <data>/show.qlx.json; shows folder is <data>/shows', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-data-'));
+  fs.copyFileSync('examples/sample-show.qlx.json', path.join(data, 'show.qlx.json'));
+  const s = await startLookServer({ data, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
+  try {
+    const base = `http://127.0.0.1:${s.port}`;
+    const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
+    const lib = await (await fetch(`${base}/api/show/library`)).json();
+    assert.equal(lib.dir, path.join(data, 'shows'));
+    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+    other.name = 'Data show';
+    const read = await post('/api/show/open/read', { name: 'd.qlx.json', data: Buffer.from(JSON.stringify(other)).toString('base64') }, key);
+    assert.equal(read.body.ok, true, read.body.message);
+    assert.equal((await post('/api/show/open', { id: read.body.id }, key)).body.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'show.qlx.json'), 'utf8')).name, 'Data show');
+  } finally { await s.close(); }
+});

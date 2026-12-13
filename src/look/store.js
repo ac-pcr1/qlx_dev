@@ -53,7 +53,9 @@ export function storeConfig(env = process.env) {
   const endpoint = (env.QLX_STORE_ENDPOINT || '').replace(/\/+$/, '');
   const pathStyle = env.QLX_STORE_PATH_STYLE ? env.QLX_STORE_PATH_STYLE !== '0' : !!endpoint || bucket.includes('.');
   const problem = !bucket ? `no bucket: no STUDIOSHARE_STORE_${head.slice(18, -1)}_BUCKET (or QLX_STORE_BUCKET)` : null;
-  return { name, bucket, prefix: String(prefix || '').replace(/^\/+|\/+$/g, ''), region: region || 'us-east-1', endpoint, pathStyle, vars, url, problem };
+  // title: how the UI names this place (SAVE AS, OPEN SHOW, AUTOSAVE): QLX_STORE_LABEL, else the store name.
+  const title = String(env.QLX_STORE_LABEL || '').trim().slice(0, 40) || name;
+  return { name, title, bucket, prefix: String(prefix || '').replace(/^\/+|\/+$/g, ''), region: region || 'us-east-1', endpoint, pathStyle, vars, url, problem };
 }
 
 // ---- SigV4 ----
@@ -188,8 +190,8 @@ function walk(dir, rel = '', out = new Map()) {
 
 export class DirStore {
   // client: an S3Store (or anything with list/get/put/del). dir: the --data folder. prefix: the key prefix for it.
-  constructor({ client, dir, prefix = '', label = 'store', log = console.log, warn = console.warn, intervalMs = 2000, maxBackoffMs = 60_000 }) {
-    Object.assign(this, { client, dir: path.resolve(dir), prefix: prefix ? `${prefix.replace(/\/+$/, '')}/` : '', label, log, warn, intervalMs, maxBackoffMs });
+  constructor({ client, dir, prefix = '', label = 'store', title = null, log = console.log, warn = console.warn, intervalMs = 2000, maxBackoffMs = 60_000 }) {
+    Object.assign(this, { client, dir: path.resolve(dir), prefix: prefix ? `${prefix.replace(/\/+$/, '')}/` : '', label, title: title || label, log, warn, intervalMs, maxBackoffMs });
     this.mode = client ? 'starting' : 'local-only';
     this.index = new Map();        // rel -> { size, mtimeMs } as last stored
     this.lastSync = null; this.error = null; this.failures = 0; this.nextTry = 0; this.timer = null; this.busy = null;
@@ -281,7 +283,7 @@ export class DirStore {
     clearTimeout(t);
   }
   status() {
-    return { store: this.label, mode: this.mode, bucket: this.client?.bucket ?? null, prefix: this.prefix, lastSync: this.lastSync, pending: this.mode === 'sync' ? this.pending().length : 0, error: this.error };
+    return { store: this.label, title: this.title, mode: this.mode, bucket: this.client?.bucket ?? null, prefix: this.prefix, lastSync: this.lastSync, pending: this.mode === 'sync' ? this.pending().length : 0, error: this.error };
   }
 }
 
@@ -293,10 +295,10 @@ export function storeFromEnv(env, dir, { log = console.log, warn = console.warn,
   const label = `store ${c.name}`;
   if (!dir) { warn(`${label}: QLX_STORE needs --data. Store off.`); return null; }
   log(`${label}: variables ${c.vars.length ? c.vars.join(', ') : 'none'}${c.url ? ` · URL ${c.url}` : ''}`);
-  if (c.problem) { const s = new DirStore({ client: null, dir, label, log, warn }); s.offline(c.problem); return s; }
+  if (c.problem) { const s = new DirStore({ client: null, dir, label, title: c.title, log, warn }); s.offline(c.problem); return s; }
   const credentials = credentialChain(env, { fetch: f, region: c.region });
   const client = new S3Store({ bucket: c.bucket, region: c.region, endpoint: c.endpoint, pathStyle: c.pathStyle, credentials, fetch: f });
   const prefix = [c.prefix, path.basename(path.resolve(dir))].filter(Boolean).join('/');
   log(`${label}: s3://${c.bucket}/${prefix}/ (region ${c.region}${c.endpoint ? `, endpoint ${c.endpoint}` : ''})`);
-  return new DirStore({ client, dir, prefix, label, log, warn });
+  return new DirStore({ client, dir, prefix, label, title: c.title, log, warn });
 }

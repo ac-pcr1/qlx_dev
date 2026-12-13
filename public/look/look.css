@@ -665,8 +665,14 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .showfile-meta .sf-bit{display:inline-flex;gap:5px;align-items:baseline;font:600 11px var(--mono);letter-spacing:.04em;max-width:min(100%,16rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .showfile-meta .sf-bit.dim{color:var(--dim)}
 .showfile-meta .sf-bit .k{color:var(--dim);font-weight:700;font-size:10px;letter-spacing:.08em}
-.showfile-meta .sf-saved{flex-basis:100%;font:700 11px var(--mono);letter-spacing:.05em;margin:0}
+.showfile-meta .sf-saved{font:700 11px var(--mono);letter-spacing:.05em;margin:0}
 .showfile-meta .sf-saved.ok{color:var(--ok,#2ecc71)} .showfile-meta .sf-saved.bad{color:var(--bad,#ff5a5a)}
+.showfile-meta .sf-saved.pend{color:var(--warn)}
+.showfile-meta .sf-auto{font:700 11px var(--mono);letter-spacing:.05em} .showfile-meta .sf-auto.ok{color:var(--dim)} .showfile-meta .sf-auto.bad{color:var(--bad,#ff5a5a)}
+.showfile-meta button.sf-kind{cursor:pointer;font:700 10px var(--mono);letter-spacing:.06em}
+.showfile-meta button.sf-kind.unset{color:var(--warn);border-color:var(--warn)}
+.showfile-meta .sf-about{flex-basis:100%;font-size:11px}
+.saveas .seg,.show-open .histlist{margin:4px 0 8px}
 .showfile-actions{display:flex;flex:1 1 420px;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
 .showfile-actions .act.on{border-color:var(--live)}
 @media (max-width:900px){.showfile-actions{justify-content:flex-start}}

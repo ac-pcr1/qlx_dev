@@ -54,7 +54,7 @@ import { boxTls, fileTls } from '../tls.js';
 import { TslOut, umdFor } from '../tsl.js';
 import { stationFile, stationDir, defaultStation } from '../stations.js';
 import { showFromStation } from './import-station.js';
-import { readImport, mergeShow, review, SECTIONS } from './importers.js';
+import { readImport, mergeShow, review, SECTIONS, detect, FORMATS } from './importers.js';
 import { keyCommand, companionSheet } from './deck.js';
 import { VERSION, buildInfo, updateWatcher } from '../version.js';
 import { rawValues } from './program.js';
@@ -139,7 +139,36 @@ export async function startLookServer(opts = {}) {
   const loadedRev = readJson(revPath);
   let revInfo = loadedRev && Number.isInteger(loadedRev.rev) && Number.isInteger(loadedRev.saved) && loadedRev.rev >= loadedRev.saved ? loadedRev : { rev: 1, saved: 1 };
   const writeRev = () => { try { writeJsonAtomic(revPath, revInfo); } catch (e) { warn(`rev: ${e.message}`); } };
-  const revFields = () => ({ rev: revInfo.saved, pending: Math.max(0, revInfo.rev - revInfo.saved) });
+  // savedAs: the show's name in the shows folder (SAVE AS, or OPEN from there); SAVE writes that file too. savedAt: last SAVE.
+  const revFields = () => ({ rev: revInfo.saved, pending: Math.max(0, revInfo.rev - revInfo.saved), savedAs: revInfo.name || null, savedAt: revInfo.savedAt || null });
+  // Shows folder: named shows (SAVE AS, OPEN SHOW). Beside the show file, in shows/ (the folder itself when the show
+  // file already lives in one called shows). With --data that is <data>/shows, which the store (QLX_STORE) mirrors.
+  const showDir = path.dirname(path.resolve(showPath));
+  const libDir = opts.library || (path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows'));
+  const libSlug = n => String(n ?? '').trim().toLowerCase().replace(/\.qlx\.json$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
+  const libFile = n => { const f = libSlug(n); return f ? path.join(libDir, `${f}.qlx.json`) : null; };
+  const listLibrary = () => {
+    let names = [];
+    try { names = fs.readdirSync(libDir).filter(f => f.endsWith('.qlx.json') && path.join(libDir, f) !== path.resolve(showPath)); } catch { return []; }
+    return names.map(f => { try { const st = fs.statSync(path.join(libDir, f)); return { name: f.replace(/\.qlx\.json$/, ''), file: f, at: st.mtime.toISOString(), size: st.size }; } catch { return null; } })
+      .filter(Boolean).sort((a, b) => b.at.localeCompare(a.at));
+  };
+  // Another show (demo, new, wizard, whole import, restore): SAVE no longer writes the shows-folder file it came from.
+  const forgetSavedAs = () => { if (revInfo.name) { revInfo.name = null; writeRev(); saveInfo = { ...saveInfo, ...revFields() }; } };
+  // The remote copy of the data folder (QLX_STORE), named from config, only when the store is usable.
+  const remote = () => { const st = store?.status(); return st && st.mode !== 'local-only' ? { label: st.title || st.store, mode: st.mode, lastSync: st.lastSync, pending: st.pending, error: st.error } : null; };
+  const autosaveInfo = () => ({ on: true, file: showPath, at: saveInfo?.at || null, remote: remote() });
+  const saveShowTo = (name, why) => {
+    try {
+      writeJsonAtomic(showPath, engine.doc);
+      if (name) { fs.mkdirSync(libDir, { recursive: true }); writeJsonAtomic(path.join(libDir, `${name}.qlx.json`), engine.doc); }
+      revInfo.saved = revInfo.rev; revInfo.name = name || null; revInfo.savedAt = new Date().toISOString(); writeRev();
+      saveInfo = { at: revInfo.savedAt, ok: true, message: null, ...revFields() };
+    } catch (e) { saveInfo = { ...saveInfo, ok: false, message: `NOT SAVED: ${e.code || e.message}` }; lastState = -1; return { ok: false, message: saveInfo.message }; }
+    const kept = snapshot(engine.doc, why);
+    lastState = -1;
+    return { ok: true, message: name ? `SAVED: ${name.toUpperCase()}` : 'SAVED', file: showPath, savedTo: name ? path.join(libDir, `${name}.qlx.json`) : showPath, ...saveInfo, kept };
+  };
   let lastDoc = loaded.doc, lastSnap = 0;
   // The show's identity for a pair: new on every change here, the leader's after this copy takes the leader's show.
   let docTag = crypto.randomUUID();
@@ -170,6 +199,8 @@ export async function startLookServer(opts = {}) {
   };
   // IMPORT: a file read and waiting for review (by id), kept 30 minutes, five at most.
   const imports = new Map();
+  // OPEN SHOW: QLX show files read and checked, waiting for the operator to take them (id -> { name, doc, at }).
+  const opens = new Map();
   // Stream Deck dials: where each one points (deck:dial -> look index), until it is turned again.
   const dialPos = new Map();
 
@@ -793,26 +824,20 @@ export async function startLookServer(opts = {}) {
         byType: Object.entries(P.profiles || {}).map(([profile, values]) => ({ profile, name: engine.doc.profiles?.[profile]?.name || profile, values })),
         groups: Object.keys(P.values || {}).filter(t => engine.show.groups[t]).map(t => engine.show.groups[t].number != null ? `GROUP ${engine.show.groups[t].number}` : `GROUP ${engine.show.groups[t].name}`) };
     },
-    'GET /api/show/export': () => ({ download: { name: `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
+    'GET /api/show/export': q => ({ download: { name: q.get('name') && libSlug(q.get('name')) ? `${libSlug(q.get('name'))}.qlx.json` : `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
     'GET /api/show/history': () => ({ ok: true, items: listHistory() }),
-    // SAVE: write the show file again and keep a copy in HISTORY. No PIN: it changes nothing.
-    'GET /api/show/saved': () => ({ ok: true, file: showPath, ...saveInfo }),
-    'POST /api/show/save': () => {
-      try { writeJsonAtomic(showPath, engine.doc); revInfo.saved = revInfo.rev; writeRev(); saveInfo = { at: new Date().toISOString(), ok: true, message: null, ...revFields() }; }
-      catch (e) { saveInfo = { ...saveInfo, ok: false, message: `NOT SAVED: ${e.code || e.message}` }; lastState = -1; return { ok: false, message: saveInfo.message }; }
-      const kept = snapshot(engine.doc, 'saved');
-      lastState = -1;
-      return { ok: true, message: 'SAVED', file: showPath, ...saveInfo, kept };
-    },
-    // SAVE AS: save, then keep a named version in HISTORY (never pruned). OPEN THIS VERSION brings it back as the show.
+    // AUTOSAVE: every change is written to the show file as it is made (and uploaded by the store, when there is one).
+    // SAVE: write the show where it is saved (the show file, and its shows-folder file after SAVE AS / OPEN), with a
+    // quiet copy in HISTORY. SAVE AS: a name and a place: the shows folder (server), or this computer (the browser
+    // downloads /api/show/export?name=). No PIN: neither changes the live show.
+    'GET /api/show/saved': () => ({ ok: true, file: showPath, library: libDir, autosave: autosaveInfo(), ...saveInfo }),
+    'GET /api/show/library': () => ({ ok: true, dir: libDir, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null }),
+    'POST /api/show/save': () => saveShowTo(revInfo.name || null, 'saved'),
     'POST /api/show/saveas': (q, b) => {
-      const name = String(b.name ?? '').trim().slice(0, 48);
-      if (!/[a-z0-9]/i.test(name)) return { ok: false, message: 'NAME REQUIRED' };
-      try { writeJsonAtomic(showPath, engine.doc); revInfo.saved = revInfo.rev; writeRev(); saveInfo = { at: new Date().toISOString(), ok: true, message: null, ...revFields() }; }
-      catch (e) { saveInfo = { ...saveInfo, ok: false, message: `NOT SAVED: ${e.code || e.message}` }; lastState = -1; return { ok: false, message: saveInfo.message }; }
-      const kept = snapshot(engine.doc, name, true);
-      lastState = -1;
-      return kept ? { ok: true, message: `SAVED AS ${name.toUpperCase()}`, ...saveInfo, kept } : { ok: false, message: 'VERSION NOT SAVED' };
+      const name = String(b.name ?? '').trim().slice(0, 64);
+      if (!libSlug(name)) return { ok: false, message: 'NAME REQUIRED' };
+      if (fs.existsSync(libFile(name)) && !b.overwrite && libSlug(name) !== revInfo.name) return { ok: false, exists: true, message: `${libSlug(name).toUpperCase()} EXISTS IN THE SHOWS FOLDER` };
+      return saveShowTo(libSlug(name), `saved as ${name}`);
     },
     'GET /api/show/copy': q => { const f = histFile(q.get('file')); return f ? { download: { name: f, body: fs.readFileSync(path.join(histDir, f), 'utf8') } } : { ok: false, message: 'NO SUCH COPY' }; },
     // ---- demos (examples/), and a new empty show. Opening one replaces the show with a copy; the current show goes
@@ -823,6 +848,7 @@ export async function startLookServer(opts = {}) {
       const r0 = readDemo(b.id, opts.examples); if (!r0) return { ok: false, message: 'NO SUCH DEMO' };
       const kept = isEmptyShow(engine.doc) ? null : snapshot(engine.doc, `before demo ${r0.demo.id}`);
       const r = engine.replaceDoc(r0.doc, `OPENED DEMO ${r0.demo.name.toUpperCase()}`);
+      if (r.ok) forgetSavedAs();
       return r.ok ? { ...r, kept } : r;
     },
     'POST /api/show/new': (q, b, req) => {
@@ -835,6 +861,7 @@ export async function startLookServer(opts = {}) {
       const location = venue || site ? { ...(venue ? { venue } : {}), ...(site ? { site } : {}) } : (typeof b.location === 'string' ? b.location.trim().slice(0, 120) : (b.location && typeof b.location === 'object' ? b.location : null));
       const kept = isEmptyShow(engine.doc) ? null : snapshot(engine.doc, 'before new show');
       const r = engine.replaceDoc(emptyShow({ showName: name || 'New show', spaceName: space, showKind, location }), 'NEW SHOW');
+      if (r.ok) forgetSavedAs();
       return r.ok ? { ...r, kept } : r;
     },
     // Show wizard: guided new show (kind, location, universe allocation, optional demo presets).
@@ -857,6 +884,7 @@ export async function startLookServer(opts = {}) {
       if (!built.ok) return { ok: false, message: built.message };
       const kept = isEmptyShow(engine.doc) ? null : snapshot(engine.doc, 'before wizard');
       const r = engine.replaceDoc(built.doc, built.message || (fromDemo ? `WIZARD · DEMO ${String(built.fromDemo?.name || fromDemo).toUpperCase()}` : 'WIZARD · NEW SHOW'));
+      if (r.ok) forgetSavedAs();
       return r.ok ? { ...r, kept, fromDemo: built.fromDemo?.id || null, message: built.message || r.message } : r;
     },
     'POST /api/show/restore': (q, b, req) => {
@@ -865,6 +893,7 @@ export async function startLookServer(opts = {}) {
       const doc = readJson(path.join(histDir, f)); if (!doc) return { ok: false, message: 'THAT COPY CAN\'T BE READ' };
       const kept = snapshot(engine.doc, 'before restore');
       const r = engine.replaceDoc(doc, 'RESTORED');
+      if (r.ok) forgetSavedAs();
       return r.ok ? { ...r, kept } : r;
     },
     'POST /api/import/read': (q, b, req) => {
@@ -874,6 +903,9 @@ export async function startLookServer(opts = {}) {
       const name = many.length ? many.map(f => f.name).join(' + ') : String(b.name || 'file').slice(0, 200);
       const buf = many.length ? many[0].buf : Buffer.from(String(b.data || ''), 'base64');
       if (!buf.length || many.some(f => !f.buf.length)) return { ok: false, message: 'EMPTY FILE' };
+      // A QLX show file is not an import: OPEN SHOW takes it whole (preview, then take).
+      let fmt = null; try { fmt = detect(many.length ? many[0].name : name, buf); } catch { fmt = null; }
+      if (fmt === 'qlx' && !many.length) return { ok: false, use: 'open', message: 'QLX SHOW FILE: USE OPEN SHOW' };
       let imp;
       try { imp = readImport({ name: many.length ? many[0].name : name, buf, files: many.slice(1), options: b.options || {}, current: engine.doc }); } catch (e) { return { ok: false, message: String(e.message).toUpperCase() }; }
       // The viewer room from the same Eos ASCII (Augment3d positions). Only with the viewer add-on installed.
@@ -905,6 +937,7 @@ export async function startLookServer(opts = {}) {
       const kept = snapshot(engine.doc, `before import ${imp.name}`);
       const r = engine.replaceDoc(mergeShow(engine.doc, imp, o), `IMPORTED ${imp.label.toUpperCase()}`, { keepUndo: o.mode === 'merge' || o.mode === 'sync' });
       if (!r.ok) return r;
+      if (o.mode === 'replace' || o.mode === 'new') forgetSavedAs();
       imports.delete(b.id);
       // The viewer room built from the same files: saved as the show's viewer pack (<show>.viewer) unless unticked.
       let viewer = null;
@@ -912,6 +945,49 @@ export async function startLookServer(opts = {}) {
         try { viewer = savePack(imp.room.spec); } catch (e) { viewer = { ok: false, message: `ROOM: ${String(e.message).toUpperCase()}` }; }
       }
       return { ...r, kept, viewer };
+    },
+    // ---- OPEN SHOW: a QLX show file (.qlx.json) becomes the live show. Two steps, as IMPORT: read (checked, nothing
+    // changes; the panel shows what it is) then take. The show file on disk (with --data, <data>/show.qlx.json, which
+    // the store uploads) is replaced; the show it replaces is copied to HISTORY first. Anything else is refused and
+    // pointed at IMPORT: console exports are converted there, not opened.
+    'POST /api/show/open/read': (q, b, req) => {
+      if (!firstStart() && !isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      // From the shows folder (b.file, a name listed by /api/show/library), or a file from this computer (name, data).
+      const lib = b.file != null ? libFile(b.file) : null;
+      if (b.file != null && (!lib || !fs.existsSync(lib))) return { ok: false, message: 'NOT IN THE SHOWS FOLDER' };
+      const name = lib ? path.basename(lib) : String(b.name || 'file').slice(0, 200);
+      const buf = lib ? fs.readFileSync(lib) : Buffer.from(String(b.data || ''), 'base64');
+      if (!buf.length) return { ok: false, message: 'EMPTY FILE' };
+      let fmt = null; try { fmt = detect(name, buf); } catch (e) { fmt = null; }
+      if (fmt !== 'qlx') {
+        const what = fmt ? FORMATS[fmt] : null;
+        return { ok: false, use: 'import', format: fmt, message: what ? `NOT A QLX SHOW (${what.toUpperCase()}): USE IMPORT` : 'NOT A QLX SHOW FILE (.QLX.JSON): USE IMPORT FOR CONSOLE EXPORTS' };
+      }
+      let doc; try { doc = JSON.parse(buf.toString('utf8')); } catch { return { ok: false, message: 'NOT VALID JSON' }; }
+      const loaded = loadShow(doc);
+      if (loaded.errors.length) return { ok: false, errors: loaded.errors.slice(0, 20), message: `SHOW FILE HAS ERRORS (${loaded.errors.length}): ${String(loaded.errors[0]).toUpperCase()}` };
+      for (const [k, v] of opens) if (Date.now() - v.at > 30 * 60_000) opens.delete(k);
+      while (opens.size >= 3) opens.delete(opens.keys().next().value);
+      const id = crypto.randomUUID();
+      opens.set(id, { name, doc, at: Date.now(), lib: lib ? libSlug(b.file) : null });
+      const n = o => Object.keys(o || {}).filter(k => !k.startsWith('_')).length;
+      return { ok: true, id, name, show: { name: doc.name || '', showKind: doc.showKind || null, spaces: n(doc.spaces), fixtures: n(doc.fixtures), looks: n(doc.looks), presets: n(doc.presets) },
+        current: { name: engine.doc?.name || '', fixtures: n(engine.doc?.fixtures), looks: n(engine.doc?.looks) },
+        warnings: loaded.warnings.slice(0, 20), warningCount: loaded.warnings.length, file: showPath };
+    },
+    'POST /api/show/open': (q, b, req) => {
+      if (!firstStart() && !isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      const o = opens.get(b.id); if (!o) return { ok: false, message: 'OPEN EXPIRED: PICK THE FILE AGAIN' };
+      const kept = isEmptyShow(engine.doc) ? null : snapshot(engine.doc, `before open ${o.name}`);
+      const r = engine.replaceDoc(o.doc, `OPENED ${String(o.doc.name || o.name).toUpperCase()}`);
+      if (!r.ok) return r;
+      opens.delete(b.id);
+      // The file on disk is now the opened show: nothing pending since a save.
+      // Opened from the shows folder: SAVE writes back there. From this computer: SAVE AS names it.
+      revInfo.saved = revInfo.rev; revInfo.name = o.lib; revInfo.savedAt = new Date().toISOString(); writeRev();
+      saveInfo = { ...saveInfo, ...revFields() };
+      lastState = -1;
+      return { ...r, kept, file: showPath, ...saveInfo };
     },
     // ---- kiosks: keys (Setup PIN) ----
     'GET /api/kiosk/keys': (q, b, req) => (isSetup(req) ? { ok: true, keys: Object.fromEntries(Object.keys(access?.kiosks || {}).map(id => [id, true])) } : { ok: false, setup: false, message: 'SETUP LOCKED' }),
@@ -1182,7 +1258,7 @@ export async function startLookServer(opts = {}) {
       if (routes[key]) {
         // An import upload (a whole show, an MVR with its models) may be tens of MB as base64.
         // A pair's sync and handover carry the whole show (the KGO show is ~4 MB).
-        const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/import/read' || url.pathname.startsWith('/api/peer/') ? 80e6 : 2e6) : {};
+        const body = req.method === 'POST' ? await readBody(req, url.pathname === '/api/import/read' || url.pathname === '/api/show/open/read' || url.pathname.startsWith('/api/peer/') ? 80e6 : 2e6) : {};
         const r = await routes[key](url.searchParams, body, req);
         if (r?.download) {
           res.writeHead(200, { 'content-type': r.download.type || 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${r.download.name.replace(/[^\w.-]/g, '_')}"`, 'cache-control': 'no-store' });

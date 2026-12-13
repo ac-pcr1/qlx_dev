@@ -226,16 +226,22 @@ test('playback blackout waits for confirmation before sending to the selected sp
   assert.doesNotMatch(css, /\.board\.blackout::after/, 'no full-board BLACKOUT watermark');
 });
 
-test('SETUP > SHOW: show-file bar groups OPEN SHOW and DOWNLOAD, and action bars stay on screen', async () => {
+test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate DOWNLOAD), and action bars stay on screen', async () => {
   const css = (await get('/look/look.css')).body, setup = (await get('/look/setup.js')).body, deck = (await get('/look/deck.js')).body;
   assert.match(setup, /showfile showfile-pinned/);
   assert.match(setup, /show-firstrun/);
   assert.match(setup, /class: 'panel showhelp/);
   assert.doesNotMatch(setup, /showfile-actions[\s\S]*Q\.demos\(\)/);
-  assert.match(setup, /IMPORT · EXPORT/);
+  assert.doesNotMatch(setup, /IMPORT · EXPORT/, 'IMPORT is for other consoles; a copy for this computer is SAVE AS');
   assert.match(setup, /class: 'show-io'/);
   assert.match(setup, /'OPEN SHOW…'/);
-  assert.match(setup, /'DOWNLOAD'/);
+  assert.match(setup, /'IMPORT…'/);
+  assert.match(setup, /'SAVE AS…'/);
+  assert.match(setup, /'FROM THIS COMPUTER…'/);
+  assert.match(setup, /'KIND NOT SET'/, 'a missing show kind reads as the kind, not the save state');
+  assert.match(setup, /AUTOSAVE ON/);
+  assert.doesNotMatch(setup, /class: 'panel showoverview'/, 'the show name and kind appear once');
+  assert.doesNotMatch(setup, /'DOWNLOAD'\)/);
   assert.doesNotMatch(setup, /'DOWNLOAD A COPY'/);
   assert.doesNotMatch(setup, /'DOWNLOAD SHOW'/, 'no button that reads like it loads a show');
   assert.match(css, /\.actbar\{position:sticky;bottom:0/);
@@ -392,7 +398,7 @@ test('SAFE: a quiet WORK LIGHTS button, only where the space has work-light valu
   assert.match(run, /WORK LIGHTS OFF/, 'armed work lights say OFF (tap to release)');
 });
 
-test('SETUP > SHOW: says when the show was last saved, SAVE writes it and keeps a copy, DOWNLOAD is separate', async () => {
+test('SETUP > SHOW: AUTOSAVE status, SAVE writes where the show is saved, SAVE AS names it in the shows folder', async () => {
   const before = (await get('/api/show/saved')).body;
   assert.equal(before.ok, true);
   assert.equal(before.file, showFile);
@@ -401,12 +407,24 @@ test('SETUP > SHOW: says when the show was last saved, SAVE writes it and keeps 
   assert.ok(Date.parse(r.body.at) >= Date.parse(before.at || 0));
   assert.match(r.body.kept, /__saved\.qlx\.json$/, 'SAVE NOW keeps a copy in HISTORY');
   assert.ok((await get('/api/look')).body.state.saved.ok, 'the live state carries the save time');
+  assert.equal(before.autosave.on, true, 'AUTOSAVE is reported');
+  assert.equal(before.autosave.remote, null, 'no remote location unless a store is configured');
   const v = await post('/api/show/saveas', { name: 'Before rehearsal' });
-  assert.equal(v.body.ok, true);
-  assert.match(v.body.kept, /__before-rehearsal\.named\.qlx\.json$/);
-  const hist = (await get('/api/show/history')).body.items;
-  assert.ok(hist.some(x => x.named && x.why === 'before rehearsal'), 'a SAVE AS version is listed by name');
+  assert.equal(v.body.ok, true, v.body.message);
+  assert.equal(v.body.savedAs, 'before-rehearsal');
+  const libFile = path.join(path.dirname(showFile), 'shows', 'before-rehearsal.qlx.json');
+  assert.ok(fs.existsSync(libFile), 'SAVE AS writes a named show into the shows folder');
+  const lib = (await get('/api/show/library')).body;
+  assert.ok(lib.items.some(x => x.name === 'before-rehearsal'));
+  assert.equal(lib.savedAs, 'before-rehearsal');
   assert.equal((await post('/api/show/saveas', { name: '  ' })).body.ok, false);
+  const dup = await post('/api/show/saveas', { name: 'other' });
+  assert.equal(dup.body.ok, true);
+  const again = await post('/api/show/saveas', { name: 'Before rehearsal' });
+  assert.equal(again.body.exists, true, 'SAVE AS over another show asks first');
+  assert.equal((await post('/api/show/saveas', { name: 'Before rehearsal', overwrite: true })).body.ok, true);
+  const named = await fetch(`${base}/api/show/export?name=My%20Show`);
+  assert.match(named.headers.get('content-disposition'), /filename="my-show\.qlx\.json"/, 'SAVE AS > THIS COMPUTER downloads under the name');
   const setup = (await get('/look/setup.js')).body;
   assert.match(setup, /showfile-meta/);
   assert.match(setup, /SAVE AS/);
@@ -422,6 +440,7 @@ test('SETUP > SHOW: says when the show was last saved, SAVE writes it and keeps 
   const saved = await post('/api/show/save', {});
   assert.equal(saved.body.pending, 0);
   assert.ok(saved.body.rev >= 2);
+  assert.equal(JSON.parse(fs.readFileSync(libFile, 'utf8')).looks.day.name, 'DAY TWO', 'SAVE writes the shows-folder file too');
   assert.match(app, /if \(e\.shiftKey\) Q\.saveShowAs\(\); else Q\.saveShow\(\);/, 'Ctrl+S saves, Ctrl+Shift+S saves as');
   assert.doesNotMatch(setup, /'SAVE A COPY'/, 'a copy is a download, not a save');
 });
