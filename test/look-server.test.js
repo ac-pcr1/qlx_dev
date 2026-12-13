@@ -316,8 +316,27 @@ test('command line: one faint example per page, no running suggestions while typ
   assert.match(css, /\.chgrid \.ch button\.ch-val\{display:block;width:auto;/, 'an editable value is only as wide as its text');
   assert.match(css, /\.ssec \.hd \.sum::after\{content:'24 LIT · AVG 100%';display:block;height:0;/, 'a stage section summary reserves its widest text');
   const stageJs = (await get('/look/stage.js')).body;
-  assert.match(stageJs, /width = `min\(\$\{FIXTURE_WIDTH_PX\}px, \$\{\(88 \/ cols\)\.toFixed\(3\)\}%\)`/, 'a stage fixture is no wider than its column');
-  assert.match(stageJs, /onclick: e => \{ if \(!placing\) Q\.pick\(e, nearestFixture\(e, id\), order\); \}/, 'a stage click picks the nearest fixture, not the button drawn on top');
+  assert.match(stageJs, /width = `min\(calc\(\$\{FIXTURE_WIDTH_PX\}px \* var\(--ui-scale, 1\)\), \$\{\(88 \/ cols\)\.toFixed\(3\)\}%\)`/, 'a stage fixture is no wider than its column');
+  assert.match(stageJs, /onclick: e => \{ if \(!placing && !monitor\(\)\) Q\.pick\(e, nearestFixture\(e, id\), order\); \}/, 'a stage click picks the nearest fixture, not the button drawn on top');
+  // One STAGE page in RUN and EDIT (AC, Dec 13): RUN is a read-only monitor of output, EDIT is hands-on.
+  assert.match(stageJs, /const monitor = \(\) => Q\.mode !== 'edit';/, 'STAGE is a monitor outside EDIT');
+  assert.match(stageJs, /const viewNow = \(\) => \(monitor\(\) \? 'live' : view\);/, 'RUN > STAGE always shows output');
+  assert.match(stageJs, /onclick: e => \{ if \(!placing && !monitor\(\)\) Q\.pick\(e, id, order\); \}/, 'a RUN tile tap selects nothing');
+  assert.match(stageJs, /sec\.select && !monitor\(\) \? h\('button'/, 'a RUN section name selects nothing');
+  assert.match(stageJs, /if \(monitor\(\)\) return out;/, 'RUN shows no selection');
+  assert.match(stageJs, /ro \? null : seg\(\[\['live', 'LIVE'/, 'view switch (LIVE, PROG, NEXT) only in EDIT, so no TAKE in RUN');
+  assert.match(stageJs, /ro \? null : Q\.selModes\(\)/, 'no ONE/ADD/THRU in RUN');
+  assert.match(stageJs, /class: `smode \$\{ro \? 'live' : 'editing'\}`[^)]*\}, ro \? 'LIVE' : 'EDITING'\)/, 'corner label LIVE or EDITING');
+  assert.match(css, /\.stage #sbar \.smode\{flex:none;/, 'the corner label has a fixed style');
+  assert.doesNotMatch(css, /\.smode[^{]*\{[^}]*animation/, 'the corner label never blinks');
+  // Tile text stays white with an outline at any level and scales with the density (AC, Dec 13).
+  assert.match(css, /\.stiles\{--tile-w:calc\(46px \* var\(--ui-scale,1\)\);/, 'tiles scale with the density');
+  assert.match(css, /\.stile :is\(b,em\)\{[^}]*color:#fff;\s*text-shadow:calc\(var\(--o\) \* -1\) 0 0 #000,/, 'tile text white with an 8-way outline');
+  assert.match(css, /\.stile b\{font:800 calc\(16px \* var\(--ui-scale,1\)\)/, 'channel number large for the tile');
+  assert.match(css, /\.stile em\{font:700 calc\(13px \* var\(--ui-scale,1\)\)/, 'level large for the tile');
+  // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
+  assert.match(app, /edit: \[\['programmer', 'PROGRAMMER'\], \['library', 'PLAYBACK'\], \['stage', 'STAGE'\], \['talent', 'TALENT'\], \['groups', 'GROUPS'\], \['palettes', 'PALETTES'\], \['bus', 'FX'\]\]/, 'EDIT tab order');
+  assert.match(app, /run: \[\['playback', 'PLAYBACK'\], \['stage', 'STAGE'\]/, 'STAGE second in RUN');
   assert.match(stageJs, /if \(!e\.detail\) return fallbackId;/, 'a keyboard click keeps the focused fixture');
   assert.match(css, /\.smap \.fx span\{max-width:100%;/, 'a stage label stays inside its fixture');
   assert.match(stageJs, /layoutPick \|\| \(placedIn\(S\)\.length \|\| S\.fixtures\.length <= DENSE_FIXTURES \? 'plan' : 'groups'\)/, 'a big rig with nothing placed opens on GROUPS');

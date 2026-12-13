@@ -140,7 +140,13 @@ export function printCommand(show, cmd, ctx = {}) {
     case 'redo': return 'REDO';
     case 'label': return `LABEL ${objectText(show, cmd.kind, cmd.id)} ${cmd.name}`;
     // Setup edits (CONFIG, TRIGGERS, PATCH, KIOSKS pages): what changed, not the command's JSON.
-    case 'place': { const n = Object.keys(cmd.positions || {}).length; return `PLACE ${n} FIXTURE${n === 1 ? '' : 'S'}`; }
+    // One fixture at x y, or fixtures off the plan, print as the line that types them; a whole rig (FROM VIEWER) as a count.
+    case 'place': {
+      const ids = Object.keys(cmd.positions || {}), vals = Object.values(cmd.positions || {});
+      if (ids.length === 1 && vals[0]) return `${printTargets(show, [`fix:${ids[0]}`])} PLACE ${fmt(vals[0].x)} ${fmt(vals[0].y)}`;
+      if (ids.length && ids.length <= 40 && vals.every(v => v === null)) return `${printTargets(show, ids.map(f => `fix:${f}`))} PLACE OFF`;
+      return `PLACE ${ids.length} FIXTURE${ids.length === 1 ? '' : 'S'}`;
+    }
     case 'recipe': return `${cmd.recipe === null ? 'DELETE' : 'SAVE'} RECIPE ${cmd.id}`;
     case 'config': return `SETUP ${String(cmd.section).toUpperCase()}${cmd.key != null ? ` ${[cmd.key].flat().join(' ').toUpperCase()}` : ''}${cmd.value === null ? ' DELETE' : ''}`;
     case 'fields': return `${objectText(show, cmd.kind, cmd.id)} ${cmd.kind === 'fx' ? fxFieldsText(show, cmd.set) : fieldsText(cmd.set)}`.trim();

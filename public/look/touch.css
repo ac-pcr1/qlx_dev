@@ -80,7 +80,7 @@
   #cmd .cmdinfo{gap:10px}
   #help .helpbody{columns:1}
   #help .helphd{flex-wrap:wrap}
-  .smap .fx{width:52px}
+  .smap .fx{width:calc(52px * var(--ui-scale,1))}
 }
 
 /* ---------- phone view (phone.js) ---------- */

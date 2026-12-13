@@ -6,8 +6,9 @@
 // same parser as the terminal CLI (POST /api/cmd). The server prints each command back as the line it stands for,
 // and the bar shows it, so a button reads the same as typing it.
 //
-// RUN: PLAYBACK, STAGE, DECK. Typing on RUN pages goes into MANUAL.
-// EDIT: PROGRAMMER, LIBRARY (looks, overlays, FX), GROUPS, PALETTES, STAGE. Typing goes into the PROGRAMMER.
+// RUN: PLAYBACK, STAGE, DECK. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only monitor.
+// EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus).
+//   Typing goes into the PROGRAMMER. STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
 // SETUP (the shared Setup PIN): CONFIG, TRIGGERS, TSL, PATCH. Nothing else asks for the PIN.
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -280,7 +281,7 @@
   };
   const NAV = {
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
     setup: [['config', 'CONFIG'], ['outputs', 'OUTPUTS'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW'], ['locations', 'LOCATIONS']],
   };
   // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
