@@ -236,7 +236,7 @@ test('server: export, IMPORT behind the Setup PIN (read, review, apply), history
     assert.ok(ap.body.kept, 'a copy was kept before the import');
     assert.ok(s.engine.show.fixtures.n1);
     const hist = (await (await fetch(`${base}/api/show/history`)).json()).items;
-    assert.ok(hist.some(h => /before import/.test(h.why)));
+    assert.ok(hist.some(h => h.file === ap.body.kept), 'the copy kept before the import (or the same show already there) is listed');
     const back = await post('/api/show/restore', { file: ap.body.kept }, key);
     assert.equal(back.body.ok, true, back.body.message);
     assert.equal(s.engine.show.fixtures.n1, undefined, 'RESTORE put the show back as it was');
@@ -291,6 +291,90 @@ test('server: OPEN SHOW takes a QLX show file (read, preview, take); IMPORT take
     assert.equal(lib.body.ok, true, lib.body.message);
     assert.equal((await post('/api/show/open', { id: lib.body.id }, key)).body.savedAs, 'keep-me', 'opened from the shows folder: SAVE writes back there');
     assert.equal((await post('/api/show/open/read', { file: '../show' }, key)).body.ok, false, 'only shows in the shows folder');
+  } finally { await s.close(); }
+});
+
+test('server: HISTORY rows name the file, its full path, AUTOSAVE / SAVE / COPY and the show each copy was of', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-hist-'));
+  const showFile = path.join(tmp, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  // A copy from before the index (no record): its show name is read from the file.
+  const histDir = path.join(tmp, 'show.history');
+  fs.mkdirSync(histDir);
+  const old = JSON.parse(fs.readFileSync(showFile, 'utf8')); old.name = 'Older show';
+  fs.writeFileSync(path.join(histDir, '2026-01-02T03-04-05-006Z__auto.qlx.json'), JSON.stringify(old));
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
+  try {
+    const base = `http://127.0.0.1:${s.port}`;
+    const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+    const get = async () => (await fetch(`${base}/api/show/history`)).json();
+    const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
+    // QLX start kept one copy; nothing new until the show changes.
+    const h0 = await get();
+    assert.deepEqual(h0.items.filter(x => x.recorded).map(x => x.why), ['qlx start']);
+    assert.equal((await post('/api/cmd', { client: 'h', mode: 'edit', line: 'LABEL LOOK day DAY TWO' })).body.ok, true);
+    const sa = await post('/api/show/saveas', { name: 'Studio A' });
+    assert.equal(sa.body.ok, true, sa.body.message);
+    // OPEN another show: the outgoing one (Studio A) is copied first, so the list now holds two shows.
+    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8')); other.name = 'Other show';
+    const read = await post('/api/show/open/read', { name: 'other.qlx.json', data: Buffer.from(JSON.stringify(other)).toString('base64') }, key);
+    const take = await post('/api/show/open', { id: read.body.id }, key);
+    assert.equal(take.body.ok, true, take.body.message);
+    const h = await get();
+    assert.equal(h.dir, path.resolve(histDir));
+    assert.equal(h.showFile, path.resolve(showFile));
+    assert.equal(h.current.show, 'Other show');
+    const by = f => h.items.find(x => x.file === f);
+    const saved = h.items.find(x => x.kind === 'save');
+    assert.ok(saved, 'SAVE AS kept a copy');
+    assert.equal(saved.path, path.join(path.resolve(histDir), saved.file));
+    assert.equal(saved.show, 'Sample studio');
+    assert.equal(saved.why, 'saved as studio a');
+    assert.equal(saved.savedAs, 'studio-a');
+    assert.equal(saved.recorded, true);
+    assert.equal(saved.showFile, path.resolve(showFile));
+    const before = by(take.body.kept);
+    assert.equal(before.file, saved.file, 'OPEN right after SAVE AS: the show is the same as the newest copy, so no second copy');
+    assert.equal(before.savedAs, 'studio-a', 'recorded when the copy was made, not read later');
+    assert.equal(before.current, false, 'a copy of another show');
+    const legacy = by('2026-01-02T03-04-05-006Z__auto.qlx.json');
+    assert.equal(legacy.kind, 'autosave');
+    assert.equal(legacy.recorded, false);
+    assert.equal(legacy.show, 'Older show');
+    assert.equal(legacy.current, false);
+    // index.json is not a copy and can't be downloaded or restored.
+    assert.ok(fs.existsSync(path.join(histDir, 'index.json')));
+    assert.ok(!h.items.some(x => x.file === 'index.json'));
+    assert.equal((await post('/api/show/restore', { file: 'index.json' }, key)).body.ok, false);
+    // Edits to the live show: AUTOSAVE copies of it count as THIS SHOW.
+    await post('/api/show/saveas', { name: 'Other show' });
+    const h2 = await get();
+    assert.ok(h2.items.filter(x => x.current).every(x => x.savedAs === 'other-show' || (!x.savedAs && x.show === 'Other show')));
+    assert.ok(h2.items.some(x => x.current) && h2.items.some(x => !x.current));
+  } finally { await s.close(); }
+});
+
+test('server: HISTORY skips copies of an unchanged show and folds a burst of SAVEs; edits are left to UNDO', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-hist2-'));
+  const showFile = path.join(tmp, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
+  try {
+    const base = `http://127.0.0.1:${s.port}`;
+    const post = async (p, body) => (await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+    const files = () => fs.readdirSync(path.join(tmp, 'show.history')).filter(f => f.endsWith('.qlx.json'));
+    assert.equal(files().length, 1, 'one copy at QLX start');
+    for (let i = 0; i < 6; i++) assert.equal((await post('/api/show/save', {})).ok, true);
+    assert.equal(files().length, 1, 'six SAVEs of an unchanged show: no new copies');
+    for (const name of ['A', 'B', 'C']) assert.equal((await post('/api/cmd', { client: 'h', mode: 'edit', line: `LABEL LOOK day ${name}` })).ok, true);
+    assert.equal(files().length, 1, 'edits make no copies (UNDO has them)');
+    assert.equal(s.engine.undoInfo().steps, 3);
+    await post('/api/show/save', {});
+    await post('/api/cmd', { client: 'h', mode: 'edit', line: 'LABEL LOOK day D' });
+    const last = await post('/api/show/save', {});
+    const now = files();
+    assert.equal(now.length, 2, 'two SAVEs seconds apart: one copy, the later show');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'show.history', last.kept), 'utf8')).looks.day.name, 'D');
   } finally { await s.close(); }
 });
 

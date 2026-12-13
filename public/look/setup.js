@@ -1202,7 +1202,7 @@
   const fmtSavedAt = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const redrawShow = page('show', async root => {
     const doc = await Q.loadDoc();
-    const hist = (await Q.call('GET', '/api/show/history')).items || [];
+    const hist = await Q.call('GET', '/api/show/history');
     const sv = await Q.call('GET', '/api/show/saved');
     const spaces = Object.entries(doc.spaces || {}).filter(([id]) => !id.startsWith('_'));
     const presets = Object.entries(doc.presets || {}).filter(([id]) => !id.startsWith('_'));
@@ -1541,20 +1541,46 @@
           h('button', { disabled: wizBusy, onclick: closeWizardPage }, 'CLOSE'))) : null);
 
     // ---- THIS SHOW / HISTORY ----
-    const history = h('div', { class: 'panel showhist' }, h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'HISTORY'), h('span', { class: 'count' }, `${hist.length} COPIES`)),
-        h('p', { class: 'dim m' }, 'COPIES ON SAVE AND BEFORE EDITS, OPENS, IMPORTS, RESTORES: LAST 100. NAMED VERSIONS KEPT.'),
-        h('div', { class: 'histlist' }, h('table', { class: 't' }, hist.length ? [...hist.filter(x => x.named), ...hist.filter(x => !x.named)].map(x => h('tr', { class: x.named ? 'named' : '' },
-          h('td', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : x.file),
-          h('td', { class: x.named ? '' : 'dim' }, x.named ? h('b', {}, String(x.why || '').toUpperCase()) : String(x.why || '').toUpperCase(), x.named ? h('span', { class: 'tag', style: { marginLeft: '6px' } }, 'VERSION') : null), h('td', { class: 'dim m' }, fmtSize(x.size)),
+    // Each copy: when, AUTOSAVE / SAVE / COPY / VERSION and why, the show it was a copy of, its file name and full path.
+    // THIS SHOW: only copies of the live show (the list can hold copies of other shows opened here).
+    const histOnly = sessionStorage.getItem('qlx.hist.only') === '1';
+    const histAll = hist.items || [];
+    const histRows = histOnly ? histAll.filter(x => x.current) : histAll;
+    const KIND = { autosave: 'AUTOSAVE', save: 'SAVE', copy: 'COPY', version: 'VERSION' };
+    const histWhy = x => {
+      const w = String(x.why || '').toUpperCase();
+      return x.kind === 'autosave' ? 'BEFORE EDIT' : x.kind === 'save' ? w.replace(/^SAVED( AS)?\s*/, m => (m.trim() === 'SAVED AS' ? 'AS ' : '')) : w;
+    };
+    const histShow = x => h('td', { class: 'hshow' + (x.current ? '' : ' other') },
+      h('div', {}, String(x.show || '—').toUpperCase(), x.current ? null : h('span', { class: 'tag', style: { marginLeft: '6px' } }, 'OTHER SHOW')),
+      x.savedAs ? h('div', { class: 'dim m' }, `shows/${x.savedAs}.qlx.json`) : null,
+      x.recorded ? null : h('div', { class: 'dim m', title: 'NO RECORD AT COPY TIME: NAME READ FROM THE FILE' }, 'NAME FROM FILE'));
+    const filterBtn = (on, label) => h('button', { class: histOnly === on ? 'sel' : '', onclick: () => { sessionStorage.setItem('qlx.hist.only', on ? '1' : '0'); redrawShow(); } }, label);
+    const history = h('div', { class: 'panel showhist' }, h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'HISTORY'),
+        h('span', { class: 'count' }, histOnly ? `${histRows.length} OF ${histAll.length} COPIES` : `${histAll.length} COPIES`),
+        h('span', { class: 'seg histfilter' }, filterBtn(false, 'ALL'), filterBtn(true, 'THIS SHOW'))),
+        h('p', { class: 'dim m' }, 'COPIES OF THE LIVE SHOW FILE: ON SAVE, AT QLX START, BEFORE OPEN, IMPORT, RESTORE, NEW SHOW, A BIG DELETE. NONE WHEN THE SHOW IS UNCHANGED. EDITS: UNDO (50 STEPS, UNTIL RESTART). LAST 100. NAMED VERSIONS KEPT.'),
+        hist.showFile ? h('p', { class: 'dim m histpath' }, `SHOW FILE ${hist.showFile}`, h('br'), `HISTORY ${hist.dir}`) : null,
+        h('div', { class: 'histlist' }, h('table', { class: 't' },
+          histRows.length ? [h('tr', {}, h('th', {}, 'TIME'), h('th', {}, 'TYPE'), h('th', {}, 'SHOW'), h('th', {}, 'FILE'), h('th', {}, 'SIZE'), h('th', {})),
+            ...[...histRows.filter(x => x.named), ...histRows.filter(x => !x.named)].map(x => h('tr', { class: [x.named ? 'named' : '', 'k-' + (x.kind || 'copy')].join(' ').trim() },
+          h('td', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'),
+          h('td', { class: 'htype' }, h('span', { class: 'tag k-' + (x.kind || 'copy') }, KIND[x.kind] || 'COPY'),
+            h('span', { class: x.named ? '' : 'dim', style: { marginLeft: '6px' } }, x.named ? h('b', {}, histWhy(x)) : histWhy(x))),
+          histShow(x),
+          h('td', { class: 'hfile m' }, h('div', { class: 'sel' }, x.file), x.path ? h('div', { class: 'dim sel', title: x.path }, x.path) : null),
+          h('td', { class: 'dim m' }, fmtSize(x.size)),
           h('td', { class: 'acts' }, Q.more(x.file, [
             { label: 'DOWNLOAD COPY', run: () => { location.href = `/api/show/copy?file=${encodeURIComponent(x.file)}`; } },
+            { label: 'COPY PATH', run: async () => { try { await navigator.clipboard.writeText(x.path || x.file); Q.toast('PATH COPIED'); } catch { Q.toast(x.path || x.file); } } },
             { label: x.named ? 'OPEN THIS VERSION…' : 'RESTORE…', danger: true, run: async () => {
-              if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.at ? new Date(x.at).toLocaleString() : 'this copy'}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
+              const of = x.show ? ` (${String(x.show).toUpperCase()})` : '';
+              if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()}${of} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.file}${of}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
               const r = await Q.call('POST', '/api/show/restore', { file: x.file });
               Q.actionResult(x.named ? 'OPEN SHOW VERSION' : 'RESTORE SHOW COPY', r);
               if (!r.ok) return Q.toast(r.message, true);
               Q.toast(r.message); Q.doc = null; redrawShow();
-            } }])))) : [h('tr', {}, h('td', { class: 'dim m' }, 'NO COPIES YET'))])));
+            } }]))))] : [h('tr', {}, h('td', { class: 'dim m' }, histOnly && histAll.length ? 'NO COPIES OF THIS SHOW' : 'NO COPIES YET'))])));
 
     const openImport = () => {
       const importPreview = imp && impFile

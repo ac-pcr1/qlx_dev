@@ -964,8 +964,12 @@
   // one). SAVE (AC, Dec 6): write the show where it is saved: the show file, and its shows-folder file after SAVE AS or
   // OPEN from there; a copy goes to HISTORY. SAVE AS (AC, Dec 13): a name and a place, as in any app.
   const keepSaved = r => { if (Q.state) Q.state.saved = { ...(Q.state.saved || {}), at: r.at, ok: true, message: null, rev: r.rev, pending: r.pending, savedAs: r.savedAs, savedAt: r.savedAt }; };
+  // One SAVE at a time: a double press or a held Ctrl+S sends one.
+  let saving = false;
   Q.saveShow = async () => {
-    const r = await Q.call('POST', '/api/show/save');
+    if (saving) return;
+    saving = true;
+    let r; try { r = await Q.call('POST', '/api/show/save'); } finally { saving = false; }
     Q.actionResult('SAVE SHOW', r);
     if (!r.ok) return Q.toast(r.message || 'NOT SAVED', true);
     keepSaved(r);
@@ -1018,7 +1022,7 @@
   };
   addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
-    e.preventDefault(); if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
+    e.preventDefault(); if (e.repeat) return; if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
   });
   Q.lock = (msg) => {
     if (Q.setupKey) Q.call('POST', '/api/setup/lock', {}).catch(() => {});

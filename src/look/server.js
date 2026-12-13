@@ -137,9 +137,18 @@ export async function startLookServer(opts = {}) {
   const instance = crypto.randomUUID();
   const libraryRevision = () => `${instance}:${showSeq}`;
   let tlsInfo = null, secure = null, tlsError = null;   // HTTPS (opts.https)
-  // Show history: the show as it was before an edit (at most one copy a minute) and before every IMPORT and RESTORE,
-  // in <show>.history/, newest 100 kept. RESTORE puts one back, keeping a copy of what it replaces.
+  // Show history: copies of the show at points worth going back to (see snapshot()), in <show>.history/, newest 100
+  // kept. RESTORE puts one back, keeping a copy of what it replaces.
   const histDir = `${base}.history`;
+  // <show>.history/index.json: per copy, the show it was a copy of ({ show, savedAs, showFile }), written at copy time.
+  const histIndex = path.join(histDir, 'index.json');
+  const readHistIndex = () => { const x = readJson(histIndex); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
+  // Copies made before the index: the show name read from the copy itself (once; copies never change).
+  const histNameCache = new Map();
+  const nameInCopy = f => {
+    if (!histNameCache.has(f)) { const d = readJson(path.join(histDir, f)); histNameCache.set(f, d && typeof d.name === 'string' ? d.name : null); }
+    return histNameCache.get(f);
+  };
   // Show chip: vN is the revision at the last SAVE. Edits since then are pending, shown as +N (amber text).
   const revPath = `${base}.rev.json`;
   const loadedRev = readJson(revPath);
@@ -175,36 +184,78 @@ export async function startLookServer(opts = {}) {
     lastState = -1;
     return { ok: true, message: name ? `SAVED: ${name.toUpperCase()}` : 'SAVED', file: showPath, savedTo: name ? path.join(libDir, `${name}.qlx.json`) : showPath, ...saveInfo, kept };
   };
-  let lastDoc = loaded.doc, lastSnap = 0;
+  let lastDoc = loaded.doc;
   // The show's identity for a pair: new on every change here, the leader's after this copy takes the leader's show.
   let docTag = crypto.randomUUID();
-  // A named version (SAVE AS) ends .named.qlx.json and is never pruned; the rest keep the newest 100.
-  const snapshot = (doc, why = 'auto', named = false) => {
+  // A named version ends .named.qlx.json and is never pruned; the rest keep the newest 100.
+  // Copies only at points worth going back to (AC, Dec 13): SAVE, SAVE AS, OPEN, IMPORT, RESTORE, NEW SHOW, a pair copy,
+  // QLX start (one a session: UNDO is lost on restart) and before a big delete. Edit-by-edit steps are UNDO's.
+  // No copy when the show is the same as the newest copy (that copy's name is returned). A burst (same reason within
+  // BURST_MS): repeated SAVEs keep the last (the newest copy is replaced), other reasons keep the first.
+  const BURST_MS = 5000;
+  const docHash = doc => crypto.createHash('sha1').update(JSON.stringify(doc)).digest('hex');
+  const stampOf = f => Date.parse(f.split('__')[0].replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, '$1T$2:$3:$4.$5Z')) || 0;
+  const whyOf = f => (f.replace(/(\.named)?\.qlx\.json$/, '').split('__')[1] || '');
+  const snapshot = (doc, why = 'copy', named = false) => {
     if (!doc) return null;
     try {
       fs.mkdirSync(histDir, { recursive: true });
-      const f = `${new Date().toISOString().replace(/[:.]/g, '-')}__${String(why).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'copy'}${named ? '.named' : ''}.qlx.json`;
+      const slug = String(why).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'copy';
+      const idx = readHistIndex(), hash = docHash(doc);
+      const copies = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json') && !x.endsWith('.named.qlx.json')).sort();
+      const newest = copies.at(-1);
+      if (newest && !named) {
+        let h = idx[newest]?.hash;
+        if (!h) { const d = readJson(path.join(histDir, newest)); h = d ? docHash(d) : null; }
+        if (h === hash) return newest;
+        if (whyOf(newest) === slug && Date.now() - stampOf(newest) < BURST_MS) {
+          if (!/^saved/.test(slug)) return newest;
+          fs.unlinkSync(path.join(histDir, newest)); copies.pop(); delete idx[newest];
+        }
+      }
+      const f = `${new Date().toISOString().replace(/[:.]/g, '-')}__${slug}${named ? '.named' : ''}.qlx.json`;
       writeJsonAtomic(path.join(histDir, f), doc);
-      lastSnap = Date.now();
-      const all = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json') && !x.endsWith('.named.qlx.json')).sort();
-      for (const old of all.slice(0, Math.max(0, all.length - 100))) fs.unlinkSync(path.join(histDir, old));
+      if (!named) copies.push(f);
+      for (const old of copies.slice(0, Math.max(0, copies.length - 100))) fs.unlinkSync(path.join(histDir, old));
+      // Which show this was a copy of, recorded now: the list can hold copies of several shows (OPEN, IMPORT, RESTORE
+      // and NEW SHOW all keep the outgoing show here). The copy itself is the show exactly as it was.
+      idx[f] = { show: doc.name ?? null, savedAs: revInfo.name || null, showFile: path.resolve(showPath), hash };
+      const have = new Set(fs.readdirSync(histDir));
+      for (const k of Object.keys(idx)) if (!have.has(k)) delete idx[k];
+      try { writeJsonAtomic(histIndex, idx); } catch (e) { warn(`History index not saved: ${e.message}`); }
       return f;
     } catch (e) { warn(`History copy not saved: ${e.message}`); return null; }
   };
+  // A big delete: an edit that takes 10 or more fixtures, looks, presets, overlays, FX or groups out of the show.
+  const BIG_DELETE = 10;
+  const removedBy = (a, b) => ['fixtures', 'looks', 'presets', 'overlays', 'fx', 'groups']
+    .reduce((n, k) => n + Object.keys(a?.[k] || {}).filter(id => !(b?.[k] && id in b[k])).length, 0);
   // Remote locations for show files (src/look/locations.js): S3, Google Drive, OneDrive, Dropbox, folders. Config and
   // sign-in tokens beside the data folder (or the show). opts.locations: false (off), a Locations, or its options.
   const locations = opts.locations === false ? null : opts.locations instanceof Locations ? opts.locations
     : new Locations({ dir: opts.data || path.dirname(showPath), log, warn, ...(opts.locations || {}) });
   const histFile = f => (typeof f === 'string' && /^[\w.-]+\.qlx\.json$/.test(f) && fs.existsSync(path.join(histDir, f)) ? f : null);
+  // kind: AUTOSAVE (before an edit, one a minute: older copies only, no longer made), SAVE (SAVE / SAVE AS), VERSION
+  // (named), COPY (QLX start, before OPEN, IMPORT, RESTORE, NEW SHOW, a pair copy, a big delete). show/savedAs: the show it was a copy of; recorded false = read from the copy.
+  // current: the same show as the live one (its shows-folder name when both have one, else its show name).
+  const sameShow = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
   const listHistory = () => {
     let all = [];
     try { all = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json')).sort().reverse(); } catch {}
+    const idx = readHistIndex(), dir = path.resolve(histDir);
+    const cur = { show: engine.doc?.name ?? null, savedAs: revInfo.name || null };
     return all.map(f => {
       const named = f.endsWith('.named.qlx.json');
       const [stamp, why = ''] = f.replace(/(\.named)?\.qlx\.json$/, '').split('__');
       const iso = stamp.replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, '$1T$2:$3:$4.$5Z');
       let size = 0; try { size = fs.statSync(path.join(histDir, f)).size; } catch {}
-      return { file: f, at: Date.parse(iso) || null, why: why.replace(/-/g, ' '), size, ...(named ? { named: true } : {}) };
+      const rec = idx[f] && typeof idx[f] === 'object' ? idx[f] : null;
+      const show = rec ? rec.show ?? null : nameInCopy(f), savedAs = rec?.savedAs || null;
+      const w = why.replace(/-/g, ' ');
+      const kind = named ? 'version' : w === 'auto' ? 'autosave' : /^saved\b/.test(w) ? 'save' : 'copy';
+      const current = savedAs && cur.savedAs ? sameShow(savedAs, cur.savedAs) : sameShow(show, cur.show);
+      return { file: f, path: path.join(dir, f), at: Date.parse(iso) || null, why: w, kind, size, show, savedAs,
+        showFile: rec?.showFile || null, recorded: !!rec, current, ...(named ? { named: true } : {}) };
     });
   };
   // IMPORT: a file read and waiting for review (by id), kept 30 minutes, five at most.
@@ -225,7 +276,7 @@ export async function startLookServer(opts = {}) {
     },
     onShowChange: (d, w) => {
       warnings = w;
-      if (lastDoc && lastDoc !== d && Date.now() - lastSnap > 60_000) snapshot(lastDoc, 'auto');
+      if (lastDoc && lastDoc !== d && removedBy(lastDoc, d) >= BIG_DELETE) snapshot(lastDoc, 'before big delete');
       lastDoc = d;
       revInfo.rev++; writeRev();
       try { writeJsonAtomic(showPath, d); saveInfo = { at: new Date().toISOString(), ok: true, message: null, ...revFields() }; }
@@ -233,6 +284,8 @@ export async function startLookServer(opts = {}) {
       showChanged();
     },
   });
+  // One copy a session, at start (skipped when the newest copy is the same show): UNDO doesn't survive a restart.
+  if (!isEmptyShow(engine.doc)) snapshot(engine.doc, 'qlx start');
   if (triggerLog) engine.log.push(...triggerLog.tail(engine.logSize));
   const saved = readJson(stateFile);
   const resumed = !!(saved && engine.loadState(saved));
@@ -869,7 +922,8 @@ export async function startLookServer(opts = {}) {
         groups: Object.keys(P.values || {}).filter(t => engine.show.groups[t]).map(t => engine.show.groups[t].number != null ? `GROUP ${engine.show.groups[t].number}` : `GROUP ${engine.show.groups[t].name}`) };
     },
     'GET /api/show/export': q => ({ download: { name: q.get('name') && libSlug(q.get('name')) ? `${libSlug(q.get('name'))}.qlx.json` : `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
-    'GET /api/show/history': () => ({ ok: true, items: listHistory() }),
+    'GET /api/show/history': () => ({ ok: true, dir: path.resolve(histDir), showFile: path.resolve(showPath), library: libDir,
+      current: { show: engine.doc?.name ?? null, savedAs: revInfo.name || null }, items: listHistory() }),
     // AUTOSAVE: every change is written to the show file as it is made (and uploaded by the store, when there is one).
     // SAVE: write the show where it is saved (the show file, and its shows-folder file after SAVE AS / OPEN), with a
     // quiet copy in HISTORY. SAVE AS: a name and a place: the shows folder (server), or this computer (the browser

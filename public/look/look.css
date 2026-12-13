@@ -779,6 +779,15 @@ dialog.show-io .iopick{gap:8px;margin-top:10px;flex-wrap:wrap}
 .impgo button{height:36px;padding:0 18px;font:700 11px var(--mono);letter-spacing:.08em}
 .histlist{max-height:calc(100vh - 420px);overflow:auto;margin-top:8px}
 .histlist td{font-size:11px;padding:4px 6px}
+.showhist .histfilter{margin-left:auto;display:inline-flex;gap:0}
+.showhist .histpath{word-break:break-all;margin-top:2px}
+.histlist th{font-size:10px;padding:2px 6px;text-align:left;color:var(--dim);font-weight:normal}
+.histlist td.hfile{max-width:46ch;word-break:break-all}
+.histlist td.hfile .sel{user-select:all}
+.histlist td.hshow.other{color:var(--dim)}
+.histlist .tag.k-autosave{color:var(--dim)}
+.histlist .tag.k-save{color:#cfe4ff;border-color:var(--sel)}
+.histlist .tag.k-version{color:#cfe4ff;border-color:var(--sel);background:#12263d}
 @media (max-width:1100px){.showpage-grid{grid-template-columns:1fr}}
 /* SETUP > KIOSKS: list and preview (left), editor (right) */
 .kioskpage{display:grid;grid-template-columns:minmax(360px,520px) minmax(0,1fr);gap:12px;align-items:start}

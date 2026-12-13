@@ -417,7 +417,7 @@ test('SETUP > SHOW: AUTOSAVE status, SAVE writes where the show is saved, SAVE A
   const r = await post('/api/show/save', {});
   assert.equal(r.body.ok, true);
   assert.ok(Date.parse(r.body.at) >= Date.parse(before.at || 0));
-  assert.match(r.body.kept, /__saved\.qlx\.json$/, 'SAVE NOW keeps a copy in HISTORY');
+  assert.ok(r.body.kept, 'SAVE names the copy in HISTORY (here the same show as the newest copy: no new one)');
   assert.ok((await get('/api/look')).body.state.saved.ok, 'the live state carries the save time');
   assert.equal(before.autosave.on, true, 'AUTOSAVE is reported');
   assert.equal(before.autosave.remote, null, 'no remote location unless a store is configured');

@@ -777,8 +777,12 @@ looks, overlays and FX it lists (and optionally ALL OFF), nothing else. No menus
   ids are show-wide channel numbers), and the show checker's errors; APPLY stays off until the show would load.
   MERGE adds and updates; UPDATE SPACE also removes from the imported space what the file no longer has (re-importing an
   updated Eos show); REPLACE SHOW is for whole QLX shows and station files.
-- **History**: a copy before edits (at most one a minute) and before every import and restore, newest 100 kept in
-  `<show>.history/`. RESTORE puts one back and keeps a copy of what it replaced.
+- **History**: copies at points worth going back to: SAVE / SAVE AS, QLX start (once a session), and before OPEN,
+  IMPORT, RESTORE, NEW SHOW, a pair copy and a big delete (10+ items). No copy when the show is the same as the newest
+  copy; repeated SAVEs within 5 s keep one. Edit-by-edit steps are UNDO's (50 steps, in memory until restart). Newest
+  100 kept in `<show>.history/`; `index.json` there records which show each copy was of (name, shows-folder name, show
+  file). Each row shows its file name and full path; ALL / THIS SHOW filters the list. RESTORE puts one back and keeps a
+  copy of what it replaced.
 
 `tools/eos-import.js` (the command line, station file + map) and the panel's IMPORT share one reader, `src/eos-ascii.js`.
 OSC on UDP 8000 (`/qlx/cmd "TAKE LOOK day"`), RossTalk `CMD <line>` on 7788.
