@@ -485,6 +485,8 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .stage #sbar .plantool:last-child{border-radius:0 5px 5px 0}
 .stage #sbar .slayout:has(.plantool) .seg button:last-child{border-radius:0}
 .stage #sbar .plantool.sel{border-style:solid;border-color:var(--sel);color:#cfe4ff;background:#12263d}
+.stage #sbar a.plantool{display:inline-flex;align-items:center;border:1px dashed var(--ln);text-decoration:none}
+.stage #sbar a.plantool:hover{border-style:solid;border-color:var(--sel);color:#cfe4ff}
 /* STAGE corner label (AC, Dec 13): LIVE in RUN (read-only monitor), EDITING in EDIT. Static: no blink, no motion. */
 .stage #sbar .smode{flex:none;padding:.2143rem .7143rem;border:1px solid;border-radius:4px;font:800 .8571rem/1.2 var(--mono);letter-spacing:.12em}
 .stage #sbar .smode.live{color:var(--program);background:var(--program-fill);border-color:var(--program)}

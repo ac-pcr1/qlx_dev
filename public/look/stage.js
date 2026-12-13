@@ -18,7 +18,17 @@
   // Every EDIT visit opens on PROG: a remembered NEXT (an after-TAKE preview) reads as live levels that never move.
   let view = 'stage', look = null, timer = null, prev = null, pending = null, leaving = false;
   let layoutPick = ['plan', 'groups', 'types'].includes(Q.store.get('qlx.stage.layout')) ? Q.store.get('qlx.stage.layout') : null;
-  let placing = false, viewerPack = null;
+  let placing = false, viewerPack = null, roomEd = false;
+  // ROOM opens the room builder in one named window, shared with the viewer's ROOM EDITOR link: a second click brings
+  // it forward (no reload, unsaved plan edits kept).
+  function openWin(href, name) {
+    const w = window.open('', name);
+    if (!w) { location.href = href; return; }
+    let blank = true;
+    try { blank = w.location.href === 'about:blank'; } catch { blank = false; }
+    if (blank) w.location.href = href;
+    w.focus();
+  }
   const folded = new Set((() => { try { return JSON.parse(Q.store.get('qlx.stage.fold') || '[]'); } catch { return []; } })());
   const previewKey = S => JSON.stringify([S?.id, look, Q.show?.seq]);
   const up = s => String(s ?? '').toUpperCase();
@@ -318,7 +328,12 @@
         h('div', { id: 'stagebody' }, h('div', { class: 'smap', id: 'smap' }), h('div', { class: 'stiles', id: 'stiles' }))));
       leaving = false;
       clearInterval(timer); timer = setInterval(fetchNext, 400);
-      Q.call('GET', '/api/viewer').then(r => { const pack = r?.ok && r.pack?.fixtures && !r.pack.problems?.length ? r.pack : null; if (pack?.name !== viewerPack?.name) { viewerPack = pack; Q.render(); } }).catch(() => {});
+      Q.call('GET', '/api/viewer').then(r => {
+        const pack = r?.ok && r.pack?.fixtures && !r.pack.problems?.length ? r.pack : null;
+        // ROOM: the room builder ships with the viewer add-on only (never in -core, where /api/viewer is VIEWER OFF).
+        const ed = !!(r?.ok && r.room && !r.glbOnly);
+        if (pack?.name !== viewerPack?.name || ed !== roomEd) { viewerPack = pack; roomEd = ed; Q.render(); }
+      }).catch(() => {});
     },
     // A forced re-render calls leave() and mount() in one go; only a real page change goes back to STAGE.
     leave() {
@@ -337,7 +352,7 @@
       if (v === 'next' && prev?.key !== previewKey(S)) fetchNext();
       const layout = layoutOf(S), placedCount = placedIn(S).length;
       // Only rebuild the bar when what it shows changes, never on a level tick (it holds two dropdowns).
-      const bar = $('#sbar'), sig = `${S.id}|${v}|${look}|${Q.show.seq}|${Q.selMode}|${layout}|${placing}|${Q.mode}|${placedCount}|${viewerPack?.name ?? ''}`;
+      const bar = $('#sbar'), sig = `${S.id}|${v}|${look}|${Q.show.seq}|${Q.selMode}|${layout}|${placing}|${Q.mode}|${placedCount}|${viewerPack?.name ?? ''}|${roomEd}`;
       if (bar.dataset.sig !== sig) {
         bar.dataset.sig = sig;
         const seg = (items, current, onPick) => h('div', { class: 'seg' }, items.map(([id, l, t]) =>
@@ -365,7 +380,8 @@
               placing = !placing; Q.feedback(placing ? 'STAGE · PLACE FIXTURES' : 'STAGE · PLACING DONE'); Q.render();
             } }, placing ? 'DONE' : 'PLACE') : null,
             placing && viewerPack ? h('button', { class: 'plantool', title: 'Place fixtures where the viewer pack hangs them, seen from above', onclick: () => placeFromViewer(S) }, 'FROM VIEWER') : null,
-            placing && placedCount ? h('button', { class: 'plantool', title: 'Take every fixture in this space off the plan', onclick: () => clearPlan(S) }, 'CLEAR PLAN') : null),
+            placing && placedCount ? h('button', { class: 'plantool', title: 'Take every fixture in this space off the plan', onclick: () => clearPlan(S) }, 'CLEAR PLAN') : null,
+            Q.mode === 'edit' && roomEd ? h('a', { class: 'btn plantool', id: 'roomed', href: '/viewer/room/editor/', target: 'qlx-room', title: 'Room builder (viewer add-on). SAVE TO QLX needs the Setup PIN', onclick: e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openWin('/viewer/room/editor/', 'qlx-room'); } }, 'ROOM') : null),
           ro ? null : Q.selModes(),
           h('span', { class: 'dim m fixn' }, layout === 'plan' && (placedCount || placing) ? `${placedCount}/${S.fixtures.length} PLACED` : `${S.fixtures.length} FIXTURES`),
           // Static corner label: which STAGE this is. Never blinks, never moves.
