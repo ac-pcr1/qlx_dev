@@ -30,6 +30,7 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 .stat-slot.ghost{opacity:.55}
 .stat-slot.on{color:var(--live);border-color:#3f6b52}
 .stat-slot.warn{color:var(--warn);border-color:#6f5a3f}
+.stat-slot.pairchip{cursor:pointer;background:none;font:700 9px/1.25 var(--mono);max-width:16em}
 .stat-slot.air{color:var(--air);border-color:#6b3a38}
 .stat-slot.progchip{display:inline-flex;align-items:center;gap:2px;max-width:14em;padding:0}
 #chrome #top #nav.view-links button{overflow:visible;text-overflow:clip}

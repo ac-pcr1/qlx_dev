@@ -107,6 +107,10 @@ export class SacnOutput {
     this.onError = onError;
     this.onPacket = onPacket;   // (buf) => {}: every packet as sent (the sACN monitor's view of this box's own output)
     this.last = null;
+    // Redundant pair (src/look/pair.js): a follower sends at priorityOffset below the show's priority; a copy that is
+    // still syncing holds (sends nothing) so it never puts its own stale levels on the wire.
+    this.priorityOffset = 0;
+    this.hold = false;
     if (socket) this.sock = socket;
     else {
       this.sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -135,13 +139,15 @@ export class SacnOutput {
   tick() {
     const frames = this.frame();
     this.last = frames;
+    if (this.hold) return frames;
     this._refreshMulticast();
     this.stats.frames++;
+    const pri = p => (this.priorityOffset && p != null ? Math.max(0, p - this.priorityOffset) : p);
     for (const S of Object.values(this.show.spaces)) {
       const sync = S.sync || 0;
       for (const [u, data] of Object.entries(frames[S.id] || {})) {
         this.seq[u] = ((this.seq[u] ?? -1) + 1) & 0xff;
-        this._send(buildPacket({ cid: this.cid, sourceName: this.sourceName, priority: S.universes[u].priority, sequence: this.seq[u], universe: +u, data, syncAddress: sync }), +u);
+        this._send(buildPacket({ cid: this.cid, sourceName: this.sourceName, priority: pri(S.universes[u].priority), sequence: this.seq[u], universe: +u, data, syncAddress: sync }), +u);
       }
       if (sync) {
         this.syncSeq[sync] = ((this.syncSeq[sync] ?? -1) + 1) & 0xff;

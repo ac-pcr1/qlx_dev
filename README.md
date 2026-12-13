@@ -281,6 +281,24 @@ node src/server.js --node=B --peer=http://LX-A:8080
   and check that on the real nodes, since this prototype has not been tested on them.
 - **Eos capture** stays as a tool: Looks & history > Capture from Eos still records a cue from Eos as a look.
 
+### Look server pair (SETUP > PAIR)
+
+The look server (`npm run look`, the desktop app, the SEA build) pairs the same way, set up in the panel:
+SETUP > PAIR, behind the Setup PIN. Steps: NODE (A primary, B backup), PEER (the other copy's address and a shared
+pair key: NEW KEY on one copy, paste it on the other, TEST LINK), TIMING (failover 1500 ms, poll 200 ms, backup sACN
+10 below the show priority), APPLY. Settings are per machine in `<show>.pair.json` beside the show, never in the
+show file, and take effect at once (no restart; a running copy keeps its output while it pairs). The top bar shows
+`A LEAD · B OK` / `B FOLLOW · A OK`; SETUP > PAIR shows the link and has HAND OVER and UNPAIR.
+
+- The follower takes the leader's show (its own goes to SHOW > HISTORY first) and its live state every poll.
+- Panel, CLI, deck and kiosk commands on the follower run on the leader. A RossTalk line,
+  closure or OSC packet both copies receive runs once.
+- Imports and other whole-show changes are refused on the follower: make them on the leader.
+- The link is plain HTTP with the pair key in a header (`x-qlx-pair`). Keep it on the lighting network.
+- Each copy keeps its own Setup PIN; fades and FX timing assume both clocks are in step (NTP).
+- `--node=A|B --peer=host[:port] --pair-key=…` (or `QLX_PAIR_KEY`) start a copy paired from the command line
+  (headless, Docker); SETUP > PAIR is then read-only.
+
 ## Control room: tally, key feedback, status and the trigger log
 
 The controller sends its state back out, so the control room sees what is live without asking the lighting position.

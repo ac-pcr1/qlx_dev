@@ -67,10 +67,11 @@ export class LookEngine {
   // ---- state ----
   rt(space) { return this.runtime.spaces[space]; }
   state() { return structuredClone(this.runtime); }
-  // Take over a saved or replicated state (a restart, or the standby taking the lead). Stale records are refused.
-  loadState(st) {
+  // Take over a saved or replicated state (a restart, or the standby taking the lead). Stale records are refused,
+  // unless force (a follower copying its leader: the leader's state wins whatever this copy's own seq says).
+  loadState(st, { force = false } = {}) {
     if (!st || typeof st !== 'object' || !st.spaces) return false;
-    if ((st.seq ?? 0) < this.runtime.seq) return false;
+    if (!force && (st.seq ?? 0) < this.runtime.seq) return false;
     const next = { seq: st.seq ?? 0, spaces: {} };
     for (const id of Object.keys(this.show.spaces)) next.spaces[id] = { ...blankSpace(), ...(st.spaces[id] || {}) };
     this.runtime = structuredClone(next);
