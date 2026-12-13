@@ -1358,14 +1358,14 @@
       save: () => saveShowField('location', { venue: venueInp.value, site: siteInp.value, note: noteInp.value }) });
     const locations = h('div', { class: 'panel showlocs' },
       h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'LOCATION'), h('span', { class: 'count' }, locText(doc.location) ? U(locText(doc.location)) : 'UNSET'),
-        h('span', { class: 'tbsp' }), h('button', { onclick: () => jump('setup', 'config') }, 'SPACES…')),
+),
       locForm,
       h('table', { class: 't' },
         h('tr', {}, h('th', {}, 'SPACE'), h('th', {}, 'UNIVERSES'), h('th', {}, 'FIXTURES'), h('th', {}, '')),
         spaces.length ? spaces.map(([id, S]) => {
           const unis = Array.isArray(S.universes) ? S.universes : Object.keys(S.universes || {});
           const nFix = Object.values(doc.fixtures || {}).filter(f => f.space === id).length;
-          return h('tr', { class: 'rowtap', onclick: () => jump('setup', 'config') },
+          return h('tr', {},
             h('td', { class: 'rowname' }, U(S.name || id)),
             h('td', { class: 'm' }, unis.join(', ') || '—'),
             h('td', { class: 'bignum' }, String(nFix)),
