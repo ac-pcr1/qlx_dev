@@ -1585,9 +1585,8 @@
       document.body.append(d);
       d.showModal();
     };
-    // Kind: the show format (TV studio, film set…), set here. Not the save state.
-    const pickKind = async () => {
-      const k = await Q.choose('SHOW KIND (FORMAT):', [{ id: '', label: 'CANCEL' }, ...SHOW_KINDS.map(K => ({ id: K.id, label: K.label, cls: K.id === doc.showKind ? 'on' : '' }))]);
+    // Kind: the show format (TV studio, film set…), set on the SHOW WIZARD page. Not the save state.
+    const setShowKind = async k => {
       if (!k || k === doc.showKind) return;
       const r = await saveShowField('showKind', k);
       Q.actionResult('SHOW KIND', r);
@@ -1609,7 +1608,7 @@
     const showFile = h('div', { class: 'panel showfile showfile-pinned show-ov' },
       h('div', { class: 'toolbar ov-head' },
         h('span', { class: 'sf-name', title: doc.name || '' }, U(doc.name || 'UNTITLED')),
-        h('button', { type: 'button', class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show kind (format: TV studio, film set…). Not the save state. Click to set.', onclick: pickKind },
+        h('span', { class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show kind (format). Set on SHOW WIZARD.' },
           doc.showKind ? `KIND: ${kindLabel(doc.showKind)}` : 'KIND NOT SET'),
         impBusy || opening ? h('span', { class: 'dim m' }, 'READING FILE…') : null),
       h('div', { class: 'showfile-actions' },
@@ -1618,7 +1617,7 @@
         h('button', { class: 'act', title: 'Show file to this computer', onclick: openExport }, 'EXPORT…'),
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
         h('button', { class: 'act', title: 'Name and place: shows folder (station / network store) or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
-        h('button', { class: 'act', title: 'Own page: new show, this show\'s location', onclick: openWizardPage }, 'SHOW WIZARD…'),
+        h('button', { class: 'act', title: 'Own page: new show, this show\'s kind and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
         chooser, openChooser),
       h('div', { class: 'ov-body' },
         h('div', { class: 'kv ov-kv' },
@@ -1640,11 +1639,14 @@
       h('span', { class: 'ttl' }, ttl), h('span', { class: 'count sf-name' }, U(doc.name || 'UNTITLED')),
       h('button', { class: 'act', onclick: back }, 'BACK TO SHOW')));
     if (showView === 'wizard') {
-      // SHOW WIZARD page: THIS SHOW (location of the live show) + NEW SHOW (guided create).
+      // SHOW WIZARD page: THIS SHOW (kind + location of the live show) + NEW SHOW (guided create).
+      const thisKind = h('div', { class: 'panel showkind' },
+        h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'THIS SHOW · KIND'), h('span', { class: 'count' }, doc.showKind ? kindLabel(doc.showKind) : 'NOT SET')),
+        h('div', { class: 'showkinds' }, SHOW_KINDS.map(K => h('button', { class: 'chip' + (K.id === doc.showKind ? ' sel' : ''), title: K.blurb, onclick: () => setShowKind(K.id) }, K.label))));
       const thisShow = h('div', { class: 'panel showlocs' },
         h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'THIS SHOW · LOCATION'), h('span', { class: 'count' }, locText(doc.location) ? U(locText(doc.location)) : 'NOT SET')),
         locForm);
-      root.replaceChildren(h('div', { class: 'pad showpage showwizpage' }, pageBar('SHOW WIZARD', closeWizardPage), thisShow, wizard, chooser, openChooser));
+      root.replaceChildren(h('div', { class: 'pad showpage showwizpage' }, pageBar('SHOW WIZARD', closeWizardPage), thisKind, thisShow, wizard, chooser, openChooser));
       return savedLine(true);
     }
     if (imp) {

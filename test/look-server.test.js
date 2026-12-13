@@ -234,6 +234,8 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   assert.match(setup, /'DEMO SHOWS…'/);
   assert.match(setup, /'EXPORT…'/);
   assert.match(setup, /'SHOW WIZARD…'/);
+  assert.match(setup, /'THIS SHOW · KIND'/, 'show kind is set on the SHOW WIZARD page');
+  assert.doesNotMatch(setup, /onclick: pickKind/, 'the overview shows KIND as text only');
   assert.doesNotMatch(setup, /'IMPORT FROM FILE'/, 'import review is its own page; no idle tile');
   assert.doesNotMatch(setup, /'SAVE LOCATION'\)\);\n    const locForm[\s\S]*class: 'panel showlocs' },\n      h\('div', \{ class: 'toolbar' \}, h\('span', \{ class: 'ttl' \}, 'LOCATION'\)/);
   assert.doesNotMatch(setup, /IMPORT · EXPORT/, 'IMPORT is for other consoles; a copy for this computer is SAVE AS');

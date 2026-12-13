@@ -669,8 +669,8 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .show-ov .sf-saved.ok{color:var(--ok,#2ecc71)} .show-ov .sf-saved.bad{color:var(--bad,#ff5a5a)}
 .show-ov .sf-saved.pend{color:var(--warn)}
 .show-ov .sf-auto{font:700 11px var(--mono);letter-spacing:.05em} .show-ov .sf-auto.ok{color:var(--dim)} .show-ov .sf-auto.bad{color:var(--bad,#ff5a5a)}
-.show-ov button.sf-kind{cursor:pointer;font:700 10px var(--mono);letter-spacing:.06em}
-.show-ov button.sf-kind.unset{color:var(--warn);border-color:var(--warn)}
+.show-ov .sf-kind{font:700 10px var(--mono);letter-spacing:.06em}
+.show-ov .sf-kind.unset{color:var(--warn);border-color:var(--warn)}
 .show-ov .sf-about{flex-basis:100%;font-size:11px}
 .show-ov .sf-path{min-width:0;word-break:break-all}
 .showfile-pinned.show-ov{position:static;box-shadow:none}
