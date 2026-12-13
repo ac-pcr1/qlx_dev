@@ -101,6 +101,39 @@ test('AUTO FILL ONE PAGE: looks + ALL OFF, ON AIR, BLACKOUT on the selected page
   assert.equal(m.left, mini.left);
 });
 
+test('STOP ALL FX key: checked, labelled, armed while FX run, stops every FX in its space', () => {
+  const show = loadShow(sample()).show;
+  const key = { do: 'fxstop', space: 'interview' };
+  assert.equal(keyLabel(show, key), 'STOP ALL FX');
+  assert.equal(keyLive(show, { interview: { fx: [] } }, key), false);
+  assert.equal(keyLive(show, { interview: { fx: [{ fx: 'back-pulse' }] } }, key), true);
+  assert.deepEqual(keyCommand(show, {}, key), { op: 'fx', space: 'interview', fx: 'all', on: false });
+  assert.deepEqual(loadShow({ ...sample(), decks: { a: { model: 'mini', pages: [{ keys: { 0: key } }] } } }).errors, []);
+  assert.match(loadShow({ ...sample(), decks: { a: { model: 'mini', pages: [{ keys: { 0: { do: 'fxstop', space: 'nope' } } }] } } }).errors.join('\n'), /no space "nope"/);
+});
+
+test('AUTO FILL: every page with FX keys gets STOP ALL FX; pages without FX do not', () => {
+  const show = loadShow(sample()).show;
+  for (const model of Object.keys(MODELS)) {
+    const pages = autoFill(show, 'interview', model);
+    const n = MODELS[model].cols * MODELS[model].rows;
+    const all = pages.flatMap(p => Object.values(p.keys));
+    assert.equal(all.filter(k => k.do === 'fx').length, 5, `${model}: all 5 FX placed`);
+    assert.equal(all.filter(k => k.do === 'look').length, 2, `${model}: both looks placed`);
+    for (const p of pages) {
+      const ks = Object.values(p.keys), hasFx = ks.some(k => k.do === 'fx'), stops = ks.filter(k => k.do === 'fxstop');
+      assert.equal(stops.length, hasFx ? 1 : 0, `${model} ${p.name}: STOP ALL FX only with FX`);
+      assert.ok(Object.keys(p.keys).every(k => Number(k) < n));
+    }
+    assert.deepEqual(loadShow({ ...sample(), decks: { m: { model, pages } } }).errors, [], model);
+  }
+  const studio = autoFill(show, 'interview', 'studio'), n = 32;
+  assert.equal(studio.length, 1);
+  assert.equal(studio[0].keys[n - 4].do, 'fxstop', 'Studio: just before ALL OFF');
+  assert.equal(autoFill(show, 'flash1', 'studio')[0].keys[n - 4], undefined, 'no FX in the space: no key');
+  assert.ok(!Object.values(autoFillOne(show, 'interview', 'studio').page.keys).some(k => k.do === 'fxstop'), 'ONE PAGE: no FX, no key');
+});
+
 test('keys: lit from what is live; toggles read it; labels', () => {
   const show = loadShow(sample()).show;
   const status = { interview: { look: 'day', overlays: [{ overlay: 'bg-red' }], fx: [], onAir: false } };
@@ -119,7 +152,7 @@ test('server: presses (look, toggle, page, command line), dials, the Companion s
   const doc = sample();
   doc.decks = { pcr: { name: 'PCR', model: 'plus', dials: ['interview'], pages: [
     { name: 'A', keys: { 0: { do: 'look', id: 'night' }, 1: { do: 'overlay', id: 'bg-red' }, 2: { do: 'page', page: 1 }, 3: { do: 'line', line: 'TAKE LOOK day' } } },
-    { name: 'B', keys: { 0: { do: 'release', space: 'interview' } } }] } };
+    { name: 'B', keys: { 0: { do: 'release', space: 'interview' }, 1: { do: 'fx', id: 'back-pulse' }, 2: { do: 'fxstop', space: 'interview' } } }] } };
   const showFile = path.join(tmp, 'show.qlx.json');
   fs.writeFileSync(showFile, JSON.stringify(doc));
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
@@ -146,8 +179,17 @@ test('server: presses (look, toggle, page, command line), dials, the Companion s
     const push = await get('/api/deck/dial?deck=pcr&dial=0&push=1');
     assert.equal(push.echo, `TAKE LOOK ${t.look}`);
     assert.equal(s.engine.status().interview.look, t.look);
+    // STOP ALL FX: lit while any FX runs in the space; a press stops them all (OUT fade)
+    assert.equal((await get('/api/companion')).interview_fx_running, 0);
+    assert.equal((await get('/api/deck/press?deck=pcr&page=1&key=1')).ok, true);
+    assert.ok(s.engine.status().interview.fx.length > 0, 'FX running');
+    assert.equal((await get('/api/companion')).interview_fx_running, 1);
+    const stop = await get('/api/deck/press?deck=pcr&page=1&key=2');
+    assert.equal(stop.ok, true);
+    assert.ok(s.engine.runtime.spaces.interview.fx.every(i => i.rel != null), 'every FX released');
     const md = await get('/api/deck/companion?deck=pcr&base=http://10.0.0.20:8080');
     assert.match(md, /# Companion: PCR \(Stream Deck \+/);
     assert.match(md, /api\/deck\/dial\?deck=pcr&dial=0&push=1/);
+    assert.match(md, /\$\(generic:interview_fx_running\)/);
   } finally { await s.close(); }
 });
