@@ -399,6 +399,14 @@
     Q.go('library');
   };
   Q.openLook = id => Q.openLibrary('look', id);
+  // LOOK n AS OVERLAY / OVERLAY n AS LOOK (AC, Dec 13): same id, name and levels; EDIT follows it to its new tab.
+  const TYPE_TIP = 'LOOK: absolute, channels it leaves out go home. OVERLAY: on top, moves only its channels. Triggers, deck keys and kiosk items follow. Not while up or in.';
+  Q.convertLibrary = async (kind, id) => {
+    const to = kind === 'look' ? 'overlay' : 'look';
+    const r = await Q.send({ op: 'convert', kind, id, to });
+    if (r.ok && Q.page === 'library') { tab = to; open = id; Q.store.set('qlx.lib.tab', to); Q.render(); }
+    return r;
+  };
   const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
   const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'], fx: ['fx', 'FX'] };
   const FIELD_HINT = {
@@ -579,6 +587,7 @@
         { label: 'OPEN', run: () => select(id, o) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
         ...(tab === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(o)) }] : []),
+        ...(tab === 'look' || tab === 'overlay' ? [{ label: tab === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(tab, id) }] : []),
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.line(`DELETE ${ref(o)}`); } } },
@@ -672,6 +681,9 @@
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
           kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
             onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
+          kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
+            ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
+              onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,
           Q.more(o.name, actions)),
         h('p', { class: 'lib-live m', hidden: !live(id) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
         libraryFacts(kind, raw),

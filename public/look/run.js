@@ -23,12 +23,15 @@
   let boardPointer = null, redrawAfterPress = false, boardReleaseTimer = null;
 
   // Look button menu (AC, Dec 13): right-click, or a long press on touch (context-menu.js). A shortcut only: every
-  // item is also on EDIT > PLAYBACK (the row's ⋯ menu and the ARCHIVED button), so nothing needs right-click (KVM).
+  // item is also on EDIT > PLAYBACK (the row's ⋯ menu, the ARCHIVED button and the TYPE switch), so nothing needs right-click (KVM).
   // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > PLAYBACK).
+  // AS LOOK / AS OVERLAY (AC, Dec 13): also the TYPE switch in the EDIT editor and LOOK n AS OVERLAY on the line.
+  const AS_TIP = 'Same id, name and levels. Triggers, deck keys and kiosk items follow. Not while up or in.';
   const libMenu = (kind, id, first = []) => {
     const o = Q.show[{ overlay: 'overlays', fx: 'fx' }[kind]]?.[id]; if (!o) return null;
     return [...first,
       { label: 'EDIT', run: () => Q.openLibrary?.(kind, id) },
+      ...(kind === 'overlay' ? [{ label: 'AS LOOK', title: AS_TIP, run: () => Q.send({ op: 'convert', kind, id, to: 'look' }) }] : []),
       { label: 'RENAME…', run: async () => {
         const v = await Q.prompt(`Rename ${o.name}:`, o.name);
         if (v && v !== o.name) Q.send({ op: 'label', kind, id, name: v, space: o.space });
@@ -53,6 +56,7 @@
       } },
       { label: 'ARCHIVE', title: 'Off PLAYBACK buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.',
         run: () => Q.send({ op: 'fields', kind: 'look', id, set: { archived: true }, space }) },
+      { label: 'AS OVERLAY', title: AS_TIP, run: () => Q.send({ op: 'convert', kind: 'look', id, to: 'overlay', space }) },
     ];
   };
 

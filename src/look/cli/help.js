@@ -83,10 +83,11 @@ export const TOPICS = [
     notes: 'Show edits only: RECORD, UPDATE, DELETE, COPY, MOVE, LABEL, preset cells, patch, groups, palettes. Playback, SAFE and GM are not undone; BACK undoes a TAKE. 50 steps. Opening another show clears the history. A Setup edit needs the PIN to undo.',
   },
   {
-    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE'],
-    syntax: ['LOOK name TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text', 't: 3, 3/5 (up/down), 3/, /5'],
-    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day ARCHIVE', 'off PLAYBACK buttons'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)']],
-    notes: 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.',
+    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'AS'],
+    syntax: ['LOOK name TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text', 't: 3, 3/5 (up/down), 3/, /5', 'LOOK name AS OVERLAY   OVERLAY name AS LOOK'],
+    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day ARCHIVE', 'off PLAYBACK buttons'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)'],
+      ['LOOK couch AS OVERLAY', 'same id, name and levels, now an overlay'], ['OVERLAY couch AS LOOK', 'back again']],
+    notes: 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers. AS: triggers, deck keys and kiosk items follow it (TAKE <-> IN). Not while up or in. A trigger that takes the overlay OUT blocks AS LOOK. Fields of the other type are kept for the move back. A look plays absolute; an overlay moves only what it holds.',
   },
   {
     id: 'space', title: 'Spaces and layers', words: ['SPACE', 'PROGRAMMER', 'MANUAL'],
