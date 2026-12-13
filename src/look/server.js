@@ -214,7 +214,7 @@ export async function startLookServer(opts = {}) {
   // Stream Deck dials: where each one points (deck:dial -> look index), until it is turned again.
   const dialPos = new Map();
 
-  // Every change is written to the show file as it happens. ABOUT and SETUP > SHOW say when, and say so if it failed.
+  // Every change is written to the show file as it happens. ABOUT and TOOLS > SHOW FILE say when, and say so if it failed.
   let saveInfo = { at: (() => { try { return fs.statSync(showPath).mtime.toISOString(); } catch { return null; } })(), ok: true, message: null, ...revFields() };
   const engine = new LookEngine(loaded.show, {
     doc: loaded.doc,
@@ -1276,7 +1276,7 @@ export async function startLookServer(opts = {}) {
       return { ok: true, key, message: 'SETUP UNLOCKED' };
     },
     'POST /api/setup/lock': (q, b, req) => { sessions.delete(req.headers['x-qlx-setup']); return { ok: true, message: 'LOCKED' }; },
-    // TOOLS > SETTINGS > APP: anyone reads them (every tablet uses them), only Setup changes them.
+    // SETUP > SYSTEM > MACHINE > TABLET DEFAULTS: anyone reads them (every tablet uses them), only Setup changes them.
     // SETUP > OUTPUTS. Reading is open (status); changes need the Setup PIN.
     'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES }; },
     'GET /api/outputs/devices': () => { outputs.refresh(true); return { ok: true, adapters: outputs.nics }; },

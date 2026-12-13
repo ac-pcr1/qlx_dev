@@ -1,4 +1,4 @@
-// QLX UI density (TOOLS > SETTINGS > USER > DENSITY). One --ui-scale on <html> scales the chrome and the
+// QLX UI density (SETUP > USER > PREFERENCES > SIZE). One --ui-scale on <html> scales the chrome and the
 // PLAYBACK boards; other pages keep their compact sizes. Kept per browser in localStorage qlx.ui.density.
 // Default: STANDARD in the desktop shell, COMPACT in a browser. Loaded before app.js; node tests read it too.
 (root => {

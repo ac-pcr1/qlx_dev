@@ -1,14 +1,22 @@
-// QLX web UI: TOOLS > SETTINGS. USER settings belong to this browser (localStorage) and win on this tablet; APP
-// settings are the server's defaults for every tablet (/api/settings), changed behind the Setup PIN. A USER row
-// with nothing set here follows the APP value; USE APP puts it back.
+// QLX web UI: settings pages that are not show data or a machine page of their own.
+//   SETUP > USER > PREFERENCES (page 'settings', no PIN): this browser (localStorage). A row with nothing set here
+//     follows the TABLET DEFAULT; USE DEFAULT puts it back. Was TOOLS > SETTINGS > USER (same page id, same keys).
+//   SETUP > SYSTEM > MACHINE (page 'machine', Setup PIN): this QLX: PIN, ports, HTTPS, TABLET DEFAULTS
+//     (<show>.settings.json, /api/settings; was TOOLS > SETTINGS > APP) and where each machine file lives.
+//   TOOLS > LABS (page 'labs'): test tweaks that may not stay (AC, Dec 13), and the redundancy simulator.
 (() => {
-  const Q = window.QLX, { h, $ } = Q;
-  const ROWS = [
+  const Q = window.QLX, { h } = Q;
+  const U = s => String(s ?? '').toUpperCase();
+  // PANEL OPACITY is the old POPUP OPACITY (same key qlx.popup.opacity): AC keeps one transparency for panels.
+  const USER_ROWS = [
     { key: 'cmdChips', label: 'COMMAND CHIPS', hint: 'Name suggestions above the command line', kind: 'bool', on: 'ON', off: 'OFF' },
-    { key: 'cmdPanel', label: 'COMMAND DETAILS', hint: 'SEL, RECENT, DOES and NEXT beside the command line on a wide screen (‹ at the end of the bar)', kind: 'bool', on: 'MORE', off: 'SIMPLE' },
-    { key: 'chipPrefix', label: 'CHIP PREFIX FADE', hint: 'How light the command words (TAKE LOOK) read beside the bold name', kind: 'pct', min: 15, max: 100 },
-    { key: 'popupOpacity', label: 'POPUP OPACITY', hint: 'Dialogs, menus, command chips and messages', kind: 'pct', min: 50, max: 100 },
+    { key: 'cmdPanel', label: 'COMMAND DETAILS', hint: 'SEL, RECENT, DOES, NEXT beside the command line (‹ on the bar)', kind: 'bool', on: 'MORE', off: 'SIMPLE' },
     { key: 'wheelFine', label: 'LEVEL WHEEL STEP', hint: 'Programmer level wheel: points per click', kind: 'bool', on: 'FINE 1', off: 'COARSE 5' },
+    { key: 'popupOpacity', label: 'PANEL OPACITY', hint: 'Dialogs, menus, command chip list, messages', kind: 'pct', min: 50, max: 100 },
+  ];
+  // Per-element tweaks: LABS, drop candidates.
+  const LAB_ROWS = [
+    { key: 'chipPrefix', label: 'CHIP PREFIX FADE', hint: 'Command words (TAKE LOOK) beside the bold name', kind: 'pct', min: 15, max: 100 },
   ];
   const rangeOf = row => {
     const d = Q.appSettingDefs?.[row.key];
@@ -23,19 +31,19 @@
     else if (key === 'chipPrefix') Q.setCmdChipsPrefix(v);
     else if (key === 'popupOpacity') Q.setPopupOpacity(v);
     else if (key === 'wheelFine') { Q.store.set('qlx.prog.fine', v ? '1' : '0'); Q.feedback(`LEVEL WHEEL STEP · ${v ? 'FINE 1' : 'COARSE 5'}`); }
-    draw();
+    redraw();
   };
   const setApp = async (key, v) => {
     const r = await Q.call('POST', '/api/settings', { set: { [key]: v } });
-    Q.actionResult('APP SETTINGS', r);
-    if (!r.ok) { Q.toast(r.message || 'NOT SAVED', true); draw(true); return; }
+    Q.actionResult('TABLET DEFAULTS', r);
+    if (!r.ok) { Q.toast(r.message || 'NOT SAVED', true); redraw(true); return; }
     Q.appSettings = { ...Q.appSettings, ...r.settings };
     Q.applyCmdChipStyle();
     document.dispatchEvent(new Event('qlx-cmdchips'));
-    draw(true);
+    redraw(true);
   };
 
-  // One control: ON/OFF segment, or a slider with its value. A slider previews popup opacity while it moves.
+  // One control: ON/OFF segment, or a slider with its value. PANEL OPACITY previews while the slider moves.
   function control(row, value, commit, disabled) {
     if (row.kind === 'bool') {
       return h('div', { class: 'seg' }, [[true, row.on], [false, row.off]].map(([v, l]) => h('button', {
@@ -53,20 +61,18 @@
     slider.addEventListener('change', () => commit(Number(slider.value)));
     return h('div', { class: 'setrange' }, slider, readout);
   }
+  const setrow = (label, hint, ctl, src) => h('div', { class: 'setrow' }, h('div', { class: 'setlab' }, h('b', {}, label), h('span', { class: 'dim' }, hint)), ctl, h('div', { class: 'setsrc' }, src));
+
+  // This browser's value for each row; a row not set here follows the tablet default.
+  const userRows = rows => rows.map(row => setrow(row.label, row.hint, control(row, userValue(row.key), v => setUser(row.key, v), false),
+    Q.userPrefSet(row.key)
+      ? h('button', { class: 'mini', title: `Follow the tablet default (${sayValue(row, Q.appSettings[row.key])})`, onclick: () => { Q.resetUserPref(row.key); Q.feedback(`${row.label} · FOLLOWS DEFAULT`); redraw(true); } }, 'USE DEFAULT')
+      : h('span', { class: 'tag dim', title: 'Follows the tablet default (SYSTEM > MACHINE)' }, 'DEFAULT')));
 
   function userPanel() {
     return h('div', { class: 'panel setpanel' },
-      h('div', { class: 'hd' }, 'USER', h('span', { class: 'r dim m' }, 'THIS BROWSER')),
-      h('p', { class: 'dim m' }, 'Wins on this tablet. Anything not set here follows APP.'),
-      ...ROWS.map(row => {
-        const own = Q.userPrefSet(row.key);
-        return h('div', { class: 'setrow' },
-          h('div', { class: 'setlab' }, h('b', {}, row.label), h('span', { class: 'dim' }, row.hint)),
-          control(row, userValue(row.key), v => setUser(row.key, v), false),
-          h('div', { class: 'setsrc' },
-            own ? h('button', { class: 'mini', title: `Follow the APP value (${sayValue(row, Q.appSettings[row.key])})`, onclick: () => { Q.resetUserPref(row.key); Q.feedback(`${row.label} · FOLLOWS APP`); draw(true); } }, 'USE APP')
-              : h('span', { class: 'tag dim', title: 'Follows the APP setting' }, 'APP')));
-      }),
+      h('div', { class: 'hd' }, 'PREFERENCES', h('span', { class: 'r dim m' }, 'THIS BROWSER')),
+      ...userRows(USER_ROWS),
       densityRow(),
       operatorRow());
   }
@@ -76,29 +82,30 @@
     const D = window.QLXDensity, cur = Q.density(), own = Q.densitySet();
     const def = D.PRESETS[Q.densityDefault()].label;
     return h('div', { class: 'setrow' },
-      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.50, CONTROL ROOM 2.00')),
+      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.50, CONTROL ROOM 2.00. Ctrl+Alt+= / - / 0')),
       h('div', { class: 'seg density-seg', role: 'group', 'aria-label': 'UI density' }, D.ORDER.map(id => h('button', {
         class: cur === id ? 'sel' : '', 'aria-pressed': String(cur === id), 'data-density': id,
-        onclick: () => { if (cur !== id || !own) { Q.setDensity(id); draw(true); } },
+        onclick: () => { if (cur !== id || !own) { Q.setDensity(id); redraw(true); } },
       }, D.PRESETS[id].label))),
       h('div', { class: 'setsrc' },
-        own ? h('button', { class: 'mini', title: `Back to the default (${def})`, onclick: () => { Q.setDensity(null); draw(true); } }, 'DEFAULT')
+        own ? h('button', { class: 'mini', title: `Back to the default (${def})`, onclick: () => { Q.setDensity(null); redraw(true); } }, 'DEFAULT')
           : h('span', { class: 'tag dim', title: `Default here: ${def}` }, 'DEFAULT')));
   }
 
-  // This tablet only: no APP value, so it never follows one.
+  // This tablet only: no default, so it never follows one.
   function operatorRow() {
-    const input = h('input', { type: 'text', class: 'm', maxlength: 40, autocomplete: 'off', placeholder: 'e.g. LX1 or a name', value: Q.operator(), 'aria-label': 'Operator name' });
-    const save = () => { if (input.value.trim() !== Q.operator()) { Q.setOperator(input.value); draw(true); } };
+    const input = h('input', { type: 'text', class: 'm', maxlength: 40, autocomplete: 'off', placeholder: 'LX1 OR A NAME', value: Q.operator(), 'aria-label': 'Operator name' });
+    const save = () => { if (input.value.trim() !== Q.operator()) { Q.setOperator(input.value); redraw(true); } };
     input.addEventListener('change', save);
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
     return h('div', { class: 'setrow' },
-      h('div', { class: 'setlab' }, h('b', {}, 'OPERATOR NAME'), h('span', { class: 'dim' }, 'Who this tablet is in DIAGNOSTICS > TRIGGER LOG')),
+      h('div', { class: 'setlab' }, h('b', {}, 'OPERATOR NAME'), h('span', { class: 'dim' }, 'This tablet in DIAGNOSTICS > TRIGGER LOG')),
       input,
       h('div', { class: 'setsrc' }, h('span', { class: 'tag dim', title: 'Set on this tablet only' }, 'TABLET')));
   }
 
-  function appPanel() {
+  // Server defaults for every tablet (<show>.settings.json). Changes need the Setup PIN.
+  function defaultsPanel(rows, title = 'TABLET DEFAULTS') {
     const locked = !Q.setupOk;
     const pin = h('input', { type: 'password', class: 'm', inputmode: 'numeric', autocomplete: 'off', placeholder: 'SETUP PIN', 'aria-label': 'Setup PIN' });
     const go = async () => {
@@ -107,40 +114,103 @@
     };
     pin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
     return h('div', { class: 'panel setpanel' },
-      h('div', { class: 'hd' }, 'APP', h('span', { class: 'r dim m' }, 'EVERY TABLET')),
-      h('p', { class: 'dim m' }, 'Saved on the QLX server. A tablet\'s own USER settings win over these.'),
+      h('div', { class: 'hd' }, title, h('span', { class: 'r dim m' }, 'EVERY TABLET')),
+      h('p', { class: 'dim m' }, 'On this QLX (SHOW.settings.json). A browser\'s own value wins.'),
       locked ? h('div', { class: 'row setlock' }, pin, h('button', { class: 'on', onclick: go }, 'UNLOCK SETUP')) : null,
-      ...ROWS.map(row => {
+      ...rows.map(row => {
         const value = Q.appSettings[row.key], def = Q.appSettingDefs?.[row.key]?.default;
-        return h('div', { class: 'setrow' },
-          h('div', { class: 'setlab' }, h('b', {}, row.label), h('span', { class: 'dim' }, row.hint)),
-          control(row, value, v => setApp(row.key, v), locked),
-          h('div', { class: 'setsrc' },
-            !locked && def != null && value !== def
-              ? h('button', { class: 'mini', title: `Back to ${sayValue(row, def)}`, onclick: () => setApp(row.key, null) }, 'DEFAULT')
-              : h('span', { class: 'tag dim', title: 'The built-in value' }, 'DEFAULT')));
+        return setrow(row.label, row.hint, control(row, value, v => setApp(row.key, v), locked),
+          !locked && def != null && value !== def
+            ? h('button', { class: 'mini', title: `Back to ${sayValue(row, def)}`, onclick: () => setApp(row.key, null) }, 'BUILT-IN')
+            : h('span', { class: 'tag dim', title: 'The built-in value' }, 'BUILT-IN'));
       }));
   }
 
-  let rootEl = null, sig = '';
-  // Draw only when something it shows changed, and never under a slider being dragged.
-  function draw(force = false) {
+  // ---- SETUP > SYSTEM > MACHINE ----
+  let machine = null;
+  async function loadMachine() {
+    const [about, who, outs, locs] = await Promise.all([
+      Q.call('GET', '/api/about'), Q.call('GET', '/api/setup/whoami'),
+      Q.call('GET', '/api/outputs').catch(() => ({})), Q.call('GET', '/api/locations/config').catch(() => ({})),
+    ]);
+    machine = { about, who, outFile: outs?.file || null, locFile: locs?.file || null };
+  }
+  const kv = rows => h('div', { class: 'kv' }, ...rows.filter(r => r && r[1] != null && r[1] !== '').flatMap(([k, v]) => [h('span', {}, k), h('b', {}, String(v))]));
+  function machinePanels() {
+    if (!machine) return [h('div', { class: 'dim m' }, 'LOADING')];
+    const a = machine.about || {}, p = a.ports || {}, t = a.https, on = v => (v ? v : 'OFF');
+    const showFile = a.show?.file || '';
+    const base = showFile.replace(/(\.qlx)?\.json$/i, '');
+    const go = id => h('button', { onclick: () => Q.go(id) }, id === 'outputs' ? 'OUTPUTS' : id === 'pair' ? 'PAIR' : 'LOCATIONS');
+    const files = [
+      ['SHOW FILE', showFile || '—', 'SHOW'],
+      ['TABLET DEFAULTS', base ? `${base}.settings.json` : 'SHOW.settings.json', 'MACHINE'],
+      ['SETUP PIN, KIOSK KEYS', base ? `${base}.access.json` : 'SHOW.access.json', 'MACHINE'],
+      ['PAIR', base ? `${base}.pair.json` : 'SHOW.pair.json', 'PAIR'],
+      ['OUTPUTS', machine.outFile || 'outputs.json', 'OUTPUTS'],
+      ['LOCATIONS', machine.locFile || 'locations.json', 'LOCATIONS'],
+      ['HTTPS CA', t ? (t.own ? 'OWN CERTIFICATE (--cert, --key)' : '~/QLX/tls or --tls-dir') : 'OFF', 'MACHINE'],
+    ];
+    return [
+      h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'SETUP PIN'),
+        kv([['PIN', machine.who?.pinSet ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
+        h('div', { class: 'row', style: { marginTop: '10px' } }, Q.setupOk ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),
+      h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'NETWORK'),
+        kv([['HOST', a.host], ['HTTP', p.http], ['HTTPS', on(p.https)], ['ROSSTALK TCP', on(p.rosstalk)], ['CLOSURES UDP', on(p.closures)], ['OSC UDP', on(p.osc)], ['sACN', a.sacn ? 'ON' : 'OFF'], ['TSL', a.tsl ? 'ON' : 'OFF']]),
+        h('p', { class: 'dim m' }, 'Listen address and ports: start options (--host, --port, --https-port). Output adapters: OUTPUTS.'),
+        h('div', { class: 'row' }, go('outputs'), go('pair'), go('locations'))),
+      h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'HTTPS'),
+        kv([['HTTPS', t ? (t.port ? `PORT ${t.port}` : `OFF: ${U(t.error)}`) : 'OFF (--no-https)'],
+          ['CERTIFICATE', t ? (t.own ? `OWN: ${t.ca}` : t.ca) : null], ['CA SHA-256', t?.fingerprint], ['NAMES', t?.names?.join(', ')],
+          ['NOT COVERED', t?.outside?.length ? t.outside.join(', ') : null]]),
+        t?.fingerprint && t.port ? h('div', { class: 'row', style: { marginTop: '10px' } }, h('a', { class: 'btn', href: '/qlx-ca.crt', download: 'qlx-ca.crt' }, 'CA CERTIFICATE')) : null),
+      defaultsPanel(USER_ROWS),
+      h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'FILES', h('span', { class: 'r dim m' }, 'NOT IN THE SHOW')),
+        h('table', { class: 't' }, h('tr', {}, ['SETTING', 'FILE'].map(x => h('th', {}, x))),
+          files.filter(([, , pg]) => pg !== 'SHOW').map(([k, f]) => h('tr', {}, h('td', {}, k), h('td', { class: 'dim m locwhere' }, f))))),
+    ];
+  }
+
+  // ---- TOOLS > LABS ----
+  function labsPanels() {
+    return [
+      h('div', { class: 'panel setpanel' },
+        h('div', { class: 'hd' }, 'LABS', h('span', { class: 'r dim m' }, 'THIS BROWSER')),
+        h('p', { class: 'dim m' }, 'Test tweaks. May change or go.'),
+        ...userRows(LAB_ROWS)),
+      defaultsPanel(LAB_ROWS, 'LABS DEFAULTS'),
+      h('div', { class: 'panel setpanel' },
+        h('div', { class: 'hd' }, 'SIMULATORS'),
+        setrow('REDUNDANCY', 'A/B handover drill. Simulation only: no peer, no DMX. Real failover: SETUP > SYSTEM > PAIR.',
+          h('button', { onclick: () => Q.go('redundancy') }, 'OPEN'), h('span', { class: 'tag dim' }, 'SIM'))),
+    ];
+  }
+
+  // One drawer for the three pages. Draw only when something shown changed, never under a slider being dragged.
+  const pages = {
+    settings: () => [userPanel()],
+    machine: machinePanels,
+    labs: labsPanels,
+  };
+  let rootEl = null, which = null, sig = '';
+  function redraw(force = false) {
     if (!rootEl) return;
-    const next = JSON.stringify([Q.setupOk, Q.appSettings, Q.appSettingDefs, ROWS.map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet()]);
+    const next = JSON.stringify([which, Q.setupOk, Q.appSettings, Q.appSettingDefs, [...USER_ROWS, ...LAB_ROWS].map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet(), !!machine]);
     if (!force && next === sig) return;
     if (!force && rootEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     sig = next;
-    rootEl.replaceChildren(h('div', { class: 'pad setpage' },
-      h('div', { class: 'setgrid' }, userPanel(), appPanel())));
+    rootEl.replaceChildren(h('div', { class: 'pad setpage' }, h('div', { class: 'setgrid' }, ...pages[which]())));
   }
-
-  Q.addPage('settings', {
-    mount(root) {
-      rootEl = root; sig = '';
-      draw(true);
-      Q.loadAppSettings().then(() => draw());
-    },
-    leave() { rootEl = null; },
-    render() { draw(); },
-  });
+  for (const id of Object.keys(pages)) {
+    Q.addPage(id, {
+      mount(root) {
+        rootEl = root; which = id; sig = '';
+        redraw(true);
+        Q.loadAppSettings().then(() => redraw());
+        if (id === 'machine') { machine = null; loadMachine().then(() => redraw(true)); }
+      },
+      leave() { rootEl = null; },
+      render() { redraw(); },
+    });
+  }
 })();

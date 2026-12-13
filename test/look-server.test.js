@@ -340,8 +340,8 @@ test('command line: one faint example per page, no running suggestions while typ
   assert.match(app, /e\.key === 'Backspace' && e\.shiftKey/, 'Shift+Backspace clears the line');
   assert.match(app, /label: 'SETTINGS'/, 'Tools menu opens SETTINGS');
   const settingsPage = (await get('/look/settings.js')).body;
-  for (const label of ['COMMAND CHIPS', 'CHIP PREFIX FADE', 'POPUP OPACITY', 'LEVEL WHEEL STEP']) assert.ok(settingsPage.includes(label), `SETTINGS shows ${label}`);
-  assert.match(css, /dialog\{background:color-mix\(in srgb,var\(--p2\) var\(--pop\)/, 'popups follow POPUP OPACITY');
+  for (const label of ['COMMAND CHIPS', 'CHIP PREFIX FADE', 'PANEL OPACITY', 'LEVEL WHEEL STEP']) assert.ok(settingsPage.includes(label), `SETTINGS shows ${label}`);
+  assert.match(css, /dialog\{background:color-mix\(in srgb,var\(--p2\) var\(--pop\)/, 'popups follow PANEL OPACITY');
   assert.match(app, /spaceCommitted/, 'STUDIO select pending until a command runs');
   assert.match(app, /paintSpacePending/, 'space change lights the select');
   assert.match(app, /Q\.spaceCommitted = Q\.space/, 'Enter clears the pending space highlight');
@@ -546,7 +546,7 @@ test('app settings: every tablet reads them, only Setup changes them, and they a
   const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
   r = await post('/api/settings', { set: { popupOpacity: 30 } }, key);
   assert.equal(r.body.ok, false);
-  assert.equal(r.body.message, 'POPUP OPACITY 50–100');
+  assert.equal(r.body.message, 'PANEL OPACITY 50–100');
   r = await post('/api/settings', { set: { popupOpacity: 80, cmdChips: false } }, key);
   assert.equal(r.body.ok, true, r.body.message);
   assert.equal((await get('/api/settings')).body.settings.popupOpacity, 80);

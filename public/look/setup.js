@@ -1,5 +1,5 @@
-// QLX web UI: SETUP pages, behind the shared Setup PIN (AC, Dec 6: the PIN guards config, triggers, TSL,
-// universes and patch, nothing else). Every save is one { op: 'config', section, key, value } command; the server
+// QLX web UI: SETUP > SHOW pages (show file) and TOOLS > SHOW FILE, behind the shared Setup PIN (AC, Dec 6: the
+// PIN guards config, triggers, TSL, universes and patch). Every save is one { op: 'config', section, key, value } command; the server
 // reloads the whole show as if from disk and refuses the edit with the first error (a patch overlap, a trigger that
 // points nowhere), so a bad save never reaches the stage.
 //
@@ -1683,6 +1683,47 @@
   Q.pages.show.render = () => savedLine();
   Q.pages.show.saved = () => redrawShow();
   Q.pages.show.openWizard = () => { showView = 'wizard'; wizardOpen = true; wizardStep = 0; wiz = kindDefaults(wiz.kind || 'tv-studio'); redrawShow(); };
+
+  // ---------- SHOW INFO (SETUP > SHOW): name, show type, location, notes. Saved in the show file. ----------
+  // The same fields the SHOW WIZARD sets (config section 'show'); here as a plain form.
+  const redrawShowInfo = page('showinfo', async root => {
+    const doc = await Q.loadDoc();
+    const L0 = doc.location && typeof doc.location === 'object'
+      ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
+      : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
+    const f = {
+      name: inp(doc.name || '', { maxlength: 80 }),
+      kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])]),
+      venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING' }), site: inp(L0.site, { placeholder: 'SITE / CITY' }), note: inp(L0.note, { placeholder: 'NOTE' }),
+      about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES' }, doc._about || ''),
+    };
+    const saveInfo = async () => {
+      const cur = await Q.loadDoc();
+      const steps = [];
+      if (f.name.value.trim() !== (cur.name || '')) steps.push(['name', f.name.value]);
+      if (f.kind.value !== (cur.showKind || '')) steps.push(['showKind', f.kind.value]);
+      const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
+      if (JSON.stringify(loc) !== JSON.stringify(L0)) steps.push(['location', loc]);
+      if (f.about.value.trim() !== (cur._about || '')) steps.push(['about', f.about.value.trim() ? f.about.value : null]);
+      if (!steps.length) return { ok: true };
+      let r = { ok: true };
+      for (const [key, value] of steps) {
+        r = await Q.send({ op: 'config', section: 'show', key, value });
+        if (!r.ok) break;
+      }
+      if (r.ok) { Q.toast('SAVED SHOW INFO'); Q.doc = null; }
+      return r;
+    };
+    const bar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE SHOW INFO'));
+    const form = h('div', { class: 'form' },
+      field('NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about), bar);
+    const guard = Q.watchForm({ id: 'showinfo', label: 'SHOW INFO', scope: form, bar, save: saveInfo });
+    root.replaceChildren(h('div', { class: 'pad setup2 showinfo' },
+      h('div', { class: 'panel' }, h('div', { class: 'hd' }, 'SHOW INFO', h('span', { class: 'r' }, 'SHOW FILE')),
+        h('p', { class: 'dim m' }, 'SHOW TYPE sets the SHOW WIZARD and OUTPUTS defaults. Open, import, export: TOOLS > SHOW FILE.'),
+        form)));
+  });
+  Q.pages.showinfo.saved = () => redrawShowInfo();
 
   // ---------- KIOSKS: locked-down playback pages for installs (/kiosk/<id>) ----------
   // A kiosk is one space and a short list of looks, overlays and FX it may fire (and optionally ALL OFF). Its key is

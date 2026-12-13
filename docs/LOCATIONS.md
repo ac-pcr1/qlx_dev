@@ -19,7 +19,7 @@ registration. Headless or cloud installs (Docker, Launch): use the API kinds.
 
 ## In the panel
 
-- **OPEN SHOW…** (SETUP > SHOW): the shows folder, then one list per location. Pick a show: preview, then OPEN, as
+- **OPEN SHOW…** (TOOLS > SHOW FILE): the shows folder, then one list per location. Pick a show: preview, then OPEN, as
   for the shows folder (the current show goes to HISTORY). A location that needs a sign-in shows CONNECT…; one missing
   its client ID or app key shows SETUP….
 - **SAVE AS…**: each location is a WHERE choice beside SHOWS FOLDER and THIS COMPUTER. It writes a copy; SAVE keeps
@@ -65,7 +65,7 @@ Any S3 or S3-compatible bucket (`endpoint` for MinIO, Wasabi, a NAS). Keys: `<pr
 Credentials: `accessKeyId`/`secretAccessKey` in the config, else `"profile": "<name>"` from `~/.aws` (static keys or
 `credential_process`), else the default chain (environment, `~/.aws` default profile, web identity, container, EC2).
 
-With `QLX_STORE` set (Launch), the shows folder in SETUP > SHOW already lives in the store (the data folder is
+With `QLX_STORE` set (Launch), the shows folder in TOOLS > SHOW FILE already lives in the store (the data folder is
 mirrored), so the store is not listed again as a location. For another bucket, add an `s3` location with its own prefix.
 
 ## Google Drive (API)

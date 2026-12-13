@@ -1391,6 +1391,11 @@ html{font-size:calc(14px * var(--ui-scale,1))}
    the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
 #top .appmark{font-size:1.0714rem}
 #chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+/* SETUP scope switch (SHOW / SYSTEM / USER) beside the mode buttons: the settings place's top level. */
+#chrome #top .scopes{flex:none;display:flex;gap:2px;padding-left:6px;border-left:1px solid var(--ln)}
+#chrome #top .scopes button{min-height:var(--mode-h);padding:0 .5714rem;font:700 .7857rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:4px}
+#chrome #top .scopes button.sel{color:var(--tx);border-color:var(--ln2,#3a4450);background:#1c2229}
+#chrome #top .scopes button:hover{color:var(--tx)}
 #nav button,#nav .navlink,#nav .lock{font-size:.8571rem}
 html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 .5714rem}
 .stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}

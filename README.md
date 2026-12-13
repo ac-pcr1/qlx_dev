@@ -605,7 +605,7 @@ docker run --rm -p 8080:8080 -e LX_ARGS=--no-sacn qlx   # try the look panel (Do
 
 Launch has no lasting disk, so the data folder (`/data/<station>`) is kept in the environment's S3 store. Set `QLX_STORE` to the store's name (`qlxproduction`, `qlxsandbox`); unset, nothing changes (desktop, Tauri, local Docker).
 
-- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in SETUP > SHOW (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name. Any S3 bucket works outside Launch with `QLX_STORE_BUCKET`/`_PREFIX`/`_REGION`.
+- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in TOOLS > SHOW FILE (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name. Any S3 bucket works outside Launch with `QLX_STORE_BUCKET`/`_PREFIX`/`_REGION`.
 - **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws` shared files (`AWS_PROFILE`; static keys or `credential_process`), web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
 - **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`, `locations.json`, `.locations/`.
 - **Start:** the bucket's files are written into the data folder before the show loads. Empty bucket: the station imports as usual and is uploaded.
@@ -621,7 +621,7 @@ provider in [docs/LOCATIONS.md](docs/LOCATIONS.md).
 
 - **Config:** `<data folder>/locations.json` (or the show's folder), `QLX_LOCATIONS_FILE`, `QLX_LOCATIONS` (JSON). `"env:NAME"` reads a value from the environment. Never committed (`.gitignore`).
 - **Sync folders:** found on this computer (`detect`, default on): Google Drive for desktop, OneDrive, Dropbox. QLX writes to a `QLX` subfolder; the sync client uploads.
-- **Launch store:** not a location: with `QLX_STORE` the shows folder (SETUP > SHOW) is already in the store. Add an `s3` location for another bucket.
+- **Launch store:** not a location: with `QLX_STORE` the shows folder (TOOLS > SHOW FILE) is already in the store. Add an `s3` location for another bucket.
 - **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (a company network check without naming it in code).
 - **Sign-in:** Google Drive and OneDrive by device code; Dropbox by a pasted code (PKCE). Tokens in `<data>/.locations/<id>.json` (mode 600) or `QLX_LOCATION_<ID>_REFRESH_TOKEN`.
 - **Panel:** OPEN SHOW and SAVE AS list every location; ones whose probe isn't answering are left out, ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
@@ -668,7 +668,7 @@ looks and triggers the map file names. The same show's USITT ASCII export (`--as
 fixture type's DMX layout and CCT range, and the effect steps the map's hits become chase FX from. Keep the
 exports out of git (`*.csv` and `*.asc` are ignored).
 
-In the panel, SETUP > SHOW > NEW SHOW FROM EOS takes the `.csv` and the `.asc` picked together, with no map
+In the panel, TOOLS > SHOW FILE > NEW SHOW FROM EOS takes the `.csv` and the `.asc` picked together, with no map
 file: macros that recall palettes ("Group 1 Color_Palette 1 Intensity_Palette 2 Time 3") and labelled presets are
 offered as looks, ticked on the review. MACRO LOOKS KEEP THE MACRO'S GROUP limits a macro look to its group, as
 the console does; off, the look holds every channel in its palettes. With the studio viewer installed, the same
@@ -701,8 +701,11 @@ change and restored at start; every trigger goes to `<show>.log.jsonl`. SIGHUP r
 ## Look engine web UI (milestone 4)
 
 The look engine's own server and panel. RUN (playback boards with preview before TAKE, a stage map, the trigger
-log), EDIT (programmer, looks, overlays, FX, groups, palettes and the home palette) and SETUP behind the shared
-PIN (config, triggers, TSL, patch). One command bar on every page checks each line as it is typed with the same
+log), EDIT (programmer, looks, overlays, FX, groups, palettes and the home palette) and SETUP, the one settings
+place, in three scopes: SHOW (saved in the show file: show info, config, triggers, TSL, patch, kiosks, decks) and
+SYSTEM (this machine: outputs, pair, locations, PIN, ports, HTTPS, tablet defaults), both behind the shared PIN,
+and USER (this browser's preferences, no PIN). TOOLS holds actions only: SHOW FILE (open, import, export, save as,
+wizard, history), SAVE, LABS (test tweaks that may go), LOCK. Map: `docs/SETTINGS.md`. One command bar on every page checks each line as it is typed with the same
 parser as the server; F1 opens the help. Design and choices: `docs/design/2026-12-06-look-engine-m4.md`.
 
 ```
@@ -754,7 +757,7 @@ looks, overlays and FX it lists (and optionally ALL OFF), nothing else. No menus
   them away. Kiosk fires are ordinary playback (as PLAYBACK's buttons), logged as `kiosk <id>`.
 - For a dedicated screen, run the browser in its own kiosk mode (Chrome `--kiosk <link>`, iPad Guided Access).
 
-### Show files: export, import, history (SETUP > SHOW)
+### Show files: export, import, history (TOOLS > SHOW FILE)
 
 - **Export**: DOWNLOAD SHOW saves the whole show as a QLX show file (`.qlx.json`), everything but the Setup PIN.
 - **Import** (Setup PIN): one review for every format. Nothing changes until APPLY, and a copy of the show is kept first.

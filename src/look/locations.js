@@ -6,7 +6,7 @@
 //             (Google Drive for desktop, OneDrive, Dropbox). The sync client does the upload, sign-in and offline
 //             copy; QLX only reads and writes files. Sync folders on this computer are found by detectSyncFolders().
 //   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). The Launch store (QLX_STORE) is not
-//             listed here: the station's shows folder already lives in it (SETUP > SHOW).
+//             listed here: the station's shows folder already lives in it (TOOLS > SHOW FILE).
 //   gdrive    Google Drive API v3, scope drive.file (QLX sees only files it made), folder "QLX" in My Drive.
 //             Sign-in: OAuth device flow (code shown in SETUP, entered on any phone or computer).
 //   onedrive  Microsoft Graph, scope Files.ReadWrite.AppFolder (Apps/<app name>) or Files.ReadWrite + a folder.
