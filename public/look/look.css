@@ -1426,16 +1426,21 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 /* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
    TAKE, the look grid, GM or the preview). */
 .play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
-.layer-tabs{display:flex;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
-.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
-.layer-tab.ov-tab{--layer-color:#e3ca72}
-.layer-tab.fx-tab{--layer-color:#c5aafb}
-.layer-tab.bus-tab{--layer-color:#5fd4c8}
-.layer-tab:hover{color:var(--tx);border-color:transparent;border-bottom-color:var(--ln2)}
-.layer-tab.sel{color:var(--layer-color);border-bottom-color:var(--layer-color)}
+.layer-tabs{display:flex;align-items:flex-end;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
+/* Folder tabs (AC, Dec 13): the selected tab is outlined top and sides in its layer colour and open at the bottom
+   into its pane; the line under the tabs takes the same colour, so the outline moves with the selection. Other tabs
+   have no outline. Static: no animation. */
+.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:1px solid transparent;border-bottom:0;border-radius:calc(5px * var(--ui-scale,1)) calc(5px * var(--ui-scale,1)) 0 0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
+.layer-tab.ov-tab,.play-layers[data-tab="ov"]{--layer-color:#e3ca72}
+.layer-tab.fx-tab,.play-layers[data-tab="fx"]{--layer-color:#c5aafb}
+.layer-tab.bus-tab,.play-layers[data-tab="bus"]{--layer-color:#5fd4c8}
+.play-layers[data-tab] .layer-tabs{border-bottom-color:var(--layer-color)}
+.layer-tab:hover{color:var(--tx);border-color:var(--ln2) var(--ln2) transparent}
+.layer-tab.sel,.layer-tab.sel:hover{color:var(--layer-color);border-color:var(--layer-color);border-width:calc(2px * var(--ui-scale,1)) 1px 0;background:var(--p1);box-shadow:0 1px 0 var(--p1)}
 .layer-tab .n{min-width:2ch;text-align:right;color:var(--mut)}
 .layer-tab.live .n{color:var(--tx)}
-/* Live layers on a hidden tab still show: a dot in the layer colour. Space is kept so the tab never resizes. */
+/* Live layers on a hidden tab (an overlay up, an FX running) still show: a dot in that tab's colour, never an outline.
+   Space is kept so the tab never resizes. */
 .layer-tab::after{content:'';width:calc(7px * var(--ui-scale,1));height:calc(7px * var(--ui-scale,1));border-radius:50%;background:var(--layer-color);visibility:hidden}
 .layer-tab.live:not(.sel)::after{visibility:visible}
 .layer-panes{display:grid;min-width:0}
@@ -1502,7 +1507,7 @@ body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
   .shot-badge{border-width:2px}
   .shot-badge.program{color:#000;background:#fff;border-color:#fff}
   .shot-badge.next{color:#fff}
-  .layer-tab.sel{color:#fff;border-bottom-width:3px}
+  .layer-tab.sel{color:#fff;border-top-width:3px}
   .layer-tab.live:not(.sel)::after{outline:1px solid #fff}
   .board .airbtn.on{outline:2px solid #fff;outline-offset:-2px}
 }

@@ -357,7 +357,8 @@
     updateChannelPreview(S);
   }
 
-  // Zone D: OVERLAYS / FX / FX BUS as tabs over one pane slot. A tab with live layers is marked even when hidden.
+  // Zone D: OVERLAYS / FX / FX BUS as tabs over one pane slot. The selected tab is outlined (folder tab); a hidden tab
+  // with live layers shows a dot.
   function layers(S, st, panes) {
     const counts = { ov: st.overlays?.length || 0, fx: st.fx?.length || 0, bus: st.bus?.length || 0 };
     const kinds = LAYERS.map(([kind, label], i) => ({ kind, label, pane: panes[i] })).filter(k => k.pane);
