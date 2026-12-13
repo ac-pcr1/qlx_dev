@@ -230,8 +230,12 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   const css = (await get('/look/look.css')).body, setup = (await get('/look/setup.js')).body, deck = (await get('/look/deck.js')).body;
   assert.match(setup, /showfile showfile-pinned/);
   assert.match(setup, /show-firstrun/);
-  assert.match(setup, /class: 'panel showhelp/);
-  assert.doesNotMatch(setup, /showfile-actions[\s\S]*Q\.demos\(\)/);
+  assert.doesNotMatch(setup, /class: 'panel showhelp/, 'demo shows are in OPEN SHOW, not a tile');
+  assert.match(setup, /'DEMO SHOWS…'/);
+  assert.match(setup, /'EXPORT…'/);
+  assert.match(setup, /'SHOW WIZARD…'/);
+  assert.doesNotMatch(setup, /'IMPORT FROM FILE'/, 'import review is its own page; no idle tile');
+  assert.doesNotMatch(setup, /'SAVE LOCATION'\)\);\n    const locForm[\s\S]*class: 'panel showlocs' },\n      h\('div', \{ class: 'toolbar' \}, h\('span', \{ class: 'ttl' \}, 'LOCATION'\)/);
   assert.doesNotMatch(setup, /IMPORT · EXPORT/, 'IMPORT is for other consoles; a copy for this computer is SAVE AS');
   assert.match(setup, /class: 'show-io'/);
   assert.match(setup, /'OPEN SHOW…'/);
@@ -242,7 +246,7 @@ test('SETUP > SHOW: show bar has OPEN SHOW, IMPORT, SAVE, SAVE AS (no separate D
   assert.match(setup, /AUTOSAVE ON/);
   assert.doesNotMatch(setup, /class: 'panel showoverview'/, 'the show name and kind appear once');
   assert.doesNotMatch(setup, /'ON DISK'/, 'no separate ON DISK tile on SETUP > SHOW');
-  assert.match(setup, /`FILE \$\{sv\.file/, 'the show bar carries the full show file path');
+  assert.match(setup, /kv\('FILE', sv\.file/, 'the show overview carries the full show file path');
   assert.doesNotMatch(setup, /'EDIT · PALETTES'|'EDIT · PROGRAMMER'|'SPACES…'/, 'SHOW summaries are read-only: no jumps to edit pages');
   assert.doesNotMatch(setup, /'DOWNLOAD'\)/);
   assert.doesNotMatch(setup, /'DOWNLOAD A COPY'/);
@@ -429,7 +433,7 @@ test('SETUP > SHOW: AUTOSAVE status, SAVE writes where the show is saved, SAVE A
   const named = await fetch(`${base}/api/show/export?name=My%20Show`);
   assert.match(named.headers.get('content-disposition'), /filename="my-show\.qlx\.json"/, 'SAVE AS > THIS COMPUTER downloads under the name');
   const setup = (await get('/look/setup.js')).body;
-  assert.match(setup, /showfile-meta/);
+  assert.match(setup, /show-ov/);
   assert.match(setup, /SAVE AS/);
   assert.match(setup, /onclick: \(\) => Q\.saveShow\(\) \}, 'SAVE'\)/);
   const app = (await get('/look/app.js')).body;
