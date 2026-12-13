@@ -24,3 +24,7 @@ stations/*/main.eos-import.md
 *.glb
 viewer-pack/
 *.viewer/
+
+# remote locations (src/look/locations.js): config and sign-in tokens stay on the machine
+locations.json
+.locations/

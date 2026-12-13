@@ -1010,7 +1010,7 @@
   // Anything else is refused and offered to IMPORT.
   async function readOpen(f) {
     opening = true; redrawShow();
-    const r = await Q.call('POST', '/api/show/open/read', f.file != null ? { file: f.file } : { name: f.name, data: f.data });
+    const r = await Q.call('POST', '/api/show/open/read', f.loc != null ? { loc: f.loc, file: f.file } : f.file != null ? { file: f.file } : { name: f.name, data: f.data });
     opening = false;
     Q.actionResult('READ SHOW FILE', r);
     if (!r.ok) {
@@ -1230,7 +1230,7 @@
       impNames = {}; e.target.value = '';
       readImport();
     } });
-    // OPEN SHOW: the shows folder (station, or the network store's copy) or a file from this computer.
+    // OPEN SHOW: the shows folder (station, or the network store's copy), a location, or a file from this computer.
     const pickOpenShow = async () => {
       if (opening) return;
       const lib = await Q.call('GET', '/api/show/library');
@@ -1245,7 +1245,10 @@
           h('td', { class: 'dim m' }, fmtSize(x.size)),
           h('td', {}, h('button', { onclick: () => { d.close(); readOpen({ file: x.name, name: x.file, size: x.size }); } }, 'OPEN…'))))
           : [h('tr', {}, h('td', { class: 'dim m' }, 'NO SHOWS SAVED HERE YET. SAVE AS… ADDS ONE.'))])),
+        // Locations (public/look/locations.js): folders, S3, Google Drive, OneDrive, Dropbox.
+        Q.locations ? Q.locations.openSection(f => { d.close(); readOpen(f); }, () => d.close()) : null,
         h('menu', {},
+          Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: async () => { d.close(); if (await Q.locations.add()) pickOpenShow(); } }, 'ADD LOCATION…') : null,
           h('button', { type: 'button', title: 'A QLX show file (.qlx.json) from this computer', onclick: () => { d.close(); openChooser.click(); } }, 'FROM THIS COMPUTER…'),
           h('button', { type: 'button', title: 'Built-in demo shows (starter patch, presets, looks)', onclick: () => { d.close(); Q.demos(); } }, 'DEMO SHOWS…'),
           h('button', { type: 'button', onclick: () => d.close() }, 'CANCEL')));

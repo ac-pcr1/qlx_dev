@@ -14,12 +14,16 @@
 //   errors:  missing variables, or a bucket that can't be read at start: one log line, then local-only for the run
 //            (nothing is uploaded, so the bucket's copy is never replaced by a fresh import). An upload that fails is
 //            kept and tried again, backing off to once a minute.
-// Credentials, in this order: AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, a web identity token (AWS_WEB_IDENTITY_TOKEN_FILE
-// + AWS_ROLE_ARN, as Kubernetes service accounts give), container credentials (AWS_CONTAINER_CREDENTIALS_*), EC2
-// instance metadata.
+// Credentials, in this order: AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY, the shared files (~/.aws/credentials and
+// ~/.aws/config, profile AWS_PROFILE or default: static keys or credential_process), a web identity token
+// (AWS_WEB_IDENTITY_TOKEN_FILE + AWS_ROLE_ARN, as Kubernetes service accounts give), container credentials
+// (AWS_CONTAINER_CREDENTIALS_*), EC2 instance metadata. A named profile (credentialChain(env, { profile })) uses the
+// shared files only.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { exec } from 'node:child_process';
 
 const sha256 = b => crypto.createHash('sha256').update(b).digest('hex');
 const hmac = (k, s) => crypto.createHmac('sha256', k).update(s).digest();
@@ -81,11 +85,46 @@ export function signS3({ method, url, headers = {}, body = '', region, credentia
 // ---- credentials (the default AWS chain, in brief) ----
 
 const timed = ms => AbortSignal.timeout(ms);
-export function credentialChain(env = process.env, { fetch: f = fetch, region = 'us-east-1' } = {}) {
+
+// An INI file as { section: { key: value } }. ~/.aws/config names sections "profile x" (except default).
+export function parseIni(text) {
+  const out = {}; let cur = null;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.replace(/^\s*[#;].*$/, '').trim();
+    if (!line) continue;
+    const sec = line.match(/^\[\s*(.+?)\s*\]$/);
+    if (sec) { cur = out[sec[1]] ||= {}; continue; }
+    const kv = line.match(/^([^=]+?)\s*=\s*(.*)$/);
+    if (kv && cur) cur[kv[1].toLowerCase()] = kv[2];
+  }
+  return out;
+}
+
+// The shared-file profile: static keys (credentials or config file), else credential_process (a command that prints
+// { AccessKeyId, SecretAccessKey, SessionToken, Expiration }, as saml2aws, gimme-aws-creds and similar tools give).
+export async function profileCredentials(env = process.env, profile = env.AWS_PROFILE || 'default', { run = cmd => new Promise((ok, no) => exec(cmd, { timeout: 30_000, maxBuffer: 1 << 20 }, (e, out) => (e ? no(e) : ok(out)))) } = {}) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const read = f => { try { return parseIni(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
+  const creds = read(env.AWS_SHARED_CREDENTIALS_FILE || path.join(home, '.aws', 'credentials'))[profile] || {};
+  const cfgFile = read(env.AWS_CONFIG_FILE || path.join(home, '.aws', 'config'));
+  const conf = cfgFile[profile === 'default' ? 'default' : `profile ${profile}`] || cfgFile[profile] || {};
+  const p = { ...conf, ...creds };
+  if (p.aws_access_key_id && p.aws_secret_access_key) return { accessKeyId: p.aws_access_key_id, secretAccessKey: p.aws_secret_access_key, sessionToken: p.aws_session_token || null, expires: Infinity, region: conf.region || null };
+  if (p.credential_process) {
+    const j = JSON.parse(await run(p.credential_process));
+    if (!j.AccessKeyId || !j.SecretAccessKey) throw new Error(`credential_process for profile ${profile}: no keys`);
+    return { accessKeyId: j.AccessKeyId, secretAccessKey: j.SecretAccessKey, sessionToken: j.SessionToken || null, expires: j.Expiration ? Date.parse(j.Expiration) : Infinity, region: conf.region || null };
+  }
+  return null;
+}
+
+export function credentialChain(env = process.env, { fetch: f = fetch, region = 'us-east-1', profile = null, run } = {}) {
   let cached = null, source = null;
-  const sources = [
+  const shared = ['shared file', async () => profileCredentials(env, profile || env.AWS_PROFILE || 'default', run ? { run } : {})];
+  const sources = profile ? [shared] : [
     ['environment', async () => env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY
       ? { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY, sessionToken: env.AWS_SESSION_TOKEN || null, expires: Infinity } : null],
+    shared,
     ['web identity', async () => {
       if (!env.AWS_WEB_IDENTITY_TOKEN_FILE || !env.AWS_ROLE_ARN) return null;
       const token = fs.readFileSync(env.AWS_WEB_IDENTITY_TOKEN_FILE, 'utf8').trim();
@@ -124,7 +163,7 @@ export function credentialChain(env = process.env, { fetch: f = fetch, region = 
         const c = await load();
         if (c?.accessKeyId && c.secretAccessKey) { cached = c; source = name; return c; }
       }
-      throw Object.assign(new Error('no AWS credentials (environment, web identity, container or instance metadata)'), { code: 'NoCredentials' });
+      throw Object.assign(new Error(profile ? `no AWS credentials for profile ${profile}` : 'no AWS credentials (environment, shared files, web identity, container or instance metadata)'), { code: 'NoCredentials' });
     },
   };
 }
@@ -173,8 +212,9 @@ export class S3Store {
 
 // ---- the data folder, mirrored ----
 
-// Never stored: temp files mid-write, and the HTTPS certificates (Launch serves HTTPS itself; a key stays on the box).
-const SKIP = rel => /\.tmp$/.test(rel) || /(^|\/)tls(\/|$)/.test(rel);
+// Never stored: temp files mid-write, the HTTPS certificates (Launch serves HTTPS itself; a key stays on the box), and
+// the remote locations' config and sign-in tokens (locations.json, .locations/: src/look/locations.js).
+const SKIP = rel => /\.tmp$/.test(rel) || /(^|\/)(tls|\.locations)(\/|$)/.test(rel) || /(^|\/)locations\.json$/.test(rel);
 
 function walk(dir, rel = '', out = new Map()) {
   let entries = [];

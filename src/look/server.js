@@ -69,6 +69,7 @@ import { applyPatch, resolveQlxPatchBin, reviewPatch } from './qlx-patch.js';
 import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.js';
 import { openTriggerLog, logCsv } from './log-file.js';
 import { storeFromEnv } from './store.js';
+import { Locations } from './locations.js';
 import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -190,6 +191,10 @@ export async function startLookServer(opts = {}) {
       return f;
     } catch (e) { warn(`History copy not saved: ${e.message}`); return null; }
   };
+  // Remote locations for show files (src/look/locations.js): S3, Google Drive, OneDrive, Dropbox, folders. Config and
+  // sign-in tokens beside the data folder (or the show). opts.locations: false (off), a Locations, or its options.
+  const locations = opts.locations === false ? null : opts.locations instanceof Locations ? opts.locations
+    : new Locations({ dir: opts.data || path.dirname(showPath), log, warn, ...(opts.locations || {}) });
   const histFile = f => (typeof f === 'string' && /^[\w.-]+\.qlx\.json$/.test(f) && fs.existsSync(path.join(histDir, f)) ? f : null);
   const listHistory = () => {
     let all = [];
@@ -632,6 +637,10 @@ export async function startLookServer(opts = {}) {
       ],
     };
   };
+  const locCall = async fn => {
+    if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+    try { return await fn(); } catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
+  };
   const routes = {
     'GET /api/look': () => ({ show: summary(), state: runtimeState(), version: VERSION }),
     'GET /api/show': () => engine.doc,
@@ -875,6 +884,58 @@ export async function startLookServer(opts = {}) {
       return saveShowTo(libSlug(name), `saved as ${name}`);
     },
     'GET /api/show/copy': q => { const f = histFile(q.get('file')); return f ? { download: { name: f, body: fs.readFileSync(path.join(histDir, f), 'utf8') } } : { ok: false, message: 'NO SUCH COPY' }; },
+    // ---- remote locations (src/look/locations.js). SAVE needs no PIN (as SAVE AS); OPEN and sign-in need Setup.
+    'GET /api/locations': async () => (locations ? { ok: true, items: await locations.list(), problems: locations.problems } : { ok: true, items: [], problems: [] }),
+    'GET /api/locations/files': async q => locCall(async () => ({ ok: true, loc: q.get('loc'), items: await locations.files(q.get('loc')) })),
+    'POST /api/locations/save': async (q, b) => locCall(async () => {
+      const r = await locations.save(String(b.loc || ''), b.name, engine.doc, { replace: b.replace === true });
+      return { ok: true, message: `SAVED TO ${r.label}`, ...r };
+    }),
+    'POST /api/locations/open': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => {
+        const doc = await locations.open(String(b.loc || ''), String(b.file || ''));
+        const kept = snapshot(engine.doc, `before open ${b.file}`);
+        const r = engine.replaceDoc(doc, `OPENED ${String(b.file).replace(/\.qlx\.json$/, '').toUpperCase()}`);
+        return r.ok ? { ...r, kept } : r;
+      });
+    },
+    'POST /api/locations/connect': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => ({ ok: true, auth: await locations.connect(String(b.loc || '')) }));
+    },
+    'POST /api/locations/finish': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => ({ ok: true, auth: await locations.finish(String(b.loc || ''), b.code) }));
+    },
+    'POST /api/locations/disconnect': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => ({ ok: true, auth: locations.disconnect(String(b.loc || '')) }));
+    },
+    // Config (locations.json): Setup PIN. Secrets are never sent back; a blank secret on EDIT keeps the saved one.
+    'GET /api/locations/config': (q, b, req) => {
+      if (!isSetup(req)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+      try { return { ok: true, ...locations.configView() }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
+    },
+    'POST /api/locations/config': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(async () => {
+        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect });
+        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN' }[b.op];
+        return { ...r, message: r.id ? `${what} ${String(r.id).toUpperCase()}` : what, problems: locations.problems };
+      });
+    },
+    'POST /api/locations/test': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      return locCall(() => locations.test(b.loc, b.id != null ? String(b.id).toLowerCase() : null));
+    },
+    'POST /api/locations/reload': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+      locations.load();
+      return { ok: true, problems: locations.problems };
+    },
     // ---- demos (examples/), and a new empty show. Opening one replaces the show with a copy; the current show goes
     // to HISTORY first. The Setup PIN is asked as for OPEN SHOW, except on a first start (nothing there to lose).
     'GET /api/demos': () => ({ ok: true, firstStart: firstStart(), kinds: SHOW_KINDS, items: listDemos(opts.examples).map(({ file, ...d }) => d) }),
@@ -985,13 +1046,22 @@ export async function startLookServer(opts = {}) {
     // changes; the panel shows what it is) then take. The show file on disk (with --data, <data>/show.qlx.json, which
     // the store uploads) is replaced; the show it replaces is copied to HISTORY first. Anything else is refused and
     // pointed at IMPORT: console exports are converted there, not opened.
-    'POST /api/show/open/read': (q, b, req) => {
+    'POST /api/show/open/read': async (q, b, req) => {
       if (!firstStart() && !isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
-      // From the shows folder (b.file, a name listed by /api/show/library), or a file from this computer (name, data).
-      const lib = b.file != null ? libFile(b.file) : null;
-      if (b.file != null && (!lib || !fs.existsSync(lib))) return { ok: false, message: 'NOT IN THE SHOWS FOLDER' };
-      const name = lib ? path.basename(lib) : String(b.name || 'file').slice(0, 200);
-      const buf = lib ? fs.readFileSync(lib) : Buffer.from(String(b.data || ''), 'base64');
+      // From the shows folder (b.file, a name listed by /api/show/library), a location (b.loc + b.file, listed by
+      // /api/locations/files), or a file from this computer (name, data).
+      let buf, name, lib = null;
+      if (b.loc != null) {
+        if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
+        try { buf = await locations.read(String(b.loc), String(b.file || '')); }
+        catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
+        name = String(b.file);
+      } else {
+        lib = b.file != null ? libFile(b.file) : null;
+        if (b.file != null && (!lib || !fs.existsSync(lib))) return { ok: false, message: 'NOT IN THE SHOWS FOLDER' };
+        name = lib ? path.basename(lib) : String(b.name || 'file').slice(0, 200);
+        buf = lib ? fs.readFileSync(lib) : Buffer.from(String(b.data || ''), 'base64');
+      }
       if (!buf.length) return { ok: false, message: 'EMPTY FILE' };
       let fmt = null; try { fmt = detect(name, buf); } catch (e) { fmt = null; }
       if (fmt !== 'qlx') {
@@ -1468,7 +1538,7 @@ export async function startLookServer(opts = {}) {
     } catch (e) { tlsError = e.message; secure = null; warn(`HTTPS off: ${e.message}`); }
   }
   const close = () => new Promise(ok => {
-    clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); if (pair) { pair.close(); pair = null; }
+    clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); locations?.stop(); if (pair) { pair.close(); pair = null; }
     const stored = store ? store.flush() : Promise.resolve();
     rt?.close(); cc?.close(); osc?.close(); outputs.stop(); out?.close(); mon?.close(); tsl?.close();
     for (const c of hub.clients) c.socket.destroy();
@@ -1481,7 +1551,7 @@ export async function startLookServer(opts = {}) {
   log(`QLX look server ${VERSION}: ${engine.show.name} on http://localhost:${port}/${secure ? ` and https://localhost:${secure.address().port}/` : ''}`);
   log(`  RossTalk TCP ${rtPort || 'off'}, closures UDP ${ccPort || 'off'}, OSC UDP ${oscPort || 'off'}, sACN ${out ? 'on' : 'off'}, sACN monitor ${mon ? 'on' : 'off'}, TSL ${tsl ? 'on' : 'off'}`);
   log(viewerOn ? `  Viewer /viewer (pack: ${packDir || 'none, rig from show map · plain toggle in HUD'}), sACN view /sacn` : '  Viewer off, sACN view /sacn');
-  return { server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, store, reload, handleOsc, remoteLine, pairStatus, get pair() { return pair; } };
+  return { locations, server, secure, httpsPort: secure?.address()?.port ?? null, engine, port, close, store, reload, handleOsc, remoteLine, pairStatus, get pair() { return pair; } };
 }
 
 // ---- command line entry (also the Windows / Mac single-file build: tools/sea/) ----

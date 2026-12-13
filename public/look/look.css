@@ -1499,3 +1499,21 @@ body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
   .layer-tab.live:not(.sel)::after{outline:1px solid #fff}
   .board .airbtn.on{outline:2px solid #fff;outline-offset:-2px}
 }
+
+/* Locations (public/look/locations.js): ADD / EDIT / CONNECT dialogs, OPEN SHOW blocks, SETUP > LOCATIONS.
+   Compact px like the SAVE AS / OPEN SHOW dialogs and other SETUP pages (density scales the chrome and PLAYBACK only;
+   the LOCATIONS tab itself is in the nav, which scales). */
+dialog.locdlg{width:min(560px,94vw)}
+dialog.locdlg .locfield{display:grid;grid-template-columns:126px minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+dialog.locdlg .locfield input{width:100%}
+dialog.locdlg .loctypes{flex-wrap:wrap;margin:0 0 6px}
+dialog.locdlg .locsync{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}
+dialog.locdlg .locadv{margin-top:8px} dialog.locdlg .locadv summary{cursor:pointer}
+dialog.locdlg .loctest{min-height:1.4em;margin-top:8px;word-break:break-word}
+dialog.locdlg .locsteps{margin:8px 0;padding-left:1.4em;line-height:1.7}
+dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;font-weight:700;letter-spacing:.12em;margin:6px 0 10px}
+.show-open .locopen .locblock{margin-top:10px}
+.show-open .locopen .locblock .k{display:flex;gap:8px;align-items:center}
+.locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
+.locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
+.locpage label input{vertical-align:middle}
