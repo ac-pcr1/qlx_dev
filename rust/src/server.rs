@@ -172,7 +172,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     if let Some(p) = &seed_pin { if !crate::access::pin_shape(p) { eprintln!("--programmer-pin must be 4 to 12 characters with no spaces"); return 2; } }
     let sim = flag("sim");
     // No --host: listen on [::] dual-stack (IPv6 + IPv4), falling back to 0.0.0.0 where IPv6 is off.
-    // Launch probes http://localhost:8080/, which resolves to [::1]; an IPv4-only socket never passes it.
+    // A hosted deploy's health check probes http://localhost:8080/, which resolves to [::1]; an IPv4-only socket never passes it.
     let bind_host = arg("host");
 
     // ---------- engine ----------

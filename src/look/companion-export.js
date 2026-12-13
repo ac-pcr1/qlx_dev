@@ -16,7 +16,7 @@
 // that holds the JSON of /api/companion: the poll trigger file (one GET a second, the shortest Companion interval)
 // fills it, and each key re-reads it on release (after the press has landed) so it lights at once.
 //
-// Launch (MyID behind OPA): `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
+// Behind a sign-in proxy: `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
 // itself goes in that Companion custom variable on the Companion machine, never in a show file or this repo.
 
 import { MODELS, keyLabel } from './deck.js';

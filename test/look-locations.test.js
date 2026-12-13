@@ -38,14 +38,14 @@ test('names: show name to file name', () => {
   assert.equal(showFileName(''), null);
 });
 
-test('config: file + QLX_LOCATIONS, env: secrets, bad entries reported; the Launch store is not a location', () => {
+test('config: file + QLX_LOCATIONS, env: secrets, bad entries reported; the remote store is not a location', () => {
   const dir = tmp('cfg');
   fs.writeFileSync(path.join(dir, 'locations.json'), JSON.stringify({ detect: false, locations: [
     { id: 'Share', kind: 'folder', path: '/mnt/share' },
     { id: 'gd', kind: 'gdrive', clientId: 'cid', clientSecret: 'env:GD_SECRET' },
     { id: 'bad id!', kind: 'folder' }, { id: 'x', kind: 'ftp' }, { id: 'share', kind: 'folder', path: '/dup' }] }));
   const env = { GD_SECRET: 's3cret', QLX_LOCATIONS: JSON.stringify([{ id: 'dbx', kind: 'dropbox', appKey: 'k' }]),
-    QLX_STORE: 'qlxproduction', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_PREFIX: 'env/prod', QLX_STORE_LABEL: 'Studio share' };
+    QLX_STORE: 'prod', STUDIOSHARE_STORE_PROD_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_PROD_BUCKET_PREFIX: 'env/prod', QLX_STORE_LABEL: 'Show store' };
   const c = locationsConfig({ env, dir });
   assert.deepEqual(c.locations.map(l => l.id), ['share', 'gd', 'dbx'], 'the shows folder already lives in the store');
   assert.deepEqual([...c.fromEnv], ['dbx']);

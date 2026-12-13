@@ -90,7 +90,7 @@ test('PATHS: a start option wins and can\'t be moved from the panel; OPEN FOLDER
   assert.equal(sameMachine(req('::1'), { docker: false, env: {} }), true);
   assert.equal(sameMachine(req('10.0.0.5'), { docker: false, env: {} }), false, 'another machine');
   assert.equal(sameMachine(req('127.0.0.1', { 'x-forwarded-for': '10.1.1.1' }), { docker: false, env: {} }), false, 'through a proxy');
-  assert.equal(sameMachine(req('127.0.0.1'), { docker: true, env: {} }), false, 'Docker / Launch');
+  assert.equal(sameMachine(req('127.0.0.1'), { docker: true, env: {} }), false, 'Docker / hosted');
   assert.equal(hasDesktop({ platform: 'linux', env: {} }), false);
   assert.equal(hasDesktop({ platform: 'win32', env: {} }), true);
   assert.equal(checkNewPath('show', 'x', { base: '/tmp' }).ok, false);

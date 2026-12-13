@@ -16,7 +16,7 @@
 // --no-tsl, --no-sacn-monitor (or --sacn-monitor with --no-sacn), --no-viewer, --viewer-pack=dir, --state=file, --log=file, --setup-pin=nnnn (or QLX_SETUP_PIN), --setup-timeout=30 (minutes),
 // --outputs=file (SETUP > OUTPUTS bind store; default outputs.json in the data folder or beside the show; --iface seeds it the first time),
 // --https-port=8443, --no-https, --cert=file --key=file (own certificate), --tls-dir=dir (default ~/QLX/tls), --version.
-// Store (Launch, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
+// Remote store (hosted deploy, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
 // Pair (primary/backup, SETUP > PAIR, src/look/pair.js): --node=A|B --peer=host[:port] --pair-key=… (or QLX_PAIR_KEY)
 // override <show>.pair.json for this run.
 //
@@ -1702,7 +1702,7 @@ export function main(argv) {
   const a = parseArgs(argv);
   if (a.version) { console.log(`QLX ${VERSION}`); return null; }
   const num = v => (v === undefined ? undefined : +v);
-  // QLX_STORE (Launch): the data folder kept in that S3 store. Unset: no store, nothing changes.
+  // QLX_STORE (hosted deploy): the data folder kept in that S3 store. Unset: no store, nothing changes.
   const store = a.data && typeof a.data === 'string' ? storeFromEnv(process.env, a.data) : (process.env.QLX_STORE ? (console.warn('QLX_STORE needs --data. Store off.'), null) : null);
   return startLookServer({
     show: a.show, station: a.station, data: a.data, store, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),

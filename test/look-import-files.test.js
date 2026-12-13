@@ -378,7 +378,7 @@ test('server: HISTORY skips copies of an unchanged show and folds a burst of SAV
   } finally { await s.close(); }
 });
 
-test('server --data (Docker/Launch): OPEN SHOW replaces <data>/show.qlx.json; shows folder is <data>/shows', async () => {
+test('server --data (Docker / hosted): OPEN SHOW replaces <data>/show.qlx.json; shows folder is <data>/shows', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-data-'));
   fs.copyFileSync('examples/sample-show.qlx.json', path.join(data, 'show.qlx.json'));
   const s = await startLookServer({ data, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
