@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MODELS, autoFill, keyLive, keyCommand, keyLabel, companionSheet } from '../src/look/deck.js';
+import { MODELS, autoFill, autoFillPage, autoFillOne, keyLive, keyCommand, keyLabel, companionSheet } from '../src/look/deck.js';
 import { loadShow } from '../src/look/show.js';
 import { startLookServer } from '../src/look/server.js';
 
@@ -35,6 +35,70 @@ test('AUTO FILL: a space laid out like the Dec 5 deck, paging when it does not f
   assert.ok(mini.length > 1, 'a Mini needs more pages');
   assert.equal(mini[0].keys[4].do, 'page');
   assert.deepEqual(loadShow({ ...sample(), decks: { m: { model: 'mini', pages: mini } } }).errors, []);
+});
+
+test('AUTO FILL in the editor: replaces the selected page only, other pages kept', () => {
+  const show = loadShow(sample()).show;
+  const pages = [
+    { name: 'MAIN', keys: { 0: { do: 'page', page: 1 }, 1: { do: 'page', page: 2 } } },
+    { name: 'SUB A', keys: { 0: { do: 'look', id: 'day' }, 1: { do: 'page', page: 0 } } },
+    { name: 'SUB B', keys: { 0: { do: 'look', id: 'night' }, 1: { do: 'page', page: 0 } } }];
+  const before = JSON.stringify(pages);
+  const { pages: out, added } = autoFillPage(pages, 0, show, 'interview', 'studio');
+  assert.equal(JSON.stringify(pages), before, 'input not changed');
+  assert.equal(added, 0);
+  assert.equal(out.length, 3);
+  assert.equal(out[0].name, 'MAIN', 'a named page keeps its name');
+  assert.deepEqual(out[0].keys, autoFill(show, 'interview', 'studio')[0].keys);
+  assert.deepEqual(out.slice(1), pages.slice(1), 'sub pages untouched');
+  // filling a sub page leaves MAIN and the other sub page alone
+  const b = autoFillPage(pages, 2, show, 'interview', 'studio').pages;
+  assert.deepEqual(b.slice(0, 2), pages.slice(0, 2));
+});
+
+test('AUTO FILL in the editor: overflow inserts pages after the selected one; page keys follow', () => {
+  const show = loadShow(sample()).show;
+  const fill = autoFill(show, 'interview', 'mini');
+  assert.ok(fill.length > 1);
+  const pages = [
+    { name: 'MAIN', keys: { 0: { do: 'page', page: 1 }, 1: { do: 'page', page: 2 } } },
+    { name: 'PAGE 2', keys: { 0: { do: 'look', id: 'day' } } },
+    { name: 'SUB B', keys: { 0: { do: 'look', id: 'night' }, 1: { do: 'page', page: 0 }, 2: { do: 'page', page: 1 } } }];
+  const { pages: out, added } = autoFillPage(pages, 1, show, 'interview', 'mini');
+  assert.equal(added, fill.length - 1);
+  assert.equal(out.length, pages.length + added);
+  assert.equal(out[1].name, fill[0].name, 'a default "PAGE n" name takes the space name');
+  assert.deepEqual(out[0].keys, { 0: { do: 'page', page: 1 }, 1: { do: 'page', page: 2 + added } }, 'MAIN still reaches SUB B');
+  const subB = out[2 + added];
+  assert.equal(subB.name, 'SUB B');
+  assert.deepEqual(subB.keys[1], { do: 'page', page: 0 });
+  assert.deepEqual(subB.keys[2], { do: 'page', page: 1 }, 'key to the filled page still points at it');
+  const n = MODELS.mini.cols * MODELS.mini.rows, pk = n - 2; // mini: ALL OFF only, then the MORE/BACK key before it
+  for (let q = 0; q <= added; q++) assert.equal(out[1 + q].keys[pk].page, 1 + ((q + 1) % fill.length), `fill page ${q + 1} MORE/BACK stays inside the fill`);
+  assert.deepEqual(loadShow({ ...sample(), decks: { m: { model: 'mini', pages: out } } }).errors, []);
+});
+
+test('AUTO FILL ONE PAGE: looks + ALL OFF, ON AIR, BLACKOUT on the selected page, no overlays/FX, no pages added', () => {
+  const show = loadShow(sample()).show;
+  const looks = Object.entries(show.looks).filter(([, o]) => o.space === 'interview').map(([id]) => id);
+  const pages = [{ name: 'MAIN', keys: { 0: { do: 'page', page: 1 } } }, { name: 'SUB', keys: { 0: { do: 'page', page: 0 } } }];
+  const r = autoFillPage(pages, 0, show, 'interview', 'studio', { onePage: true });
+  assert.equal(r.added, 0);
+  assert.equal(r.pages.length, 2);
+  assert.deepEqual(r.pages[1], pages[1]);
+  const keys = Object.values(r.pages[0].keys);
+  assert.ok(keys.every(k => ['look', 'release', 'onair', 'blackout'].includes(k.do)), 'no overlays, FX or page keys');
+  assert.equal(keys.filter(k => k.do === 'look').length, Math.min(looks.length, 29));
+  const n = MODELS.studio.cols * MODELS.studio.rows;
+  assert.deepEqual([r.pages[0].keys[n - 3].do, r.pages[0].keys[n - 2].do, r.pages[0].keys[n - 1].do], ['release', 'onair', 'blackout']);
+  // a Mini: 5 look keys + ALL OFF; the rest are counted as left out
+  const mini = autoFillOne(show, 'interview', 'mini');
+  assert.equal(Object.values(mini.page.keys).filter(k => k.do === 'look').length, Math.min(looks.length, 5));
+  assert.equal(mini.left, Math.max(0, looks.length - 5));
+  assert.equal(mini.page.keys[5].do, 'release');
+  const m = autoFillPage([{ name: 'PAGE 1', keys: {} }], 0, show, 'interview', 'mini', { onePage: true });
+  assert.equal(m.pages.length, 1);
+  assert.equal(m.left, mini.left);
 });
 
 test('keys: lit from what is live; toggles read it; labels', () => {
