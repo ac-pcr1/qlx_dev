@@ -258,7 +258,11 @@
         editor = h('div', { class: 'panel dedit' },
           h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, `DECK · ${U(d.name || sDeck)}`), h('span', { class: 'count' + (dirty ? ' warn' : '') }, dirty ? 'UNSAVED CHANGES' : 'ALL CHANGES SAVED'), h('span', { class: 'tbsp' }),
             h('a', { class: 'btn', href: `/api/deck/companion?deck=${encodeURIComponent(sDeck)}`, title: 'Per key: the GET Companion sends and the variable that lights it (as saved)' }, 'COMPANION MAP'),
-            Q.more(d.name || sDeck, [{ label: 'DELETE DECK…', danger: true, run: async () => {
+            h('a', { class: 'btn', href: `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}`, title: 'Companion 5.x page import file for this page (as saved). Import > page; connection "qlx", Base URL = this controller' }, 'EXPORT COMPANION'),
+            Q.more(d.name || sDeck, [{ label: 'COMPANION TALLY TRIGGER', run: () => { location.href = '/api/deck/companion-poll'; } },
+              { label: 'EXPORT COMPANION · WITH KEY HEADER', run: () => { location.href = `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}&key=1`; } },
+              { label: 'COMPANION TALLY TRIGGER · WITH KEY HEADER', run: () => { location.href = '/api/deck/companion-poll?key=1'; } },
+              { label: 'DELETE DECK…', danger: true, run: async () => {
               if (!await Q.confirm(`Delete deck ${U(d.name || sDeck)}? Companion keys pointing at it stop working.`, 'DELETE', true)) return;
               const r = await save(sDeck, null, `DECK ${U(sDeck)}`); if (r.ok) { delete drafts[sDeck]; sDeck = null; Q.doc = null; redraw(); }
             } }])),

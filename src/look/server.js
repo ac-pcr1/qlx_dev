@@ -56,6 +56,7 @@ import { stationFile, stationDir, defaultStation } from '../stations.js';
 import { showFromStation } from './import-station.js';
 import { readImport, mergeShow, review, SECTIONS, detect, FORMATS } from './importers.js';
 import { keyCommand, companionSheet } from './deck.js';
+import { companionPageExport, companionPollExport, fileSlug } from './companion-export.js';
 import { VERSION, buildInfo, updateWatcher } from '../version.js';
 import { rawValues } from './program.js';
 import { PARAMS, classOf, rangeOf } from './params.js';
@@ -73,6 +74,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PUBLIC = path.join(ROOT, 'public');
 const ROOM_FILES = /^(editor\/(index\.html|editor\.js|model\.js)|room\.js|eos\.js|examples\/[a-z0-9-]+\.room\.json)$/;
 // Download names carry the date and the time (this computer's clock), so a new copy doesn't land on an old one.
+// The controller as Companion reaches it: ?base=, else this request's host (https behind a proxy that says so).
+const companionBase = (q, req) => (q.get('base') || `${String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()}://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
 const stamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 export function parseArgs(argv) {
@@ -739,6 +742,20 @@ export async function startLookServer(opts = {}) {
       const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
       const base = (q.get('base') || `http://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
       return { download: { name: `companion-${d.id}.md`, type: 'text/markdown; charset=utf-8', body: companionSheet(engine.show, d.id, d, base) } };
+    },
+    // Companion 5.x import files: one deck page (page = 0-based), and the trigger that polls /api/companion for
+    // key feedback. key=1 adds the x-qlx-companion-key header, read from $(custom:qlx_key) on the Companion side.
+    'GET /api/deck/companion-export': (q, b, req) => {
+      const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
+      const n = Number(q.get('page') || 0);
+      if (!Number.isInteger(n) || !d.pages?.[n]) return { ok: false, message: 'NO SUCH PAGE' };
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      const name = `qlx-${fileSlug(d.id)}-p${n + 1}-${fileSlug(d.pages[n].name || '')}.companionconfig`;
+      return { download: { name, body: JSON.stringify(companionPageExport(engine.show, d.id, d, n, opts), null, 1) } };
+    },
+    'GET /api/deck/companion-poll': (q, b, req) => {
+      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      return { download: { name: 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
     },
     'GET /api/companion': () => {
       const st = engine.status(), v = {};
