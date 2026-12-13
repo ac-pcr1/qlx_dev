@@ -30,7 +30,7 @@
     const p = info.profile || {};
     return h('div', { class: 'row', style: { gap: '10px', alignItems: 'center', flexWrap: 'wrap', minHeight: '34px' } },
       h('span', { class: 'hd' }, 'SHOW TYPE'),
-      h('b', { class: 'm' }, p.set ? KINDS[p.kind] || U(p.kind) : `UNSET · ${KINDS[p.kind]} NAMES`),
+      h('b', { class: 'm' }, p.set ? KINDS[p.kind] || U(p.kind || '') : p.kind ? `NOT SET · ${KINDS[p.kind] || U(p.kind)}` : 'NOT SET'),
       h('span', { class: 'hd', style: { marginLeft: '8px' } }, 'MODE'),
       h('div', { class: 'seg' }, ['on', 'backup', 'off'].map(m =>
         h('button', { class: info.mode === m ? 'sel' : '', disabled: busy, onclick: () => setMode(m) }, U(m)))),

@@ -1,6 +1,6 @@
 # QLX windowing, scaling, and Default (RUN / Playback) UI — design review
 
-> **Status (2026-12-13):** Phase 1 (Tauri guardrails), Phase 2 (UI density) and Phase 3 (PLAYBACK zones and tile grid) are built; see **§7 As built**. Phase 0, Phase 4 (web resize banner), Phase 5 chrome wrap and Phase 6 are not built. Resize and DPI behaviour still needs a check on the Windows machine.
+> **Status (2026-12-13):** Phases 1 to 6 are built; see **§7 As built**. Density steps were raised after a first try on the desktop app: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2 (AC: CONTROL ROOM "maybe it needs to be actually 2"). Phase 0 and the optional 82 px chrome-wrap change in Phase 5 are not built. Resize and DPI behaviour still needs a check on the Windows machine.
 
 Read-only review (2026-12-12). This file is versioned in the QLX repo at `docs/handoff/qlx-tauri-ui-design.md`. Tracker: **KD-1**. Primary handoff: `docs/handoff/agent-handoff-tauri-ui-playback.md`. No product code changed in this review.
 
@@ -202,7 +202,7 @@ Introduce a single scaling variable, e.g. **`--ui-scale`** on `html`, with prese
 | Preset | `--ui-scale` | Audience |
 |--------|--------------|----------|
 | **Compact** | `1` (current) | Programmer at desk, multi-monitor |
-| **Standard** | `1.12` | Default laptop |
+| **Standard** | `1.5` (as built; design said 1.12) | Default laptop |
 | **Control room** | `1.28`–`1.35` | 2–3 m viewing, 1080p–1440p |
 
 **Implementation pattern:**
@@ -430,19 +430,25 @@ Phases are ordered for maximum operator impact with contained risk. Each item na
 | Window state | `tauri-plugin-window-state` 2, SIZE + POSITION + MAXIMIZED, restored on window create, saved on close | `Cargo.toml`, `main.rs` |
 | First run | No saved state file: window opens maximized | `main.rs` `apply_window_guardrails` |
 | Zoom probe | Scale factor logged at startup; `QLX_ZOOM` (0.5 to 3.0) sets WebView zoom. No automatic zoom correction | `main.rs` `zoom_from` |
-| Density | `density.js`: COMPACT 1, STANDARD 1.12, CONTROL ROOM 1.3; `localStorage` `qlx.ui.density`; `<html data-density>` + `--ui-scale` | `public/look/density.js`, `app.js` |
+| Density | `density.js`: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2; `localStorage` `qlx.ui.density`; `<html data-density>` + `--ui-scale` | `public/look/density.js`, `app.js` |
 | Density default | STANDARD in the desktop shell, COMPACT in a browser | `density.js` `fallback` |
 | SETTINGS | USER > DENSITY row: three presets, DEFAULT reset | `settings.js` |
 | ABOUT | HTTPS AND APP panel shows VIEWPORT (`innerWidth`×`innerHeight` @ `devicePixelRatio`) and DENSITY, for the Phase 0 check | `app.js` |
-| Scaled chrome | Chrome height 40 / 44 / 48 px; modes, page tabs, stat chips, tools, show chip scale with `--ui-scale` | `look.css` (UI density block) |
+| Scaled sizes | Every chrome and PLAYBACK size is its COMPACT size × `--ui-scale`: chrome 40 / 60 / 80 px, look keys 56 / 84 / 112 px high and 150 / 225 / 300 px minimum wide (11 / 8 / 5 columns on a 1920 board), TAKE row, tabs, tiles, gaps | `look.css` (UI density block) |
+| Chrome in rem (phase 5) | `html` is 14 px × `--ui-scale`; appmark, modes, page tabs, stat chips, LINK chip, clock, tools, show chip and the PLAYBACK filter row are in rem. The LINK chip tucks into VIEWS at 1020 px × (1 + (scale − 1) / 2) | `look.css`, `app.js` `navScale` |
+| Minimum viewport (phase 4) | RUN > PLAYBACK keeps 1024 px width and scrolls sideways below it; under 1024×600 a banner names the window size and the fix (WIDEN / FULL SCREEN / LOWER DENSITY). It takes no clicks; SETUP and EDIT are not affected | `density.js` `PLAY_MIN`, `app.js` `Q.paintUndersize`, `look.css` |
+| TAKE row | TAKE / BACK / RELEASE stay pinned to the bottom of the page when the looks run past the window (sticky; its place in the board does not change) | `look.css` |
+| Focus and contrast (phase 6) | `:focus-visible` outline on looks, TAKE row, tiles, tabs, masters, ON AIR, preview toggle and filter row (outline only, no layout change); `prefers-contrast: more` makes LIVE, PGM, the selected tab and ON AIR read without tint | `look.css` |
+| Keys (phase 6) | Ctrl+Alt+F FULL SCREEN; Ctrl+Alt+= / Ctrl+Alt+- DENSITY up / down; Ctrl+Alt+0 DENSITY DEFAULT; listed in HELP > KEYS | `check.js`, `src/look/cli/help.js` |
+| QA widths | Rendered at 1024×600, 1280×720 and 1920×1080 in each DENSITY with the KGO show (70 looks): no sideways scroll at 1024 and up, TAKE row on screen, banner at 900×560 | — |
 | PLAYBACK zones | A tally, B PROGRAM/NEXT, C looks + TAKE (`.play-shots`), D tabbed layers (`.play-layers`), E masters GM / FXGM / BLACKOUT / CLEAR MANUAL / WORK LIGHTS (`.play-masters`), F channel preview | `run.js` |
 | Layer tabs | OVERLAYS / FX / FX BUS, only the kinds the space has; live count on each tab, dot on a hidden tab with live layers; pick kept per space (`qlx.play.layer.<space>`) | `run.js` `layers`, `showLayer` |
 | Stable layout | Panes share one grid cell (`grid-area:1/1`), hidden panes `visibility:hidden` + `inert`; a tab click repaints in place, no rebuild | `look.css`, `run.js` |
-| Tile grid | Container query on `.board`: 2 columns under 480 px, 3 to 900 px, then auto-fill `minmax(--tile-min)`; tile height 34 / 40 / 48 px | `look.css` |
+| Tile grid | Container query on `.board`: 2 columns under 480 px, 3 to 900 px, then auto-fill `minmax(--tile-min)`; tile height 34 / 51 / 68 px, minimum width 128 / 192 / 256 px | `look.css` |
 | Channel preview | Caption button collapses the map on every board; default collapsed in CONTROL ROOM (`qlx.play.preview`) | `run.js`, `look.css` |
 | FULL SCREEN | Tiles and tabs also grow with the board (`cqi`) | `look.css` |
 | Commands | Every `data-run` key and `Q.send` path unchanged | `test/look-playback-zones.test.js` |
 
-Tests: `test/look-density.test.js`, `test/look-playback-zones.test.js`, `test/desktop-window.test.js`, Rust unit tests in `main.rs` (`cargo test` in `desktop/src-tauri`).
+Tests: `test/look-density.test.js`, `test/look-density-phases.test.js`, `test/look-playback-zones.test.js`, `test/desktop-window.test.js`, Rust unit tests in `main.rs` (`cargo test` in `desktop/src-tauri`).
 
 Needs a device check (Windows test machine): resize handles and the 1280×720 floor, first-run maximize and restore after restart, multi-monitor restore position, `devicePixelRatio` at 100 / 125 / 150 % display scale, `QLX_ZOOM`, and the §6 acceptance sizes at 1920×1080 in CONTROL ROOM.

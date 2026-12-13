@@ -19,7 +19,7 @@ If an engine is already running on the port, the shell attaches without spawning
 - Size, position and maximized state are saved on close and restored at start (`tauri-plugin-window-state`).
   First run (no saved state) opens maximized. To start fresh, delete `.window-state.json` in the app config folder
   (Windows: `%APPDATA%\io.wds.qlx.desktop`).
-- Text size: TOOLS > SETTINGS > USER > DENSITY (COMPACT, STANDARD, CONTROL ROOM). The shell defaults to STANDARD.
+- Text size: TOOLS > SETTINGS > USER > DENSITY (COMPACT 1×, STANDARD 1.5×, CONTROL ROOM 2×), or Ctrl+Alt+= and Ctrl+Alt+- . The shell defaults to STANDARD.
 - `QLX_ZOOM` (0.5 to 3.0) sets the WebView zoom when Windows display scaling leaves the panel too small:
 
 ```bat

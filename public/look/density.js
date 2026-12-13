@@ -5,8 +5,8 @@
   const KEY = 'qlx.ui.density';
   const PRESETS = {
     compact: { label: 'COMPACT', scale: 1 },
-    standard: { label: 'STANDARD', scale: 1.12 },
-    'control-room': { label: 'CONTROL ROOM', scale: 1.3 },
+    standard: { label: 'STANDARD', scale: 1.5 },
+    'control-room': { label: 'CONTROL ROOM', scale: 2 },
   };
   const ORDER = Object.keys(PRESETS);
   const valid = id => Object.prototype.hasOwnProperty.call(PRESETS, id);
@@ -21,5 +21,16 @@
     el.style.setProperty('--ui-scale', String(PRESETS[d].scale));
     return d;
   };
-  root.QLXDensity = Object.freeze({ KEY, PRESETS, ORDER, valid, fallback, resolve, scaleOf, apply });
+  // Next preset up (dir 1) or down (dir -1), held at the ends.
+  const step = (id, dir) => ORDER[Math.max(0, Math.min(ORDER.length - 1, ORDER.indexOf(valid(id) ? id : 'compact') + Math.sign(dir)))];
+  // PLAYBACK minimum viewport (CSS px). Below it RUN > PLAYBACK shows a non-blocking banner and the page scrolls.
+  const PLAY_MIN = Object.freeze({ w: 1024, h: 600 });
+  const undersize = (w, h) => w < PLAY_MIN.w || h < PLAY_MIN.h;
+  // Banner text, or '' when the window is big enough.
+  const undersizeText = (w, h, { full = false, density = 'compact' } = {}) => {
+    if (!undersize(w, h)) return '';
+    const fixes = ['WIDEN', ...(full ? [] : ['FULL SCREEN']), ...(density !== 'compact' ? ['LOWER DENSITY'] : [])];
+    return `WINDOW ${Math.round(w)}×${Math.round(h)} · PLAYBACK MIN ${PLAY_MIN.w}×${PLAY_MIN.h} · ${fixes.join(' / ')}`;
+  };
+  root.QLXDensity = Object.freeze({ KEY, PRESETS, ORDER, valid, fallback, resolve, scaleOf, apply, step, PLAY_MIN, undersize, undersizeText });
 })(typeof window !== 'undefined' ? window : globalThis);

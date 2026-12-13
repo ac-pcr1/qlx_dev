@@ -1053,7 +1053,7 @@
     { id: 'other', label: 'OTHER', blurb: 'Custom show format; patch and presets after CREATE.', demoId: null,
       spaces: [{ name: 'Space 1', from: 1, to: 1 }] },
   ];
-  const kindLabel = id => SHOW_KINDS.find(k => k.id === id)?.label || (id ? U(id) : 'UNSET');
+  const kindLabel = id => SHOW_KINDS.find(k => k.id === id)?.label || (id ? U(id) : 'NOT SET');
   const kindBlurb = id => SHOW_KINDS.find(k => k.id === id)?.blurb || '';
   const locText = loc => {
     if (!loc) return '';

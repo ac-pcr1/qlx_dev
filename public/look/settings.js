@@ -76,7 +76,7 @@
     const D = window.QLXDensity, cur = Q.density(), own = Q.densitySet();
     const def = D.PRESETS[Q.densityDefault()].label;
     return h('div', { class: 'setrow' },
-      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.12, CONTROL ROOM 1.30')),
+      h('div', { class: 'setlab' }, h('b', {}, 'DENSITY'), h('span', { class: 'dim' }, 'Chrome and PLAYBACK size: COMPACT 1.00, STANDARD 1.50, CONTROL ROOM 2.00')),
       h('div', { class: 'seg density-seg', role: 'group', 'aria-label': 'UI density' }, D.ORDER.map(id => h('button', {
         class: cur === id ? 'sel' : '', 'aria-pressed': String(cur === id), 'data-density': id,
         onclick: () => { if (cur !== id || !own) { Q.setDensity(id); draw(true); } },

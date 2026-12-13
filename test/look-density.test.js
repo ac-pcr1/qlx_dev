@@ -16,13 +16,14 @@ const fakeEl = () => {
   return { dataset: {}, props, style: { setProperty: (k, v) => { props[k] = v; } } };
 };
 
-test('three presets: COMPACT 1, STANDARD 1.12, CONTROL ROOM 1.28 to 1.35', () => {
+test('three presets, evenly spaced: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2', () => {
   const D = load();
   assert.deepEqual([...D.ORDER], ['compact', 'standard', 'control-room']);
   assert.equal(D.KEY, 'qlx.ui.density');
   assert.equal(D.PRESETS.compact.scale, 1);
-  assert.equal(D.PRESETS.standard.scale, 1.12);
-  assert.ok(D.PRESETS['control-room'].scale >= 1.28 && D.PRESETS['control-room'].scale <= 1.35);
+  assert.equal(D.PRESETS.compact.scale, 1);
+  assert.equal(D.PRESETS.standard.scale, 1.5);
+  assert.equal(D.PRESETS['control-room'].scale, 2);
   assert.deepEqual([...D.ORDER.map(id => D.PRESETS[id].label)], ['COMPACT', 'STANDARD', 'CONTROL ROOM']);
 });
 
@@ -64,14 +65,24 @@ test('SETTINGS > USER has a DENSITY row with all three presets and a DEFAULT res
 test('look.css: one --ui-scale drives chrome and PLAYBACK; COMPACT keeps the old sizes', () => {
   const css = read('public/look/look.css');
   assert.match(css, /html\{font-size:calc\(14px \* var\(--ui-scale,1\)\)\}/);
-  assert.match(css, /html\[data-density="control-room"\]\{--chrome-top:48px;[^}]*--tile-h:48px/, 'control room: 48 px chrome and tiles');
-  assert.match(css, /#nav button,#nav \.navlink,#nav \.lock\{font-size:calc\(12px \* var\(--ui-scale,1\)\)\}/);
-  assert.match(css, /\.stat-slot,\.stat-slot\.pairchip\{[^}]*font-size:calc\(9px \* var\(--ui-scale,1\)\)/);
+  // Every size is its COMPACT size times --ui-scale, so CONTROL ROOM doubles keys, tiles, tabs, TAKE and chrome.
+  for (const v of ['--chrome-top:calc(40px * var(--ui-scale))', '--look-h:calc(56px * var(--ui-scale))',
+    '--look-min:calc(150px * var(--ui-scale))', '--take-h:calc(38px * var(--ui-scale))', '--tile-h:calc(34px * var(--ui-scale))',
+    '--tile-min:calc(128px * var(--ui-scale))', '--mode-h:calc(26px * var(--ui-scale))', '--tool-h:calc(28px * var(--ui-scale))']) {
+    assert.ok(css.includes(v), v);
+  }
+  assert.match(css, /\.board \.lk\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,var\(--look-min\)\),1fr\)\)/, 'look columns widen with the scale');
+  assert.match(css, /\.board \.go button\{min-height:var\(--take-h\)/);
+  assert.match(css, /\.layer-tab\{[^}]*min-height:calc\(30px \* var\(--ui-scale,1\)\)/);
+  // Chrome text is in rem (html is 14px x --ui-scale): 12px tabs .8571rem, 9px stat chips .6429rem.
+  assert.match(css, /#nav button,#nav \.navlink,#nav \.lock\{font-size:\.8571rem\}/);
+  assert.match(css, /\.stat-slot,\.stat-slot\.pairchip\{[^}]*font-size:\.6429rem/);
   assert.match(css, /\.board \.layer-grid button\.run-layer\{[^}]*min-height:var\(--tile-h\)[^}]*font:600 calc\(11px \* var\(--ui-scale,1\)\)/);
   // Acceptance (§6) at CONTROL ROOM: overlay text ≥13 px, chrome tab text ≥13 px.
   const D = load(), cr = D.PRESETS['control-room'].scale;
   assert.ok(11 * cr >= 13, 'tile text');
   assert.ok(12 * cr >= 13, 'page tab text');
-  // COMPACT is scale 1 with the pre-density heights.
-  assert.match(css, /:root\{--ui-scale:1;--look-h:56px;--take-h:0px;--tile-h:34px;[^}]*--mode-h:26px;--tool-h:28px\}/);
+  // COMPACT is scale 1 with the pre-density heights; its TAKE row keeps its natural height.
+  assert.match(css, /:root\{--ui-scale:1;/);
+  assert.match(css, /html\[data-density="compact"\]\{--take-h:0px\}/);
 });
