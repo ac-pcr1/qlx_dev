@@ -19,6 +19,12 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
   machine config, `localFolder` / `QLX_LOCAL_FOLDER`). AUTOSAVE ALSO TO writes every change to one chosen location
   too (sync folder, network folder, S3, Google Drive, OneDrive, Dropbox) as `<show> (autosave)`; TOOLS > SHOW FILE
   shows the last write or the error.
+- PATCH map: each fixture's footprint is one block in its type's colour. The first cell shows the channel, the others
+  the parameter on that address (I, R G B W A L, K = CCT, + = 16-bit fine half), so multi-parameter LEDs read at a
+  glance. A legend under the map lists each type and mode on the universe with count and footprint; list rows carry
+  the same colour.
+- PATCH right-click (map cells and list rows): SELECT CHANNEL, NEW FIXTURE AT the next free address, PATCH A CHANNEL
+  HERE…, PROFILE REPORT…, DELETE…; a clash lists the fixtures on that address. Each is also a click or a button.
 - Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
   this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
   TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.

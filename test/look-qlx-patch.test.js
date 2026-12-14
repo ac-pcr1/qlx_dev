@@ -242,7 +242,7 @@ test('Setup Patch address map and channel tiles use Design Book soft cell chrome
   const js = await (await fetch(`${base}/look/setup.js`)).text();
   const css = await (await fetch(`${base}/look/look.css`)).text();
   assert.match(js, /class: 'pgrid patch-map'/);
-  assert.match(js, /class: 'address'/);
+  assert.match(js, /let cls = 'address'/);
   assert.match(js, /'data-kind': kind/);
   assert.match(js, /'aria-pressed': String\(a === pinAddr\)/);
   assert.match(js, /padStart\(3, '0'\)/);

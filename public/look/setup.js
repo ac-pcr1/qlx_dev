@@ -13,6 +13,11 @@
   const Q = window.QLX;
   const { h, $ } = Q;
   const U = s => String(s ?? '').toUpperCase();
+  // Short parameter tags for the patch map's fixture blocks: R G B W A L C, K = CCT, I = intensity.
+  const PARAM_TAG = { intensity: 'I', dimmer: 'I', red: 'R', green: 'G', blue: 'B', white: 'W', amber: 'A', lime: 'L', cyan: 'C', indigo: 'IN',
+    uv: 'UV', cct: 'K', tint: 'T', hue: 'H', sat: 'S', saturation: 'S', strobe: 'ST', shutter: 'SH', pan: 'P', tilt: 'TI', zoom: 'Z', focus: 'F',
+    iris: 'IR', gobo: 'GO', fan: 'FN', fx: 'FX', mode: 'MD', control: 'CT', crossfade: 'XF', xfade: 'XF' };
+  const paramTag = p => PARAM_TAG[String(p ?? '').toLowerCase()] ?? (U(p).replace(/[^A-Z0-9]/g, '').slice(0, 2) || '?');
   const save = async (section, key, value, what) => {
     const r = await Q.send({ op: 'config', section, key, value });
     if (r.ok) Q.toast(r.message || `SAVED ${what || ''}`);
@@ -713,31 +718,110 @@
         info.replaceChildren(...lines.flatMap(([k, v]) => [h('span', { class: 'k' }, k), h('span', { class: 'v', title: v }, v)]));
       };
       // Design Book address map: soft cell chrome, always-visible address #, amber pin (not white inset).
+      // Fixture blocks (AC, Dec 14): each fixture's footprint draws as one bar in its type's colour. The first cell
+      // carries the channel, the others the parameter on that address (R G B W, K, I, + for a 16-bit fine half), so a
+      // multi-parameter LED reads at a glance. The legend under the map lists each type and mode on this universe.
       const padA = n => String(n).padStart(3, '0');
+      const slotCache = {};
+      const slotsOf = F => (slotCache[`${F.profile}\u0000${F.mode}`] ??= modeSlots(F.profile, F.mode));
+      const tagAt = (F, off) => {
+        const list = slotsOf(F);
+        const coarse = list.filter(s => s.ch === off), fine = list.find(s => s.fine === off);
+        if (coarse.length) return paramTag(coarse[0].param) + (coarse.length > 1 ? '*' : '');
+        if (fine) return paramTag(fine.param) + '+';
+        return '·';
+      };
+      const pickCell = a => {
+        const id = slots[a];
+        pinAddr = a;
+        catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`;
+        catchKey = `${uni}/${a}`;
+        if (id && id !== 'CLASH') { pick = id; newAt = null; } else { pick = null; newAt = a; }
+        Q.feedback(`PATCH ADDRESS · ${uni}/${a} · ${pick ? `CHANNEL ${pick}` : id === 'CLASH' ? 'CLASH' : 'FREE'}`);
+        redrawPatch();
+      };
       const grid = h('div', { class: 'pgrid patch-map', role: 'group', 'aria-label': 'Patch address cells' }, Array.from({ length: 512 }, (_, k) => {
         const a = k + 1, id = slots[a];
         const F = id && id !== 'CLASH' ? doc.fixtures[id] : null;
         const kind = !id ? 'free' : id === 'CLASH' ? 'conflict' : 'occupied';
         const label = kind === 'free' ? 'Free' : kind === 'conflict' ? 'Clash' : String(id);
         const inSpan = !!(F && id === pick);
+        let cls = 'address' + (inSpan ? ' span-pick' : ''), body = padA(a), style = null, tip = `${uni}/${padA(a)} · ${label}`;
+        if (F) {
+          const fp = footprint(F), off = a - F.address + 1, first = off === 1, last = off === fp || a === 512;
+          cls += ' fx' + (first ? ' fx-first' : '') + (last ? ' fx-last' : '') + (a % 32 === 0 ? ' fx-rowend' : '') + (a % 32 === 1 ? ' fx-rowstart' : '');
+          style = `--fx-h:${hueOf(F.profile)}`;
+          const tag = tagAt(F, off);
+          body = [h('span', { class: 'an' }, padA(a)), h('span', { class: first ? 'ft id' : 'ft' }, first ? U(id) : tag)];
+          tip = `${uni}/${padA(a)} · CHANNEL ${U(id)} · ${U(profiles[F.profile]?.name || F.profile)} ${U(F.mode)} · ${F.address}–${F.address + fp - 1} · ${tag}`;
+        }
         return h('button', {
           type: 'button',
-          class: 'address' + (inSpan ? ' span-pick' : ''),
+          class: cls,
+          style,
           'data-a': String(a),
           'data-kind': kind,
           'aria-pressed': String(a === pinAddr),
           'aria-label': `Address ${a} · ${label}`,
-          title: `${uni}/${padA(a)} · ${label}`,
-          onclick: () => {
-            pinAddr = a;
-            catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`;
-            catchKey = `${uni}/${a}`;
-            if (id && id !== 'CLASH') { pick = id; newAt = null; } else { pick = null; newAt = a; }
-            Q.feedback(`PATCH ADDRESS · ${uni}/${a} · ${pick ? `CHANNEL ${pick}` : id === 'CLASH' ? 'CLASH' : 'FREE'}`);
-            redrawPatch();
-          },
-        }, padA(a));
+          title: tip,
+          onclick: () => pickCell(a),
+        }, body);
       }));
+      // Legend: one line per type and mode on this universe, in its colour, with count and footprint.
+      const kinds = new Map();
+      for (const [, f] of fixtures) {
+        const key = `${f.profile}\u0000${f.mode}`;
+        const k = kinds.get(key) || { profile: f.profile, mode: f.mode, n: 0, w: footprint(f), first: f.address };
+        k.n++; kinds.set(key, k);
+      }
+      const legend = kinds.size ? h('div', { class: 'patch-legend', 'aria-label': 'Fixture types on this universe' }, [...kinds.values()].sort((x, y) => x.first - y.first).map(k => {
+        const tags = slotsOf(k).map(s => paramTag(s.param)).filter((t, i, all) => all.indexOf(t) === i).join(' ');
+        return h('span', { class: 'lg', style: `--fx-h:${hueOf(k.profile)}`, title: `${U(profiles[k.profile]?.name || k.profile)} · ${U(k.mode)} · ${k.w} CH · ${tags}` },
+          h('i', {}), `${k.n} × ${U(profiles[k.profile]?.name || k.profile)} · ${U(k.mode)} · ${k.w} CH`, tags ? h('span', { class: 'dim' }, ` ${tags}`) : null);
+      })) : null;
+      // Right-click (AC, Dec 14): a shortcut only. SELECT = a click on the cell or row, NEW FIXTURE = NEW with the
+      // address set, PATCH A CHANNEL HERE = the PATCH box above the map, PROFILE REPORT and DELETE = their buttons.
+      let delOpen = null; // the open form's DELETE, so a menu delete of the fixture being edited drops its draft too
+      const selectFixture = id => {
+        const f = doc.fixtures[id];
+        if (!f) return;
+        pick = id; pinAddr = Number(f.address); newAt = null;
+        if (Number(f.universe) !== uni) uni = Number(f.universe);
+        Q.feedback(`PATCH INSPECT · CHANNEL ${id} · ${f.universe}/${f.address}`);
+        redrawPatch();
+      };
+      const unpatch = async id => {
+        if (id === pick && delOpen) return delOpen();
+        if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) await save('fixtures', id, null, U(id));
+      };
+      const newFixtureAt = a => { pick = null; newAt = a; pinAddr = a; Q.feedback(`PATCH · NEW FIXTURE FORM · ${uni}/${a}`); redrawPatch(); };
+      const fixtureActs = id => {
+        const f = doc.fixtures[id];
+        if (!f) return [];
+        const next = Number(f.address) + footprint(f);
+        const nextFree = Number(f.universe) === uni && next <= 512 && !slots[next];
+        return [
+          { label: `SELECT CHANNEL ${U(id)}`, run: () => selectFixture(id) },
+          nextFree ? { label: `NEW FIXTURE AT ${uni}/${next}`, run: () => newFixtureAt(next) } : null,
+          { label: 'PROFILE REPORT…', run: () => Q.profileReport({ profile: f.profile, mode: f.mode }) },
+          { label: `DELETE ${U(id)}…`, danger: true, run: () => unpatch(id) },
+        ].filter(Boolean);
+      };
+      const cellActs = a => {
+        const id = slots[a];
+        if (id === 'CLASH') return covering(uni, a).map(H => ({ label: `SELECT CHANNEL ${U(H.id)}${H.also ? ' (ALSO)' : ''}`, run: () => selectFixture(H.id) }));
+        if (id) return fixtureActs(id);
+        return [
+          { label: `NEW FIXTURE AT ${uni}/${a}`, run: () => newFixtureAt(a) },
+          { label: 'PATCH A CHANNEL HERE…', run: () => { catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`; catchKey = ''; pinAddr = a; catchFocus = 'ch'; redrawPatch(); } },
+        ];
+      };
+      // One menu for the whole map: the cell under the pointer (or the focused one, menu key) picks the list.
+      let menuCell = null;
+      const cellOf = e => Number(e.target?.closest?.('[data-a]')?.dataset.a) || null;
+      grid.addEventListener('contextmenu', e => { menuCell = cellOf(e); }, true);
+      grid.addEventListener('pointerdown', e => { menuCell = cellOf(e); }, true);
+      for (const [k, fn] of Object.entries(Q.contextMenu(() => (menuCell ? cellActs(menuCell) : [])))) grid.addEventListener(k.slice(2), fn);
       const shownAddr = () => pinAddr || (pick && Number(doc.fixtures[pick]?.universe) === uni ? Number(doc.fixtures[pick].address) : null);
       grid.addEventListener('mouseover', e => { const cell = e.target.closest('[data-a]'); if (cell) paintInfo(+cell.dataset.a); });
       grid.addEventListener('mouseleave', () => paintInfo(shownAddr()));
@@ -839,8 +923,10 @@
           if (res.ok) { pick = list[0].id; newAt = null; }
           return res;
         }
+        const del = async () => { if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) { const r = await save('fixtures', id, null, U(id)); if (r.ok) { guard.discard(); pick = null; } } };
+        delOpen = id ? del : null;
         const formBar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE'),
-          id ? h('button', { class: 'danger', onclick: async () => { if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) { const r = await save('fixtures', id, null, U(id)); if (r.ok) { guard.discard(); pick = null; } } } }, 'DELETE') : null,
+          id ? h('button', { class: 'danger', onclick: del }, 'DELETE') : null,
           h('button', { onclick: () => { pick = null; newAt = null; Q.feedback('PATCH · NEW FIXTURE FORM'); redrawPatch(); } }, 'NEW'));
         form.replaceChildren(h('div', { class: 'hd' }, id ? `FIXTURE ${U(id)}` : 'NEW FIXTURE', h('span', { class: 'r' }, 'SPACE FROM UNIVERSE')),
           h('div', { class: 'form' }, field('ID', x.id), field('LABEL', x.label),
@@ -996,12 +1082,14 @@
             h('span', { class: 'dim m' }, `${fixtures.length} FIXTURES · ${slots.filter(Boolean).length} USED · ${free} FREE`)),
           catchBar,
           h('div', { class: 'pmap' }, rows, grid),
+          legend,
           info),
         h('div', { class: 'patchwork' },
           h('div', { class: 'panel spacewash patchscroll', id: 'patchscroll', style: { '--sh': String(hueHere) } }, patchFind(), h('table', { class: 't', id: 'patchtab' },
             h('tr', {}, patchSort.head('addr', 'ADDR', 'bignum'), patchSort.head('label', 'CHANNEL'), patchSort.head('profile', 'PROFILE'), patchSort.head('ch', 'CH')),
             patchSort.apply(fixtures.map(([id, f]) => [id, f, footprint(f), U(profiles[f.profile]?.name || f.profile)])).map(([id, f, w, pname]) => h('tr', {
-              class: 'rowtap' + (id === pick ? ' sel' : ''), 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: () => {
+              ...Q.contextMenu(() => fixtureActs(id)),
+              class: 'rowtap' + (id === pick ? ' sel' : ''), style: `--fx-h:${hueOf(f.profile)}`, 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: () => {
                 if (pick !== id || pinAddr !== Number(f.address)) Q.feedback(`PATCH INSPECT · CHANNEL ${id} · ${f.universe}/${f.address}`);
                 pick = id; pinAddr = Number(f.address); newAt = null;
                 if (!patchNative.review) { patchNative.profile = f.profile || patchNative.profile; patchNative.mode = f.mode || patchNative.mode; }
