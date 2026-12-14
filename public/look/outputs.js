@@ -200,7 +200,7 @@
         h('span', { class: 'hd' }, 'sACN PRIORITY'),
         h('span', { class: 'hd', style: { marginLeft: '8px' } }, 'OTHER CONSOLE'),
         h('button', { class: 'm', onclick: otherConsole }, info.other ? `${info.other.name} ${info.other.priority}` : 'NONE'),
-        h('span', { class: 'dim m' }, paired ? `PAIR STANDBY −${info.pairOffset} (SETUP > PAIR)` : 'NOT PAIRED'),
+        h('span', { class: 'dim m' }, paired ? `PAIR STANDBY −${info.pairOffset} (SYSTEM > FAILOVER)` : 'NOT PAIRED'),
         info.mode === 'backup' ? h('span', { class: 'dim m' }, `MODE BACKUP −${info.backupOffset}`) : null,
         h('span', { style: { flex: 1 } }),
         h('button', { onclick: allPriority }, 'SET ALL UNIVERSES')),

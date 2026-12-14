@@ -271,7 +271,7 @@
     };
     const syncShown = live.filter(x => x.sync);
     rootEl.replaceChildren(h('div', { class: 'pad locpage' },
-      h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'LOCATIONS'),
+      h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'STORAGE'),
         h('span', { class: 'count dim m', title: view.file || '' }, view.file || ''),
         h('button', { class: 'act on', onclick: () => act(() => add()) }, 'ADD LOCATION…')),
       h('p', { class: 'dim m' }, 'Where SAVE AS and OPEN SHOW can reach, beside the shows folder and this computer. Kept on this machine (locations.json), not in the show.'),

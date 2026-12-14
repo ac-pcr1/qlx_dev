@@ -115,3 +115,15 @@ test('top bar reads MODE › SCOPE › TAB; show name left and state badge right
   assert.ok(bar.indexOf("id: 'showchip'") < bar.indexOf("id: 'sbinfo'") && bar.indexOf("id: 'sbinfo'") < bar.indexOf("id: 'sbstate'"), 'show, detail, badge');
   assert.match(css, /#statebar \.sb-info\{flex:1 1 auto/, 'detail takes the middle, pushing the badge right');
 });
+
+test('clock: no leading zero, 12H default, 24H switch in USER > PREFERENCES (AC, Dec 14)', () => {
+  const src = read('public/look/app.js');
+  const store = {}, Q = { store: { get: k => store[k] ?? null } };
+  vm.runInNewContext(src.split('\n').filter(l => /Q\.clock24 = |Q\.clockText = /.test(l)).join('\n').replace(/store\.get/g, 'Q.store.get'), { Q });
+  const d = new Date(2026, 11, 14, 8, 5);
+  assert.match(Q.clockText(d), /^8:05\s?AM$/i);
+  store['qlx.clock'] = '24';
+  assert.equal(Q.clockText(d), '8:05');
+  assert.equal(Q.clockText(new Date(2026, 11, 14, 20, 5)), '20:05');
+  assert.match(read('public/look/settings.js'), /function clockRow\(\)/);
+});

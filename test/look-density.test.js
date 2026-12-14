@@ -58,7 +58,7 @@ test('the panel loads density.js before app.js and applies it from localStorage'
 test('SETTINGS > USER has a DENSITY row with all three presets and a DEFAULT reset', () => {
   const settings = read('public/look/settings.js');
   assert.match(settings, /function densityRow\(\)/);
-  assert.match(settings, /densityRow\(\),\s*operatorRow\(\)/);
+  assert.match(settings, /densityRow\(\),\s*clockRow\(\),\s*operatorRow\(\)/);
   assert.match(settings, /D\.ORDER\.map\(id => h\('button'/);
   assert.match(settings, /Q\.setDensity\(null\)/);
 });
