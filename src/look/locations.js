@@ -164,6 +164,30 @@ export async function probe(spec, { fetch: f = fetch, timeoutMs = 2500 } = {}) {
 
 // ---- backends: list() -> [{ name, size, modified }], read(name) -> Buffer, write(name, Buffer) ----
 
+// The reason an API gave for an error, as a short word (never the HTTP number again, never its long message).
+// Google: error.details[].reason (SERVICE_DISABLED…) or error.errors[0].reason (insufficientPermissions…), else
+// error.status; Microsoft Graph: error.code (accessDenied…); Dropbox: error_summary; OAuth: error.
+export function apiReason(j) {
+  const e = j?.error;
+  if (!j) return '';
+  const pick = [
+    ...(Array.isArray(e?.details) ? e.details.map(d => d?.reason) : []),
+    ...(Array.isArray(e?.errors) ? e.errors.map(d => d?.reason) : []),
+    typeof e?.code === 'string' ? e.code : null, e?.status, j.error_summary, typeof e === 'string' ? e : null];
+  const r = pick.find(v => typeof v === 'string' && /^[\w./:-]{2,80}$/.test(v.trim()));
+  return r ? r.trim().replace(/[/.]+$/, '') : '';
+}
+// What to do about the common ones, in the panel's words.
+const API_HINTS = {
+  SERVICE_DISABLED: 'TURN ON THE GOOGLE DRIVE API IN THE CLOUD PROJECT',
+  accessNotConfigured: 'TURN ON THE GOOGLE DRIVE API IN THE CLOUD PROJECT',
+  ACCESS_TOKEN_SCOPE_INSUFFICIENT: 'SIGN-IN LACKS DRIVE ACCESS: DISCONNECT, CONNECT',
+  insufficientPermissions: 'SIGN-IN LACKS DRIVE ACCESS: DISCONNECT, CONNECT',
+  appNotAuthorizedToFile: 'NOT A FILE QLX MADE',
+  storageQuotaExceeded: 'DRIVE IS FULL',
+  insufficientFilePermissions: 'NO WRITE ACCESS TO THAT FOLDER',
+};
+
 class FolderBackend {
   constructor({ path: dir, root = null }) { this.dir = dir; this.root = root; }
   where() { return this.dir; }
@@ -259,9 +283,11 @@ class OAuthBackend {
   }
   async fail(r, what) {
     const x = await r.text().catch(() => '');
-    let code = `HTTP${r.status}`;
-    try { const j = JSON.parse(x); code = j.error?.code || j.error?.message || j.error_summary || (typeof j.error === 'string' ? j.error : code); } catch {}
-    throw err(`${what}: ${r.status} ${String(code).slice(0, 80)}`, r.status === 404 ? 'NOT_FOUND' : r.status === 403 ? 'ACCESS_DENIED' : 'API');
+    let j = null; try { j = JSON.parse(x); } catch {}
+    const reason = apiReason(j);
+    const hint = API_HINTS[reason] || API_HINTS[String(reason).toLowerCase()];
+    const tail = hint ? ` ${reason}: ${hint}` : reason ? ` ${reason}` : '';
+    throw err(`${what}: ${r.status}${tail}`.slice(0, 160), r.status === 404 ? 'NOT_FOUND' : r.status === 403 ? 'ACCESS_DENIED' : 'API');
   }
   // Device flow (Google, Microsoft): ask for a code, then poll the token URL in the background.
   async deviceStart(url, params, pollParams) {

@@ -1,4 +1,4 @@
-// SAVE AS status line (AC, Dec 14: "UI · SAVE SHOW AS · REFUSED" after a test save). The line says where the copy
+// SAVE AS status line and location errors (AC, Dec 14: "UI · SAVE SHOW AS · REFUSED" after a test save). The line says where the copy
 // went, or that nothing was written and why. A name that was already there and REPLACE not pressed is "NOT SAVED",
 // not a refusal. No "UI · " in front of any panel status.
 import test from 'node:test';
@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { Locations, apiReason } from '../src/look/locations.js';
 import { startLookServer } from '../src/look/server.js';
 
 const read = f => fs.readFileSync(f, 'utf8');
@@ -75,4 +78,46 @@ test('POST /api/show/saveas answers SAVED: <NAME> (message was null)', async () 
     assert.match(String(r.message), /^SAVED: \S/);
     assert.ok(fs.existsSync(r.savedTo));
   } finally { await s.close(); }
+});
+
+// A Drive 403 says Google's reason and what to do, not "403 403" (AC's OPEN SHOW: GOOGLE DRIVE · FOLDER: 403 403).
+
+test('apiReason: Google, Microsoft, Dropbox and OAuth shapes; never the number', () => {
+  const google = { error: { code: 403, message: 'Google Drive API has not been used in project 1 before or it is disabled.',
+    errors: [{ reason: 'accessNotConfigured' }], status: 'PERMISSION_DENIED', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'SERVICE_DISABLED' }] } };
+  assert.equal(apiReason(google), 'SERVICE_DISABLED');
+  assert.equal(apiReason({ error: { code: 403, errors: [{ reason: 'insufficientPermissions' }], status: 'PERMISSION_DENIED' } }), 'insufficientPermissions');
+  assert.equal(apiReason({ error: { code: 403, status: 'PERMISSION_DENIED' } }), 'PERMISSION_DENIED');
+  assert.equal(apiReason({ error: { code: 'accessDenied', message: 'x' } }), 'accessDenied');
+  assert.equal(apiReason({ error_summary: 'path/not_found/..' }), 'path/not_found');
+  assert.equal(apiReason({ error: 'invalid_grant' }), 'invalid_grant');
+  assert.equal(apiReason({ error: { code: 403 } }), '');
+  assert.equal(apiReason(null), '');
+});
+
+test('Drive API turned off: OPEN / SAVE say SERVICE_DISABLED and to turn the API on', async () => {
+  const keys = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-403-'));
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const keyFile = path.join(keys, 'k.json');
+  fs.writeFileSync(keyFile, JSON.stringify({ type: 'service_account', client_email: 'qlx@example.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }));
+  const g = http.createServer((req, res) => {
+    req.resume(); req.on('end', () => {
+      res.writeHead(req.url.startsWith('/g/token') ? 200 : 403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(req.url.startsWith('/g/token') ? { access_token: 'T', expires_in: 3600 }
+        : { error: { code: 403, message: 'Google Drive API has not been used in project 1 before or it is disabled.', errors: [{ reason: 'accessNotConfigured' }], status: 'PERMISSION_DENIED',
+          details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'SERVICE_DISABLED' }] } }));
+    });
+  });
+  await new Promise(r => g.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${g.address().port}`;
+  const loc = new Locations({ env: { QLX_LOCATIONS: JSON.stringify([{ id: 'gd', kind: 'gdrive', keyFile, folderId: 'F', authUrl: `${url}/g`, apiUrl: `${url}/gapi` }]) },
+    dir: keys, log: () => {}, warn: () => {}, detect: null });
+  try {
+    await assert.rejects(loc.files('gd'), e => {
+      assert.equal(e.message, 'FOLDER: 403 SERVICE_DISABLED: TURN ON THE GOOGLE DRIVE API IN THE CLOUD PROJECT');
+      assert.doesNotMatch(e.message, /403 403/);
+      return true;
+    });
+    await assert.rejects(loc.save('gd', 'test', { name: 'x' }), /403 SERVICE_DISABLED/);
+  } finally { g.close(); }
 });
