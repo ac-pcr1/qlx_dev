@@ -64,8 +64,9 @@ test('place: needs no Setup PIN and changes no output', () => {
   assert.equal(JSON.stringify(allFrames(e.show, e.resolved())), before);
 });
 
-test('place: the log reads PLACE n FIXTURES', () => {
+test('place: the log reads as the typed line, or PLACE n FIXTURES for a whole rig', () => {
   const { e } = rig();
   assert.equal(printCommand(e.show, { op: 'place', positions: { '1': { x: 1, y: 1 }, '2': null } }), 'PLACE 2 FIXTURES');
-  assert.equal(printCommand(e.show, { op: 'place', positions: { '1': { x: 1, y: 1 } } }), 'PLACE 1 FIXTURE');
+  assert.equal(printCommand(e.show, { op: 'place', positions: { '1': { x: 1, y: 1 } } }), 'CH 1 PLACE 1 1');
+  assert.equal(printCommand(e.show, { op: 'place', positions: { '1': null, '2': null } }), 'CH 1 + CH 2 PLACE OFF');
 });

@@ -16,7 +16,17 @@
 // that holds the JSON of /api/companion: the poll trigger file (one GET a second, the shortest Companion interval)
 // fills it, and each key re-reads it on release (after the press has landed) so it lights at once.
 //
-// Launch (MyID behind OPA): `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
+// Pair (SETUP > PAIR, src/look/pair.js): when the copy that exports is paired, `pair` = { A, B } (each copy's base
+// URL) and the files follow whichever copy is up. The poll trigger GETs /api/companion from both copies every second
+// into $(custom:qlx_a) and $(custom:qlx_b). Each answer carries pair_n (a counter) and pair_lead; a copy whose pair_n
+// has not moved for PAIR_MISS_LIMIT ticks is down (Generic HTTP has no timeout, so a pulled cable never errors, it
+// just never answers). The trigger then sets $(custom:qlx_url) to the leader that answers, else to any copy that
+// answers (a follower passes presses to the leader), and every key GETs $(custom:qlx_url)/api/... . While
+// $(custom:qlx_url) is empty the URLs are relative, so the connection's Base URL (the exporting copy) is used.
+// The trigger creates the variables it needs, and keeps qlx_a_url / qlx_b_url if they are already set (edit them
+// there when Companion reaches a copy by another address).
+//
+// Behind a sign-in proxy: `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
 // itself goes in that Companion custom variable on the Companion machine, never in a show file or this repo.
 
 import { MODELS, keyLabel } from './deck.js';
@@ -29,13 +39,18 @@ export const CONNECTION = 'qlx';
 export const STATE_VAR = 'qlx';
 export const KEY_VAR = 'qlx_key';
 export const KEY_HEADER = 'x-qlx-companion-key';
+export const URL_VAR = 'qlx_url';
+export const PAIR_VARS = Object.freeze({ A: { url: 'qlx_a_url', state: 'qlx_a', n: 'qlx_a_n', miss: 'qlx_a_miss' }, B: { url: 'qlx_b_url', state: 'qlx_b', n: 'qlx_b_n', miss: 'qlx_b_miss' } });
+export const PAIR_MISS_LIMIT = 2; // poll ticks (1 s) a copy may miss and still count as up
+const MISS_START = 9;             // down until it answers
 
 const ALPHABET = 'useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict';
 export const randomId = () => Array.from({ length: 21 }, () => ALPHABET[Math.floor(Math.random() * 64)]).join('');
 
 const rgb = hex => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : null);
 const WHITE = 0xffffff, BLACK = 0x000000, OFF_BG = 0x1b2026;
-const LIT = { look: 0x2fd17c, overlay: 0xf2a33a, fx: 0xf2a33a, onair: 0xe5383b, blackout: 0xe5383b, safe: 0xe5383b };
+const LIT = { look: 0x2fd17c, overlay: 0xf2a33a, fx: 0xf2a33a, onair: 0xe5383b, blackout: 0xe5383b, safe: 0xe5383b, handover: 0xf2a33a };
+const PAIR_OK = 0x2fd17c, PAIR_DOWN = 0xe5383b;
 
 // Where key k (0-based, left to right, top to bottom) and dial i sit on a Companion page for each model.
 export function gridPos(model, k) {
@@ -55,6 +70,7 @@ export function litVar(key) {
   if (key.do === 'overlay') return `overlay_${key.id}`;
   if (key.do === 'fx') return `fx_${key.id}`;
   if (['onair', 'blackout', 'safe'].includes(key.do)) return `${key.space}_${key.do}`;
+  if (key.do === 'handover') return 'pair_armed';
   return null;
 }
 export const litExpression = name => `$(custom:${STATE_VAR})[${JSON.stringify(name)}] == 1`;
@@ -75,7 +91,58 @@ function httpGet(id, url, opts, store = '') {
     },
   };
 }
-const refresh = (id, opts) => httpGet(id, '/api/companion', opts, STATE_VAR);
+// A path on the controller: relative (the connection's Base URL), or after $(custom:qlx_url) for a pair.
+const at = (opts, p) => (opts.pair ? `$(custom:${URL_VAR})${p}` : p);
+const refresh = (id, opts) => httpGet(id, at(opts, '/api/companion'), opts, STATE_VAR);
+
+// ---- pair: which copy the keys talk to (expressions in Companion's own dialect) ----
+const cv = n => `$(custom:${n})`;
+const field = (v, k) => `${cv(v)}[${JSON.stringify(k)}]`;
+const missOf = L => `(${cv(PAIR_VARS[L].miss)} ?? ${MISS_START})`;
+export const pairExpressions = {
+  // keep an address already set in Companion, else the one from the export
+  url: url => `($(this:current) ?? "") == "" ? ${JSON.stringify(url)} : $(this:current)`,
+  // ticks since the copy last answered (its pair_n moved)
+  miss: L => {
+    const n = `(${field(PAIR_VARS[L].state, 'pair_n')} ?? -1)`;
+    return `(${n} == -1 || ${n} == (${cv(PAIR_VARS[L].n)} ?? -1)) ? (($(this:current) ?? ${MISS_START}) >= 99 ? 99 : ($(this:current) ?? ${MISS_START}) + 1) : 0`;
+  },
+  n: L => `${field(PAIR_VARS[L].state, 'pair_n')} ?? -1`,
+  // the leader that answers, else any copy that answers, else where it was
+  route: () => `${missOf('A')} < ${PAIR_MISS_LIMIT} && ${field('qlx_a', 'pair_lead')} == 1 ? ${cv(PAIR_VARS.A.url)}`
+    + ` : ${missOf('B')} < ${PAIR_MISS_LIMIT} && ${field('qlx_b', 'pair_lead')} == 1 ? ${cv(PAIR_VARS.B.url)}`
+    + ` : ${missOf('A')} < ${PAIR_MISS_LIMIT} ? ${cv(PAIR_VARS.A.url)}`
+    + ` : ${missOf('B')} < ${PAIR_MISS_LIMIT} ? ${cv(PAIR_VARS.B.url)}`
+    + ' : ($(this:current) ?? "")',
+};
+
+function setVar(id, name, expr) {
+  return {
+    id: id(), type: 'action', definitionId: 'custom_variable_set_value', connectionId: 'internal', upgradeIndex: undefined,
+    options: { name: { isExpression: false, value: name }, create: { isExpression: false, value: true }, value: { isExpression: true, value: expr } },
+  };
+}
+function sequence(id, children) {
+  return {
+    id: id(), type: 'action', definitionId: 'action_group', connectionId: 'internal', upgradeIndex: undefined,
+    options: { execution_mode: { isExpression: false, value: 'sequential' } }, children: { default: children },
+  };
+}
+// One poll tick for a pair: route on the last answers (internal, in order), then ask both copies and the routed one.
+function pairPoll(id, opts) {
+  const { A, B } = PAIR_VARS;
+  return [
+    sequence(id, [
+      setVar(id, A.url, pairExpressions.url(opts.pair.A)), setVar(id, B.url, pairExpressions.url(opts.pair.B)),
+      setVar(id, A.miss, pairExpressions.miss('A')), setVar(id, A.n, pairExpressions.n('A')),
+      setVar(id, B.miss, pairExpressions.miss('B')), setVar(id, B.n, pairExpressions.n('B')),
+      setVar(id, URL_VAR, pairExpressions.route()),
+    ]),
+    httpGet(id, `${cv(A.url)}/api/companion`, opts, A.state),
+    httpGet(id, `${cv(B.url)}/api/companion`, opts, B.state),
+    refresh(id, opts),
+  ];
+}
 
 function setPage(id, offset) {
   return {
@@ -87,20 +154,20 @@ function setPage(id, offset) {
   };
 }
 
-function litFeedback(id, name, bg) {
+function litFeedback(id, name, bg, expression = litExpression(name)) {
   return {
     id: id(), type: 'feedback', definitionId: 'check_expression', connectionId: 'internal', upgradeIndex: undefined,
-    options: { expression: { isExpression: false, value: litExpression(name) } },
+    options: { expression: { isExpression: false, value: expression } },
     isInverted: { isExpression: false, value: false },
     style: { bgcolor: bg, color: BLACK },
   };
 }
 
-function button(text, bg, steps, feedbacks, rotary = false) {
+function button(text, bg, steps, feedbacks, rotary = false, textExpression = false) {
   return {
     type: 'button',
     options: { stepProgression: 'auto', rotaryActions: rotary },
-    style: { text, textExpression: false, size: 'auto', alignment: 'center:center', pngalignment: 'center:center', color: WHITE, bgcolor: bg, show_topbar: false, png64: null },
+    style: { text, textExpression, size: 'auto', alignment: 'center:center', pngalignment: 'center:center', color: WHITE, bgcolor: bg, show_topbar: false, png64: null },
     feedbacks,
     steps: { 0: { action_sets: { down: steps.down || [], up: steps.up || [], ...(rotary ? { rotate_left: steps.left || [], rotate_right: steps.right || [] } : {}) }, options: { runWhileHeld: [] } } },
     localVariables: [],
@@ -138,13 +205,22 @@ function pageContent(show, deckId, d, n, opts, id) {
     const text = String(keyLabel(show, key)).toUpperCase();
     const bg = rgb(key.color) ?? OFF_BG;
     if (key.do === 'page') { put(gridPos(d.model, k), button(text, bg, { down: [setPage(id, key.page - n)] }, [])); continue; }
-    const press = httpGet(id, `/api/deck/press?deck=${q(deckId)}&page=${n}&key=${k}`, opts);
+    if (key.do === 'pair') {
+      // the pair as text (A LEAD · B OK), green with both copies up, red with one down; a press re-reads it
+      const s = `${cv(STATE_VAR)}`;
+      put(gridPos(d.model, k), button(`${s}["pair_text"] ?? ${JSON.stringify(text)}`, bg, { down: [refresh(id, opts)] }, [
+        litFeedback(id, null, PAIR_OK, `${s}["pair_on"] == 1 && ${s}["pair_peer_ok"] == 1`),
+        litFeedback(id, null, PAIR_DOWN, `${s}["pair_on"] == 1 && ${s}["pair_peer_ok"] != 1`),
+      ], false, true));
+      continue;
+    }
+    const press = httpGet(id, at(opts, `/api/deck/press?deck=${q(deckId)}&page=${n}&key=${k}`), opts);
     const lit = litVar(key);
     put(gridPos(d.model, k), button(text, bg, { down: [press], up: [refresh(id, opts)] }, lit ? [litFeedback(id, lit, LIT[key.do])] : []));
   }
   for (let i = 0; i < (M.dials || 0); i++) {
     const sp = d.dials?.[i], pos = dialPos(d.model, i); if (!sp || !pos) continue;
-    const dial = `/api/deck/dial?deck=${q(deckId)}&dial=${i}`;
+    const dial = at(opts, `/api/deck/dial?deck=${q(deckId)}&dial=${i}`);
     put(pos, button(`${String(show.spaces?.[sp]?.name || sp).toUpperCase()}\\nLOOKS`, OFF_BG, {
       down: [httpGet(id, `${dial}&push=1`, opts)], up: [refresh(id, opts)],
       left: [httpGet(id, `${dial}&step=-1`, opts)],
@@ -175,7 +251,7 @@ function pollTriggers(opts, id) {
     [id()]: {
       type: 'trigger',
       options: { name: 'QLX TALLY POLL', enabled: true, sortOrder: 0 },
-      actions: [refresh(id, opts)],
+      actions: opts.pair ? pairPoll(id, opts) : [refresh(id, opts)],
       condition: [],
       events: [{ id: id(), type: 'interval', enabled: true, options: { seconds: 1 } }],
       localVariables: [],
@@ -213,6 +289,7 @@ export function companionDeckExport(show, deckId, d, opts = {}) {
   const custom_variables = {
     [STATE_VAR]: { description: 'QLX /api/companion (key feedback)', defaultValue: '', persistCurrentValue: false, sortOrder: 0 },
     ...(opts.key ? { [KEY_VAR]: { description: `QLX ${KEY_HEADER} value (set on this machine)`, defaultValue: '', persistCurrentValue: true, sortOrder: 1 } } : {}),
+    ...(opts.pair ? pairCustomVariables(opts.pair) : {}),
   };
   return {
     version: COMPANION_FILE_VERSION,
@@ -227,11 +304,30 @@ export function companionDeckExport(show, deckId, d, opts = {}) {
   };
 }
 
+// The pair's custom variables (ALL PAGES file). The poll trigger also creates them if they are missing.
+function pairCustomVariables(pair) {
+  const { A, B } = PAIR_VARS;
+  let o = 10;
+  const v = (description, defaultValue, persistCurrentValue = false) => ({ description, defaultValue, persistCurrentValue, sortOrder: o++ });
+  return {
+    [URL_VAR]: v('QLX pair: copy the keys talk to (set by QLX TALLY POLL)', ''),
+    [A.url]: v('QLX pair: copy A base URL', pair.A, true),
+    [B.url]: v('QLX pair: copy B base URL', pair.B, true),
+    [A.state]: v('QLX pair: copy A /api/companion', ''),
+    [B.state]: v('QLX pair: copy B /api/companion', ''),
+    [A.n]: v('QLX pair: copy A last pair_n', -1),
+    [B.n]: v('QLX pair: copy B last pair_n', -1),
+    [A.miss]: v('QLX pair: polls since copy A answered', MISS_START),
+    [B.miss]: v('QLX pair: polls since copy B answered', MISS_START),
+  };
+}
+
 // What must exist on the Companion side after import (for the build sheet and the report).
-export const companionSetup = base => [
+export const companionSetup = (base, pair = null) => [
   `Connection "${CONNECTION}" (${HTTP_MODULE}): Base URL ${base}`,
   `Custom variable "${STATE_VAR}" (empty): holds /api/companion for key feedback`,
-  `Custom variable "${KEY_VAR}": only where the controller asks for ${KEY_HEADER} (Launch)`,
+  `Custom variable "${KEY_VAR}": only where the server asks for ${KEY_HEADER}`,
+  ...(pair ? [`Custom variables "${PAIR_VARS.A.url}" = ${pair.A}, "${PAIR_VARS.B.url}" = ${pair.B}; trigger QLX TALLY POLL picks "${URL_VAR}"`] : []),
 ];
 
 export const fileSlug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck';

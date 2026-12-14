@@ -23,7 +23,9 @@
 //              | SAFE [ALL] [OFF] | GM [ALL] level [TIME t] | BLACKOUT [ALL] [OFF] | ONAIR [ALL] [OFF]
 //   house     := CLEAR [MANUAL | PROGRAMMER] | DELETE object | DELETE CHANNEL ref | COPY object TO name | LABEL object text | HELP [topic]
 //              | HOME (PROFILE type | FIX id) param (value | DEFAULT)      the home palette's setpoints
-//   field     := LOOK: TIME t | DELAY t | TAG word... | LABEL text (last)
+//              | [selection] PLACE x y | [selection] PLACE OFF                STAGE plan position (EDIT), x y 0-100 %
+//   field     := LOOK: TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text (last)
+//   convert   := LOOK n AS OVERLAY | OVERLAY n AS LOOK
 //                OVERLAY: PRIORITY n | LTP | HTP | IN t | OUT t | EXCLUSIVE [name] | HIT [hold]
 //                         | RETRIGGER RESTART|IGNORE|STACK | LABEL text (last)
 //                FX: WAVE | CHASE | RANDOM | PARAM p | SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW | LOW n | HIGH n | SIZE n
@@ -56,7 +58,7 @@ const ADDR = /^(\d+)\/(\d+)$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 export const HELP = 'CH GROUP FIX THRU + - | AT FULL OUT AT / (scale %) CCT TINT HUE SAT CP IP PR PALETTE TIME | RECORD UPDATE REPLACE STAGE | '
-  + 'TAKE BACK RELEASE SAFE GM FXGM BUS BLACKOUT | CLEAR DELETE COPY LABEL | LOOK OVERLAY fields | FX TAKE RELEASE RATE fields | SPACE';
+  + 'TAKE BACK RELEASE SAFE GM FXGM BUS BLACKOUT | CLEAR DELETE COPY LABEL PLACE | LOOK OVERLAY fields | FX TAKE RELEASE RATE fields | SPACE';
 
 // Union selections glued with + (1-5+23-30+G3), and natural-language spellings before tokenize.
 const UNION_SEG = /^(\d+-\d+|\d+(?:\.\d+)?|[Gg]\d+(?:\.\d+)?|g[A-Za-z0-9][A-Za-z0-9_.-]*)$/;
@@ -641,6 +643,15 @@ export function parse(line, ctx, show) {
         done();
         return out([{ op: 'lookchannel', kind: o.kind, id: o.id, space: sp, fixture, level: value }]);
       }
+      // LOOK n AS OVERLAY / OVERLAY n AS LOOK: the same object, the other type (AC, Dec 13).
+      if (w !== 'FX' && pw() === 'AS') {
+        next();
+        const to = pw();
+        if (to !== 'LOOK' && to !== 'OVERLAY') fail('AS LOOK OR AS OVERLAY');
+        next(); done();
+        if (to.toLowerCase() === o.kind) fail(`ALREADY ${to === 'LOOK' ? 'A LOOK' : 'AN OVERLAY'}`);
+        return out([{ op: 'convert', kind: o.kind, id: o.id, to: to.toLowerCase() }]);
+      }
       const set = fields(o.kind);
       return out([{ op: 'fields', kind: o.kind, id: o.id, set }]);
     }
@@ -649,7 +660,7 @@ export function parse(line, ctx, show) {
       if (kind === 'fx') return fxFields();
       const set = {};
       const L = kind === 'look';
-      const isField = k => (L ? ['TIME', 'DELAY', 'TAG', 'LABEL'] : ['PRIORITY', 'LTP', 'HTP', 'IN', 'OUT', 'EXCLUSIVE', 'HIT', 'RETRIGGER', 'LABEL']).includes(k);
+      const isField = k => (L ? ['TIME', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'LABEL'] : ['PRIORITY', 'LTP', 'HTP', 'IN', 'OUT', 'EXCLUSIVE', 'HIT', 'RETRIGGER', 'LABEL']).includes(k);
       const opt = () => (!end() && !isField(pw()) ? next() : null);
       while (!end()) {
         const k = pw();
@@ -663,6 +674,7 @@ export function parse(line, ctx, show) {
           const upT = typeof t === 'number' ? t : t.up ?? t.down;
           set.timing = { ...(set.timing || {}), intensity: t, color: upT, other: upT };
         } else if (k === 'DELAY') { const v = opt(); set.timing = { ...(set.timing || {}), delay: v == null ? 0 : seconds(v) }; }
+        else if (k === 'ARCHIVE' || k === 'UNARCHIVE') set.archived = k === 'ARCHIVE';
         else if (k === 'TAG') { const tags = []; while (!end() && !isField(pw())) tags.push(next().toLowerCase()); set.tags = tags; }
         else if (k === 'PRIORITY') { const v = next(); if (v == null || !/^-?\d+$/.test(v)) fail(`BAD PRIORITY ${(v ?? '').toUpperCase()}`.trim()); set.priority = +v; }
         else if (k === 'LTP' || k === 'HTP') set.merge = k.toLowerCase();
@@ -820,6 +832,28 @@ export function parse(line, ctx, show) {
       return withSel(out([{ op: 'label', kind: 'group', id: lineTargets[0].slice(6), name }]));
     }
 
+    // ---- place: STAGE > PLACE in EDIT. x y in % of the plan (0 0 top left, camera side at the bottom). ----
+    //   CH 101 PLACE 40 60 · CH 101 THRU 110 PLACE OFF (off the plan) · PLACE 40 60 (the selection)
+    if (pw() === 'PLACE') {
+      next();
+      if (ctx.mode !== 'edit') fail('PLACE IS EDIT ONLY');
+      if (!targets.length) fail('NOTHING SELECTED');
+      const { fixtures, errors } = expandTargets(show, space, targets);
+      if (errors.length) fail(errors[0]);
+      if (!fixtures.length) fail('NOTHING SELECTED');
+      let pos = null;
+      if (pw() === 'OFF') next();
+      else {
+        const xs = next(), ys = next();
+        if (xs == null || ys == null) fail('PLACE NEEDS X Y OR OFF');
+        for (const v of [xs, ys]) if (!NUM.test(v) || +v > 100) fail(`BAD PLACE ${v.toUpperCase()} · 0 TO 100`);
+        if (fixtures.length > 1) fail('PLACE X Y TAKES ONE FIXTURE');
+        pos = { x: +xs, y: +ys };
+      }
+      done();
+      return withSel(out([{ op: 'place', positions: Object.fromEntries(fixtures.map(f => [f, pos])) }]));
+    }
+
     // ---- record / update ----
     if (pw() === 'RECORD' || pw() === 'UPDATE') {
       const mode = word(next()) === 'UPDATE' ? 'update' : 'record';
@@ -943,10 +977,10 @@ let KNOWN = null;
 const known = () => (KNOWN ||= new Set([...KEYWORDS, ...Object.keys(ALIAS), ...PARAM_WORDS, 'INTENSITY', ...FX_TYPE_WORDS].map(s => s.toUpperCase())));
 const KEYWORDS = ['CH', 'GROUP', 'FIX', 'THRU', 'AT', 'FULL', 'OUT', 'TIME', 'XY', 'CP', 'IP', 'PR', 'PALETTE', 'RECORD', 'UPDATE', 'REPLACE', 'STAGE', 'ONLY',
   'LOOK', 'OVERLAY', 'FX', 'TAKE', 'BACK', 'RELEASE', 'ALL', 'SAFE', 'GM', 'FXGM', 'BUS', 'KILL', 'BLACKOUT', 'ONAIR', 'OFF', 'CLEAR', 'DELETE', 'COPY', 'MOVE', 'UNDO', 'REDO', 'TO', 'LABEL',
-  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
+  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'AS', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
   'RETRIGGER', 'RESTART', 'IGNORE', 'STACK', 'WAVE', 'CHASE', 'RANDOM', 'PARAM', 'SHAPE', 'SINE', 'TRIANGLE', 'SQUARE', 'RAMP', 'SAW', 'LOW', 'HIGH',
   'SIZE', 'SPREAD', 'ORDER', 'FORWARD', 'REVERSE', 'DIRECTION', 'BOUNCE', 'FADE', 'SMOOTH', 'SEED', 'DURATION', 'LOOP', 'ONTAKE', 'STOP', 'KEEP',
-  'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', 'RESTORE', 'DISCARD', 'STATE', ...PARAM_WORDS];
+  'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', 'PLACE', 'RESTORE', 'DISCARD', 'STATE', ...PARAM_WORDS];
 function blame(line, tokens, spans, i, pastEnd, message, show) {
   const words = new Set(String(message).toUpperCase().split(/\s+/));
   let k = -1;

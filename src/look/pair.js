@@ -12,6 +12,10 @@
 //   POST /api/peer/apply      a command sent to the follower, run by the leader
 //   POST /api/peer/promote    the leader hands over on purpose
 //   POST /api/peer/handover   ask the leader to hand over (HAND OVER pressed on the follower)
+//   POST /api/peer/kill       KILL / RELEASE pressed on the follower: the leader sets it, the follower copies it back
+//
+// KILL (SETUP > OUTPUTS) is pair-wide: the leader's kill rides in every sync answer and in a handover, so a killed
+// leader keeps answering and its follower stays silent too. Neither copy takes the rig until RELEASE.
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { PeerNode } from '../peer.js';
@@ -144,6 +148,7 @@ export async function helloPeer(url, key, { from = null, self = null, fetchImpl 
 //   beforeCopy(doc) keep this copy's show in history before the leader's replaces it
 //   onRole(role, prev, reason)
 //   startAs       'leader' when pairing a copy that is already running (keeps its output on)
+//   kill          { get(), adopt(k) }: OUTPUTS kill, copied from the leader
 export class LookPair {
   constructor(cfg, deps) {
     this.cfg = pairConfig({ ...cfg, enabled: true });
@@ -163,8 +168,9 @@ export class LookPair {
       log: (type, data = {}) => engine._log({ at: engine.now(), input: 'PAIR', by: 'pair', cmd: null, ok: type !== 'error' && type !== 'dropped',
         message: `${String(type).toUpperCase()}${data.reason ? `: ${data.reason}` : data.input ? `: ${data.input}` : data.message ? `: ${data.message}` : ''}`.toUpperCase().slice(0, 160) }),
       get looksTag() { return deps.tag.get(); },
-      exportState: ({ withLooks = false } = {}) => ({ runtime: engine.state(), tag: deps.tag.get(), ...(withLooks ? { looks: engine.doc } : {}) }),
+      exportState: ({ withLooks = false } = {}) => ({ runtime: engine.state(), tag: deps.tag.get(), ...(deps.kill ? { kill: deps.kill.get() ?? null } : {}), ...(withLooks ? { looks: engine.doc } : {}) }),
       importState: snap => {
+        if (snap && 'kill' in snap && deps.kill) { try { deps.kill.adopt(snap.kill); } catch {} }
         if (snap?.looks && snap.tag !== deps.tag.get()) {
           try { deps.beforeCopy?.(engine.doc); } catch {}
           const r = deps.rawReplaceDoc(snap.looks, 'PAIR COPY');
@@ -226,6 +232,16 @@ export class LookPair {
     } catch (e) { return { ok: false, message: linkError(e.message) }; }
   }
 
+  // KILL or RELEASE pressed here while following: the leader sets it (and this copy copies it back on the next poll).
+  // { ok, forwarded } or { ok: false } when no leader answers (the caller then applies it here only).
+  async sendKill(kill) {
+    if (this.leading || !this.node.peer.ok || this.node.peer.role !== 'leader') return { ok: false, message: 'NO LEADER ANSWERING' };
+    try {
+      const r = await this.post('/api/peer/kill', { kill }, 2000);
+      return r?.ok ? { ok: true, forwarded: true, message: r.message } : { ok: false, message: linkError(r?.message) || 'REFUSED' };
+    } catch (e) { return { ok: false, message: linkError(e.message) }; }
+  }
+
   status() {
     const s = this.node.status();
     return {
@@ -238,3 +254,32 @@ export class LookPair {
 
   close() { for (const t of this.timers) clearInterval(t); this.timers = []; }
 }
+
+// The pair as one line (top bar, Companion PAIR key, status page): 'A LEAD · B OK', 'B FOLLOW · A DOWN', 'NO PAIR'.
+export function pairText(st) {
+  if (!st?.paired) return 'NO PAIR';
+  const role = { leader: 'LEAD', follower: 'FOLLOW', syncing: 'SYNC' }[st.role] || '—';
+  const other = st.peer?.node || (st.node === 'A' ? 'B' : 'A');
+  return `${st.node} ${role} · ${other} ${st.peer?.ok ? 'OK' : 'DOWN'}`;
+}
+
+// The pair's entries in /api/companion. pair_lead says this copy runs commands itself (leading, or not paired);
+// pair_n counts this copy's answers, so Companion can tell a fresh answer from a stale one.
+export function companionPairVars(st, n = 0, armed = false) {
+  const paired = !!st?.paired;
+  return {
+    pair_n: n,
+    pair_on: paired ? 1 : 0,
+    pair_node: st?.node || '',
+    pair_role: paired ? st.role || '' : 'single',
+    pair_lead: !paired || st.role === 'leader' ? 1 : 0,
+    pair_leader: paired ? st.leader || '' : st?.node || '',
+    pair_peer_ok: paired && st.peer?.ok ? 1 : 0,
+    pair_term: paired ? st.term ?? 0 : 0,
+    pair_armed: armed ? 1 : 0,
+    pair_text: pairText(st),
+  };
+}
+
+// HAND OVER from a deck key: the first press arms it, a second within armMs hands over.
+export const HANDOVER_ARM_MS = 3000;

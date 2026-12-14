@@ -21,6 +21,22 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 - RESET STATE (CLI, or SETUP > SHOW > RESET STATE…): every space to home as RELEASE ALL takes it (programmer, manual,
   overlays, FX, bus, parked), BACK forgotten; GM, SAFE, BLACKOUT, ON AIR and talent kept. Setup PIN, asks first, and
   writes the old state to `<show>.state-history/` (newest 20) before it changes anything; no copy, no reset.
+- Pair (milestone 5): Companion exports from a paired copy reach whichever copy leads. The tally trigger polls A and B
+  once a second and sets `qlx_url` (leader that answers, else any copy that answers); key URLs are
+  `$(custom:qlx_url)/api/…`; addresses in `qlx_a_url` / `qlx_b_url`. `… · THIS COPY ONLY` (`&pair=0`) writes the
+  one-host export. Deck keys PAIR STATUS and HAND OVER (two presses within 3 s). `/api/companion` adds `pair_*`
+  variables. `/status` PAIR panel. Two-machine test: docs/PAIR.md.
+- Output banner on every page, under the top bar: LIVE / STANDBY / OUTPUT OFF from what the engine last sent,
+  PRIMARY and SECONDARY (or `PRIMARY QLX (THIS) · UNPAIRED` and the other console as BACKUP), sACN priority,
+  universes, RIG (who wins each universe on the wire) and the first warning. Static. `/status` OUTPUT panel;
+  `out_*` variables in `/api/companion`.
+- SETUP > PAIR: PRIMARY, SECONDARY, FAILOVER state and FORCE FAILOVER (confirm) on top; node, peer, key, timing,
+  TEST LINK and UNPAIR under ADVANCED · PAIR SETUP (open until paired).
+- SETUP > OUTPUTS > sACN PRIORITY: show priority per universe, per-target priority, OTHER CONSOLE (e.g. EOS 90),
+  LIVE and STANDBY per universe with warnings at or below the other console. KILL OUTPUT / RELEASE (Setup PIN,
+  confirm): stop sending or stream terminated; pair-wide, no takeover; kept over a restart. Eos-as-backup test:
+  docs/PAIR.md section 7.
+- RUN > PLAYBACK: TAKE / BACK / RELEASE framed as one action group, set apart from the looks; TAKE outlined.
 - Pair: a peer address that is this machine (loopback, its host name or any of its addresses) on this copy's port is
   refused before any call, as well as by instance id. A pair file or --peer that points at this copy is ignored at
   start: the copy runs alone and the top bar shows PAIR IGNORED · PEER IS THIS COPY (SETUP > PAIR says why). A peer

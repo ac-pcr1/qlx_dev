@@ -58,7 +58,7 @@
         delete next[sid];
         return send(nx ? { op: 'fire', look: nx } : { op: 'release' });
       };
-      const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid);
+      const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === sid && !L.archived);
       const structure = `${sid}|${Q.show.seq}|${looks.map(([id]) => id).join(',')}|${S.hasSafe ? 1 : 0}`;
       if (box.dataset.structure === structure && box.querySelector('.phlooks')) {
         const stEl = box.querySelector('.phst');
