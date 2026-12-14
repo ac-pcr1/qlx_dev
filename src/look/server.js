@@ -575,7 +575,7 @@ export async function startLookServer(opts = {}) {
       })),
       groups: pick(s.groups, G => ({ name: G.name, number: G.number, members: G.members })),
       presets: pick(s.presets, P => ({ name: P.name, number: P.number ?? null, palette: P.palette ?? null, ...(P.gel ? { gel: P.gel } : {}), ...(presetColour(P) ? { colour: presetColour(P) } : {}) })),
-      looks: pick(s.looks, L => ({ name: L.name, space: L.space, tags: L.tags || [], number: L.number })),
+      looks: pick(s.looks, L => ({ name: L.name, space: L.space, tags: L.tags || [], number: L.number, ...(L.archived ? { archived: true } : {}) })),
       overlays: pick(s.overlays, O => ({ name: O.name, space: O.space, number: O.number, hit: O.hit || null, exclusive: O.exclusive || null, merge: O.merge, priority: O.priority })),
       fx: pick(s.fx, X => ({ name: X.name, space: X.space, number: X.number, type: X.type, exclusive: X.exclusive || null, stopOnTake: !!X.stopOnTake, param: X.param || null })),
       effectsBus: {
@@ -819,7 +819,7 @@ export async function startLookServer(opts = {}) {
     'GET /api/deck/dial': q => {
       const d = engine.show.decks?.[q.get('deck')], i = Number(q.get('dial')), sp = d?.dials?.[i];
       if (!sp || !engine.show.spaces[sp]) return { ok: false, message: 'NO SUCH DIAL' };
-      const looks = Object.entries(engine.show.looks).filter(([, L]) => L.space === sp).map(([id]) => id);
+      const looks = Object.entries(engine.show.looks).filter(([, L]) => L.space === sp && !L.archived).map(([id]) => id); // ARCHIVED: off the dial
       if (!looks.length) return { ok: false, message: 'NO LOOKS' };
       const key = `${d.id}:${i}`, live = engine.status()[sp]?.look;
       let pos = dialPos.has(key) ? dialPos.get(key) : Math.max(0, looks.indexOf(live));

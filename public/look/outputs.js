@@ -103,7 +103,13 @@
     const on = h('input', { type: 'checkbox', checked: t.enabled, disabled: busy });
     on.onchange = () => post({ id: t.id, set: { enabled: on.checked } }, true);
     const route = t.bind?.strategy === 'route';
-    c.row = h('tr', { 'data-id': t.id },
+    const menu = () => [
+      { label: 'RENAME…', run: () => rename(t) },
+      ...(t.live ? [{ label: liveId === t.id ? 'CLOSE LIVE' : 'LIVE', run: () => (liveId === t.id ? closeLive() : openLive(t.id)) }] : []),
+      ...(route ? [] : [{ label: 'REMAP', run: () => { remapId = t.id; draw(); } }]),
+      ...(t.protocol === 'artnet' ? [{ label: 'DEST', run: () => dest(t) }] : []),
+      { label: 'REMOVE…', danger: true, run: () => remove(t) }];
+    c.row = h('tr', { 'data-id': t.id, ...Q.contextMenu(menu) },
       h('td', {}, on),
       h('td', {}, h('button', { class: 'm', title: 'RENAME', onclick: () => rename(t) }, t.name)),
       h('td', {}, h('button', { class: 'm', title: route ? '' : 'sACN / ART-NET', disabled: route, onclick: () => protocol(t) }, t.protocolLabel)),

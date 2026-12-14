@@ -20,9 +20,14 @@
 //     "groups":   { "<id>": { "name", "members": ["<fixture or group id>", ...] } },
 //     "presets":  { "<id>": { "name", "profiles": { "<profile id>": { <param>: number } },
 //                             "values": { <target>: { <param>: number } } } },
-//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [] } },
+//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [],
+//                             "archived": true (optional: off PLAYBACK look buttons, deck auto fill and dials; still
+//                             runs by command, deck key, Companion, RossTalk, closures and triggers) } },
 //     "overlays": { "<id>": { "name", "space", "set", "priority": 0, "merge": "ltp"|"htp", "in": 0.5, "out": 1,
 //                             "exclusive": "<name>", "hit": { "hold": 2, "retrigger": "restart"|"ignore"|"stack" } } },
+//   (LOOK n AS OVERLAY / OVERLAY n AS LOOK, program.js convert: fields only the other type has wait on the object as
+//    "asLook": { timing, archived } on an overlay or "asOverlay": { priority, merge, in, out, exclusive, hit } on a
+//    look, and come back on the move back. Neither is read here.)
 //     "fx":       { "<id>": { "name", "space", "type": "wave"|"chase"|"random", "targets": [...], ... see fx.js } },
 //     "effectsBus": { "recipes": { "<id>": { "name", "space", "kind": "pulse"|"wash"|"chase", ... fx.js fields } } },
 //     "triggers": { "gpi": { "1": <command> }, "rosstalk": { "<exact text>": <command> }, "closures": { "3": <command> } } }
@@ -418,8 +423,9 @@ export function compileShow(raw) {
   each('looks', (id, L) => {
     if (!show.spaces[L.space]) { err(`Look ${id}: no space "${L.space}"`); return; }
     checkTiming(L.timing, `Look ${id}`);
+    if (L.archived != null && typeof L.archived !== 'boolean') err(`Look ${id}: archived must be true or false`);
     show.looks[id] = { id, name: L.name || id, space: L.space, number: libraryNumber(L, `Look ${id}`), timing: L.timing || null, tags: Array.isArray(L.tags) ? L.tags.map(String) : [],
-      entries: libraryEntries(id, L, 'Look') };
+      archived: L.archived === true, entries: libraryEntries(id, L, 'Look') };
   });
   dupes(Object.values(show.looks), L => L.space, 'Look number');
 
