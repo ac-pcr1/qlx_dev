@@ -1207,6 +1207,8 @@
     const doc = await Q.loadDoc();
     const hist = await Q.call('GET', '/api/show/history');
     const sv = await Q.call('GET', '/api/show/saved');
+    // ROOM EDITOR (AC, Dec 14): the room builder, only when the viewer add-on has it (never -core).
+    const roomOn = Q.roomEditorOn(await Q.call('GET', '/api/viewer').catch(() => null));
     const spaces = Object.entries(doc.spaces || {}).filter(([id]) => !id.startsWith('_'));
     const presets = Object.entries(doc.presets || {}).filter(([id]) => !id.startsWith('_'));
     const homeIds = new Set([doc.homePalette, ...spaces.map(([, S]) => S.homePalette)].filter(Boolean));
@@ -1611,6 +1613,7 @@
           h('div', { class: 'row iopick' },
             h('button', { class: 'act', title: 'Patch, types, groups, palettes, looks from another console or fixture file. Review, then APPLY.', onclick: () => { d.close(); pickImport(); } }, 'IMPORT FILE…'),
             h('button', { class: 'act', title: 'New show from an Eos CSV export and its ASCII export (.asc), picked together. Current show copied to HISTORY.', onclick: () => { d.close(); pickEos(); } }, 'NEW SHOW FROM EOS…'),
+            roomOn ? Q.roomLink('ROOM EDITOR', { class: 'btn act', id: 'roomed-imp' }) : null,
             imp ? h('button', { onclick: () => d.close() }, 'BACK TO REVIEW') : null)),
         h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
       d.onclose = () => d.remove();
@@ -1650,6 +1653,7 @@
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
         h('button', { class: 'act', title: 'Name and place: shows folder, a location or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
         h('button', { class: 'act', title: 'Own page: new show, this show\'s type and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
+        roomOn ? Q.roomLink('ROOM EDITOR', { class: 'btn act', id: 'roomed-show' }) : null,
         h('button', { class: 'act danger', title: 'RESET STATE: all spaces to home (programmer, manual, overlays, FX, bus, parked). GM, SAFE, BLACKOUT, ON AIR kept. Old state copied to <show>.state-history.',
           onclick: async () => { if (await Q.confirm('RESET STATE · PROGRAMMER, MANUAL, OVERLAYS, FX, BUS TO HOME · OLD STATE KEPT IN STATE-HISTORY', 'RESET', true)) Q.send({ op: 'reset', confirm: true }); } }, 'RESET STATE…'),
         chooser, openChooser),
