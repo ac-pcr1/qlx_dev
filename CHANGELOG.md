@@ -2,7 +2,42 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
-## Unreleased
+## 0.6.0 (2026-12-14)
+- SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
+- SHOW INFO (show name, show type, venue, site, note, notes) moves into the save: SAVE AS shows it under SHOW INFO
+  and writes changed fields to the show before the copy is made; EDIT INFO… on the SHOW FILE overview and in the show
+  chip opens it alone. The SHOW INFO tab is gone. Editing needs the Setup PIN (read only without it). SAVE AS's name
+  field reads FILE NAME.
+- PROFILE REPORT (read-only qlx-profile report for a fixture mode) moves from DIAGNOSTICS > PROFILE to PATCH: PROFILE
+  REPORT… in NATIVE PATCH REVIEW opens it with that profile and mode picked. DIAGNOSTICS keeps OVERVIEW, sACN, TRIGGER LOG.
+- sACN page (and DIAGNOSTICS > sACN): each universe in the list shows a mini level map (all 512 addresses, merged as
+  the full grid shows them). Click the row for the full grid. `GET /api/sacn?mini=1` carries the same levels.
+- TEST FAILOVER (SETUP > PAIR, or CLI `TEST FAILOVER [seconds]`): with a paired copy answering, hands the lead to the
+  other copy with real output for a set time (default 10 s), then hands it back. Shows and logs both handover times and
+  whether output levels matched. Setup PIN, confirm, refused while ON AIR. SIMULATE FAILOVER stays as it is.
+- STORAGE: LOCAL FOLDER sets where SAVE AS > THIS COMPUTER > FOLDER starts on this machine (default Documents;
+  machine config, `localFolder` / `QLX_LOCAL_FOLDER`). AUTOSAVE ALSO TO writes every change to one chosen location
+  too (sync folder, network folder, S3, Google Drive, OneDrive, Dropbox) as `<show> (autosave)`; TOOLS > SHOW FILE
+  shows the last write or the error.
+- PATCH map: each fixture's footprint is one block in its type's colour. The first cell shows the channel, the others
+  the parameter on that address (I, R G B W A L, K = CCT, + = 16-bit fine half), so multi-parameter LEDs read at a
+  glance. A legend under the map lists each type and mode on the universe with count and footprint; list rows carry
+  the same colour.
+- PATCH right-click (map cells and list rows): SELECT CHANNEL, NEW FIXTURE AT the next free address, PATCH A CHANNEL
+  HERE…, PROFILE REPORT…, DELETE…; a clash lists the fixtures on that address. Each is also a click or a button.
+- Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
+  this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
+  TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.
+- RUN holds ways to operate the show and opens on PLAYBACK. STAGE is one page: RUN > STAGE is a read-only LIVE
+  monitor, EDIT > STAGE is hands-on (EDITING); tile text readable; PLACE on the CLI.
+- Looks: ARCHIVED (no PLAYBACK button, still callable by command, deck, Companion, triggers); AS OVERLAY / AS LOOK
+  switches a look's type in place, references follow.
+- Right-click, the menu key or a long press opens an object's menu across the panel. Every item is also a button
+  or a command.
+- Storage locations for SAVE AS and OPEN SHOW: folders and sync folders, S3, Google Drive, OneDrive, Dropbox, with
+  SETTINGS > SYSTEM > STORAGE (list, test, edit, connect, remove). docs/LOCATIONS.md.
+- Phone: RUN only, view-only STATUS with an optional CONTROL tab. Tablet: KEYPAD in the command bar.
+- SETTINGS > SHOW: ROOM EDITOR button (viewer add-on builds only).
 - Google Drive: a build can carry QLX's own sign-in client (`QLX_GDRIVE_CLIENT_ID` / `_SECRET` or
   `config/oauth-clients.json`, never in git), so ADD LOCATION > GOOGLE DRIVE is one CONNECT. Own client and service
   account fields are under ADVANCED. docs/LOCATIONS.md.

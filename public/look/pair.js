@@ -5,7 +5,7 @@
 (() => {
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
-  let rootEl = null, statEl = null, info = null, draft = null, test = null, busy = false, advOpen = null, sim = null;
+  let rootEl = null, statEl = null, liveEl = null, info = null, draft = null, test = null, busy = false, advOpen = null, sim = null, holdS = 10;
   const shortId = v => (v ? String(v).slice(0, 8).toUpperCase() : '—');
 
   const roleText = r => ({ leader: 'PRIMARY', follower: 'SECONDARY', syncing: 'SYNCING' }[r] || '—');
@@ -173,6 +173,47 @@
       res);
   }
 
+  // TEST FAILOVER: a real handover to the other copy with output on, held, then handed back (src/look/server.js).
+  // Only with a paired peer answering. Refused while ON AIR. Progress and results come back in the pair status.
+  const levels = d => (!d ? 'NOT CHECKED' : d.differ ? `${d.differ} OF ${d.compared} DIFFER` : `MATCH (${d.compared})`);
+  function liveTest() {
+    const p = Q.state?.pair || info || {};
+    const t = p.failTest;
+    const air = Object.entries(Q.state?.spaces || {}).filter(([, x]) => x.onAir).map(([id]) => U(id));
+    const why = !p.peer?.ok ? 'PEER NOT ANSWERING' : p.role === 'syncing' || p.peer?.role === 'syncing' ? 'SYNCING'
+      : air.length ? `ON AIR (${air.join(', ')})` : t?.running ? 'RUNNING' : null;
+    const from = p.leader, to = from === p.node ? p.peer?.node : p.node;
+    const run = async () => {
+      const s = Math.min(120, Math.max(3, Number(holdS) || 10));
+      if (!await Q.confirm(`TEST FAILOVER: ${to || 'THE OTHER COPY'} LEADS FOR ${s} S WITH REAL OUTPUT, THEN HANDS BACK TO ${from || 'THIS COPY'}. NOT WHILE ON AIR. CONTINUE?`, 'TEST FAILOVER', true)) return;
+      const r = await Q.call('POST', '/api/pair/failtest', { holdMs: s * 1000 });
+      Q.toast(r.message || (r.ok ? 'TEST FAILOVER' : 'REFUSED'), !r.ok);
+    };
+    const rows = !t ? [] : [
+      ['RESULT', t.running ? `${t.step} · ${t.message || ''}` : t.message || '—', t.running ? '' : t.ok ? 'on' : 'warn'],
+      ['TAKEOVER', `${t.from || '?'} → ${t.to || '?'} · ${ms(t.takeoverMs)} · LEVELS ${t.takeoverMs == null ? '—' : levels(t.levelsTakeover)}`, t.levelsTakeover?.differ ? 'warn' : ''],
+      ['HANDBACK', `${t.to || '?'} → ${t.from || '?'} · ${ms(t.handbackMs)} · LEVELS ${t.handbackMs == null ? '—' : levels(t.levelsHandback)}`, t.levelsHandback?.differ ? 'warn' : ''],
+      ['HOLD', `${(t.holdMs || 0) / 1000} S${t.startedAt ? ` · STARTED ${new Date(t.startedAt).toLocaleTimeString()}` : ''}`, 'dim'],
+    ];
+    return h('div', {},
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+        h('button', { class: 'danger', disabled: !!why, onclick: run }, `TEST FAILOVER${to ? ` → ${to}` : ''}`),
+        h('span', { class: why && why !== 'RUNNING' ? 'warn m' : 'dim m' }, why && why !== 'RUNNING' ? `NOT AVAILABLE · ${why}` : 'REAL HANDOVER WITH OUTPUT ON, THEN BACK. TIMES AND LEVELS LOGGED.')),
+      rows.length ? h('table', { class: 't', style: { marginTop: '6px' } }, rows.map(([k, v, c]) => h('tr', {}, h('th', {}, k), h('td', { class: 'm ' + c }, v)))) : null);
+  }
+  function liveBlock() {
+    const p = Q.state?.pair || info || {};
+    if (!p.paired) return null;
+    const hold = h('input', { class: 'm', type: 'number', min: 3, max: 120, value: holdS, style: { width: '7ch' } });
+    hold.oninput = () => { holdS = hold.value === '' ? 10 : Number(hold.value); };
+    Q.dragNum?.(hold, { min: 3, max: 120, step: 1 });
+    liveEl = h('div', {}, liveTest());
+    return h('div', { style: { marginTop: '12px' } },
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '0 0 6px' } },
+        h('span', { class: 'hd', style: { minWidth: '14ch' } }, 'HOLD (S)'), hold, h('span', { class: 'dim m' }, '3-120, DEFAULT 10')),
+      liveEl);
+  }
+
   function draw() {
     if (!rootEl || !draft) return;
     statEl = h('div', {}, status());
@@ -181,6 +222,7 @@
       statEl,
       h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'FAILOVER TEST'),
       simBlock(),
+      liveBlock(),
       advanced()));
   }
 
@@ -188,6 +230,12 @@
     async mount(root) { rootEl = root; root.replaceChildren(h('div', { class: 'pad dim m' }, 'LOADING')); await load(); draw(); },
     leave() { rootEl = null; },
     // State ticks redraw the status block only, never the form being typed into.
-    render() { if (statEl && rootEl?.contains(statEl)) statEl.replaceChildren(status()); },
+    render() {
+      if (statEl && rootEl?.contains(statEl)) statEl.replaceChildren(status());
+      // Paired or unpaired since the page was drawn: redraw (the TEST FAILOVER block comes and goes with it).
+      const paired = !!(Q.state?.pair || info || {}).paired;
+      if (rootEl && paired !== !!(liveEl && rootEl.contains(liveEl))) draw();
+      else if (liveEl && rootEl?.contains(liveEl)) liveEl.replaceChildren(liveTest());
+    },
   });
 })();

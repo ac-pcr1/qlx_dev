@@ -9,7 +9,7 @@
 // RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
 // EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
-// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
+// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
@@ -311,7 +311,9 @@
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
-    setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
+    // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
+    // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
+    setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
       ['machine', 'SETUP'], ['outputs', 'OUTPUTS'], ['pair', 'FAILOVER'], ['locations', 'STORAGE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
@@ -320,7 +322,7 @@
   // <show>.access.json). USER: this browser (localStorage). TOOLS holds actions only (SHOW FILE, LABS, LOCK).
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
-    ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
+    ['show', 'SHOW', ['show', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
     // SYSTEM order and names (AC, Dec 14): SETUP (page id 'machine') first, the one-time config, then OUTPUTS, FAILOVER
     // (page id 'pair'), STORAGE (page id 'locations'), PATHS.
     ['system', 'SYSTEM', ['machine', 'outputs', 'pair', 'locations', 'paths']],
@@ -939,7 +941,8 @@
   Q.go = id => {
     if (MOVED[id]) id = MOVED[id];
     // A SETUP page asked for from RUN or EDIT (TOOLS > SETTINGS, the PAIR chip, older links): switch mode first.
-    if (Q.mode !== 'setup' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
+    // SHOW FILE from TOOLS stays a side trip in RUN and EDIT, as before.
+    if (Q.mode !== 'setup' && id !== 'show' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
       return Q.setMode('setup').then(ok => { if (ok) Q.go(id); });
     }
     const changed = Q.page !== id;
@@ -1022,7 +1025,8 @@
   };
   // SAVE AS: name + place (AC, Dec 13: the line under WHERE is the full destination, file name included).
   //   SHOWS FOLDER: the station's shows folder; SAVE then writes there too (mirrored when the station has a store).
-  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered), or BROWSE… where the
+  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered; first time, STORAGE's
+  //     LOCAL FOLDER, else Documents), or BROWSE… where the
   //     browser has a save dialog. Elsewhere: BROWSE…, or the browser's download folder. The station is unchanged.
   //   Locations (public/look/locations.js): every one the server lists; not ready ones greyed with the reason; kinds
   //     not set up greyed NOT SET UP. A location whose network check fails is not listed at all. More kinds can be added.
@@ -1036,7 +1040,7 @@
     const picker = typeof window.showSaveFilePicker === 'function';
     let handle = null;
     const nameInp = h('input', { class: 'm', value: lib.savedAs || showSlug(Q.show?.name), style: { width: '100%' } });
-    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
+    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || lib.localFolder || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
     let to = 'folder', compWay = lib.local ? 'folder' : 'download';
     const dest = h('div', { class: 'm saveas-dest' });
     const extra = h('div', {});
@@ -1076,10 +1080,13 @@
       Q.locations ? OPTIONAL_KINDS.filter(([k]) => !kindsSet.has(k)).map(([, label]) => h('button', { type: 'button', disabled: true, title: 'ADD LOCATION… (SETUP PIN)' }, `${label} · NOT SET UP`)) : null);
     nameInp.addEventListener('input', drawDest);
     dirInp.addEventListener('input', drawDest);
+    // SHOW INFO rides with the save (AC, Dec 14): changed fields are written to the show before the copy is made.
+    const info = await Q.showInfo?.form();
     const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
-      h('div', { class: 'k' }, 'NAME'), nameInp,
+      h('div', { class: 'k' }, 'FILE NAME'), nameInp,
       h('div', { class: 'k' }, 'WHERE'), seg, extra,
       h('div', { class: 'k' }, 'FILE'), dest,
+      info ? h('details', { class: 'saveas-info', open: true }, h('summary', { class: 'k' }, 'SHOW INFO'), info.node) : null,
       h('menu', {},
         Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: () => d.close('add') }, 'ADD LOCATION…') : null,
         h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
@@ -1090,6 +1097,10 @@
     const ok = res === 'ok';
     const name = nameInp.value.trim();
     if (!ok || !name) return;
+    if (info?.changed()) {
+      const ir = await info.apply();
+      if (!ir.ok) return Q.toast(`NOT SAVED · SHOW INFO: ${ir.message || 'REFUSED'}`, true);
+    }
     if (to.startsWith('loc:')) { const x = curLoc(); await Q.locations.saveTo(x.id, name, x.label); return; }
     if (to === 'computer') {
       if (compWay === 'folder') {
@@ -1153,7 +1164,8 @@
       h('div', { class: 'showchipline' }, h('b', {}, (Q.show?.name || '').toUpperCase()), h('span', { class: 'ver' }, `v${sv.rev ?? 1}`), sv.pending ? h('span', { class: 'pend' }, `+${sv.pending}`) : null),
       h('div', { class: 'row' },
         h('button', { class: 'on', onclick: async () => { await Q.saveShow(); d.close(); } }, 'SAVE'),
-        h('button', { onclick: async () => { d.close(); await Q.saveShowAs(); } }, 'SAVE AS…')),
+        h('button', { onclick: async () => { d.close(); await Q.saveShowAs(); } }, 'SAVE AS…'),
+        Q.showInfo ? h('button', { title: 'Show name, show type, venue, site, note, notes', onclick: async () => { d.close(); await Q.showInfo.edit(); } }, 'EDIT INFO…') : null),
       h('div', { class: 'k' }, 'HISTORY'),
       h('div', { class: 'histlist' }, hist.length ? hist.slice(0, 12).map(x => h('div', { class: 'histrow' },
         h('span', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : x.file),
@@ -1540,7 +1552,7 @@
     const crumb = $('#viewcrumb');
     if (crumb) {
       const scope = Q.mode === 'setup' ? Q.SETUP_SCOPES.find(([id]) => id === scopeOf(Q.page))?.[1] : null;
-      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : ['redundancy', 'show', 'labs'].includes(Q.page) ? 'TOOLS'
+      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : ['redundancy', 'labs'].includes(Q.page) || (Q.page === 'show' && !scope) ? 'TOOLS'
         : `${modeLabel[Q.mode] || Q.mode.toUpperCase()}${scope ? ` / ${scope}` : ''}`;
       const view = Q.page === 'diagnostics' ? (Q.pages.diagnostics?.tabLabel?.() || 'OVERVIEW')
         : SIDE_LABEL[Q.page] || (NAV[Q.mode]?.find(([id]) => id === Q.page)?.[1] || String(Q.page).toUpperCase());

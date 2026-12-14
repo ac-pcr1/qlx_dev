@@ -307,6 +307,8 @@ the top bar: LIVE / STANDBY / OUTPUT OFF, primary and secondary, sACN priority, 
   this copy is ignored at start; the top bar shows PAIR IGNORED.
 - To test failover without a second copy: SETUP > PAIR > SIMULATE FAILOVER. It runs an in-memory pair of this show
   and state, stops the leader and checks the backup takes over with the same output. Nothing live changes.
+- To test it on two real copies: SETUP > PAIR > TEST FAILOVER (or CLI `TEST FAILOVER 10`). The other copy leads for the
+  HOLD time with real output, then hands back; both handover times and a levels check are shown and logged. Off air only.
 
 ## Control room: tally, key feedback, status and the trigger log
 

@@ -13,6 +13,11 @@
   const Q = window.QLX;
   const { h, $ } = Q;
   const U = s => String(s ?? '').toUpperCase();
+  // Short parameter tags for the patch map's fixture blocks: R G B W A L C, K = CCT, I = intensity.
+  const PARAM_TAG = { intensity: 'I', dimmer: 'I', red: 'R', green: 'G', blue: 'B', white: 'W', amber: 'A', lime: 'L', cyan: 'C', indigo: 'IN',
+    uv: 'UV', cct: 'K', tint: 'T', hue: 'H', sat: 'S', saturation: 'S', strobe: 'ST', shutter: 'SH', pan: 'P', tilt: 'TI', zoom: 'Z', focus: 'F',
+    iris: 'IR', gobo: 'GO', fan: 'FN', fx: 'FX', mode: 'MD', control: 'CT', crossfade: 'XF', xfade: 'XF' };
+  const paramTag = p => PARAM_TAG[String(p ?? '').toLowerCase()] ?? (U(p).replace(/[^A-Z0-9]/g, '').slice(0, 2) || '?');
   const save = async (section, key, value, what) => {
     const r = await Q.send({ op: 'config', section, key, value });
     if (r.ok) Q.toast(r.message || `SAVED ${what || ''}`);
@@ -348,6 +353,81 @@
     return { label: codes[0] || 'BLOCKED', bad: true };
   };
   const sayPlace = (u, a, n) => `U${u}/${String(a).padStart(3, '0')}–${String(a + n - 1).padStart(3, '0')}`;
+  // PROFILE REPORT (AC, Dec 14: moved from DIAGNOSTICS > PROFILE to PATCH): read-only qlx-profile report for one
+  // fixture mode. Opens from NATIVE PATCH REVIEW with its profile and mode picked. No edit, no sACN.
+  Q.profileReport = async (want = {}) => {
+    const status = h('div', { class: 'diag-note dim', role: 'status' }, 'LOADING NATIVE PROFILE…');
+    const profileSel = h('select', { id: 'diag-profile', 'aria-label': 'Profile' });
+    const modeSel = h('select', { id: 'diag-mode', 'aria-label': 'Mode' });
+    const inspectBtn = h('button', { type: 'button', class: 'on', disabled: true }, 'INSPECT');
+    let lastReport = null;
+    const exportBtn = h('button', { type: 'button', disabled: true, title: 'Save this report as JSON', onclick: () => {
+      if (!lastReport) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(lastReport, null, 1)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `qlx-profile-${lastReport.profile}-${lastReport.mode}.json`.replace(/[^\w.-]/g, '_') });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } }, 'EXPORT REPORT');
+    const report = h('pre', { class: 'diag-profile-report', 'aria-live': 'polite' }, '');
+    const meta = h('div', { class: 'diag-note dim' });
+    const d = h('dialog', { class: 'profile-report diag-profile', 'aria-label': 'Profile report' },
+      h('div', { class: 'hd' }, 'PROFILE REPORT', h('span', { class: 'r dim' }, 'QLX-PROFILE · READ ONLY')),
+      status,
+      h('div', { class: 'row diag-profile-pick' }, h('label', {}, 'PROFILE', profileSel), h('label', {}, 'MODE', modeSel), inspectBtn, exportBtn),
+      meta, report,
+      h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
+    d.onclose = () => d.remove();
+    document.body.append(d); d.showModal();
+    let catalog = [];
+    const fillModes = (mode) => {
+      const modes = catalog.find(item => item.id === profileSel.value)?.modes || [];
+      modeSel.replaceChildren(...(modes.length ? modes : ['']).map(m => h('option', { value: m, selected: m === mode }, m || 'NONE')));
+      modeSel.disabled = !modes.length;
+      inspectBtn.disabled = !modes.length;
+    };
+    profileSel.addEventListener('change', () => fillModes());
+    inspectBtn.addEventListener('click', async () => {
+      inspectBtn.disabled = true; exportBtn.disabled = true; lastReport = null;
+      status.textContent = 'RUNNING QLX-PROFILE…'; report.textContent = '';
+      try {
+        const q = new URLSearchParams({ profile: profileSel.value, mode: modeSel.value });
+        const data = await Q.call('GET', `/api/native/profile/inspect?${q}`);
+        if (!data?.ok) {
+          status.textContent = data?.message || 'INSPECT FAILED';
+          meta.textContent = data?.bin ? `BIN ${data.bin}` : '';
+          report.textContent = data?.stderr || '';
+          return;
+        }
+        status.textContent = data.issues ? `REPORT WITH ${data.issues} ISSUE${data.issues === 1 ? '' : 'S'} (EXIT ${data.exitCode})` : `CLEAN REPORT (EXIT ${data.exitCode})`;
+        meta.textContent = `${U(data.profile)} / ${U(data.mode)} · ${data.bin}`;
+        report.textContent = JSON.stringify(data.report, null, 2);
+        lastReport = { product: 'QLX', report: 'profile', exportedAt: new Date().toISOString(), profile: data.profile, mode: data.mode,
+          bin: data.bin, exitCode: data.exitCode, issues: data.issues, result: data.report };
+        exportBtn.disabled = false;
+      } catch (error) {
+        status.textContent = error?.message || 'INSPECT FAILED';
+      } finally {
+        inspectBtn.disabled = !modeSel.value;
+      }
+    });
+    try {
+      const data = await Q.call('GET', '/api/native/profile');
+      if (!data?.ok) { status.textContent = data?.message || 'NATIVE PROFILE UNAVAILABLE'; return; }
+      catalog = data.profiles || [];
+      if (!data.available) {
+        status.textContent = 'QLX-PROFILE NOT INSTALLED ON THIS HOST';
+        meta.textContent = 'Install ships /usr/local/bin/qlx-profile in the look-engine image, or set QLX_PROFILE_BIN.';
+        profileSel.replaceChildren(h('option', { value: '' }, 'NONE'));
+        fillModes();
+        return;
+      }
+      status.textContent = catalog.length ? 'SELECT A PROFILE AND MODE' : 'NO PROFILES IN THIS SHOW';
+      meta.textContent = `BIN ${data.bin}${data.showFile ? ` · SHOW ${data.showFile}` : ''} · READ ONLY`;
+      profileSel.replaceChildren(...(catalog.length ? catalog : [{ id: '', name: 'NONE' }]).map(item =>
+        h('option', { value: item.id, selected: item.id === want.profile }, item.id ? `${U(item.name || item.id)} (${item.id})` : 'NONE')));
+      profileSel.disabled = !catalog.length;
+      fillModes(want.mode);
+    } catch { status.textContent = 'NATIVE PROFILE UNAVAILABLE'; }
+  };
   const buildNativePatch = (doc, profiles) => {
     const catalog = Object.entries(profiles).filter(([id]) => id && !String(id).startsWith('_'))
       .map(([id, p]) => ({
@@ -555,7 +635,8 @@
           patchNative.token = null; patchNative.review = null; patchNative.moves = {}; patchNative.pick = null; patchNative.status = '';
           redrawPatch();
         },
-      }, 'CLEAR REVIEW'));
+      }, 'CLEAR REVIEW'),
+      h('button', { type: 'button', title: 'Read-only qlx-profile report for this profile and mode', onclick: () => Q.profileReport({ profile: patchNative.profile, mode: patchNative.mode }) }, 'PROFILE REPORT…'));
     return h('div', { class: 'panel patch-native', id: 'patch-native' },
       h('div', { class: 'hd' }, 'NATIVE PATCH REVIEW', h('span', { class: 'r dim' }, 'QLX-PATCH · NO SACN')),
       h('div', { class: 'form patch-native-form' },
@@ -637,31 +718,110 @@
         info.replaceChildren(...lines.flatMap(([k, v]) => [h('span', { class: 'k' }, k), h('span', { class: 'v', title: v }, v)]));
       };
       // Design Book address map: soft cell chrome, always-visible address #, amber pin (not white inset).
+      // Fixture blocks (AC, Dec 14): each fixture's footprint draws as one bar in its type's colour. The first cell
+      // carries the channel, the others the parameter on that address (R G B W, K, I, + for a 16-bit fine half), so a
+      // multi-parameter LED reads at a glance. The legend under the map lists each type and mode on this universe.
       const padA = n => String(n).padStart(3, '0');
+      const slotCache = {};
+      const slotsOf = F => (slotCache[`${F.profile}\u0000${F.mode}`] ??= modeSlots(F.profile, F.mode));
+      const tagAt = (F, off) => {
+        const list = slotsOf(F);
+        const coarse = list.filter(s => s.ch === off), fine = list.find(s => s.fine === off);
+        if (coarse.length) return paramTag(coarse[0].param) + (coarse.length > 1 ? '*' : '');
+        if (fine) return paramTag(fine.param) + '+';
+        return '·';
+      };
+      const pickCell = a => {
+        const id = slots[a];
+        pinAddr = a;
+        catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`;
+        catchKey = `${uni}/${a}`;
+        if (id && id !== 'CLASH') { pick = id; newAt = null; } else { pick = null; newAt = a; }
+        Q.feedback(`PATCH ADDRESS · ${uni}/${a} · ${pick ? `CHANNEL ${pick}` : id === 'CLASH' ? 'CLASH' : 'FREE'}`);
+        redrawPatch();
+      };
       const grid = h('div', { class: 'pgrid patch-map', role: 'group', 'aria-label': 'Patch address cells' }, Array.from({ length: 512 }, (_, k) => {
         const a = k + 1, id = slots[a];
         const F = id && id !== 'CLASH' ? doc.fixtures[id] : null;
         const kind = !id ? 'free' : id === 'CLASH' ? 'conflict' : 'occupied';
         const label = kind === 'free' ? 'Free' : kind === 'conflict' ? 'Clash' : String(id);
         const inSpan = !!(F && id === pick);
+        let cls = 'address' + (inSpan ? ' span-pick' : ''), body = padA(a), style = null, tip = `${uni}/${padA(a)} · ${label}`;
+        if (F) {
+          const fp = footprint(F), off = a - F.address + 1, first = off === 1, last = off === fp || a === 512;
+          cls += ' fx' + (first ? ' fx-first' : '') + (last ? ' fx-last' : '') + (a % 32 === 0 ? ' fx-rowend' : '') + (a % 32 === 1 ? ' fx-rowstart' : '');
+          style = `--fx-h:${hueOf(F.profile)}`;
+          const tag = tagAt(F, off);
+          body = [h('span', { class: 'an' }, padA(a)), h('span', { class: first ? 'ft id' : 'ft' }, first ? U(id) : tag)];
+          tip = `${uni}/${padA(a)} · CHANNEL ${U(id)} · ${U(profiles[F.profile]?.name || F.profile)} ${U(F.mode)} · ${F.address}–${F.address + fp - 1} · ${tag}`;
+        }
         return h('button', {
           type: 'button',
-          class: 'address' + (inSpan ? ' span-pick' : ''),
+          class: cls,
+          style,
           'data-a': String(a),
           'data-kind': kind,
           'aria-pressed': String(a === pinAddr),
           'aria-label': `Address ${a} · ${label}`,
-          title: `${uni}/${padA(a)} · ${label}`,
-          onclick: () => {
-            pinAddr = a;
-            catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`;
-            catchKey = `${uni}/${a}`;
-            if (id && id !== 'CLASH') { pick = id; newAt = null; } else { pick = null; newAt = a; }
-            Q.feedback(`PATCH ADDRESS · ${uni}/${a} · ${pick ? `CHANNEL ${pick}` : id === 'CLASH' ? 'CLASH' : 'FREE'}`);
-            redrawPatch();
-          },
-        }, padA(a));
+          title: tip,
+          onclick: () => pickCell(a),
+        }, body);
       }));
+      // Legend: one line per type and mode on this universe, in its colour, with count and footprint.
+      const kinds = new Map();
+      for (const [, f] of fixtures) {
+        const key = `${f.profile}\u0000${f.mode}`;
+        const k = kinds.get(key) || { profile: f.profile, mode: f.mode, n: 0, w: footprint(f), first: f.address };
+        k.n++; kinds.set(key, k);
+      }
+      const legend = kinds.size ? h('div', { class: 'patch-legend', 'aria-label': 'Fixture types on this universe' }, [...kinds.values()].sort((x, y) => x.first - y.first).map(k => {
+        const tags = slotsOf(k).map(s => paramTag(s.param)).filter((t, i, all) => all.indexOf(t) === i).join(' ');
+        return h('span', { class: 'lg', style: `--fx-h:${hueOf(k.profile)}`, title: `${U(profiles[k.profile]?.name || k.profile)} · ${U(k.mode)} · ${k.w} CH · ${tags}` },
+          h('i', {}), `${k.n} × ${U(profiles[k.profile]?.name || k.profile)} · ${U(k.mode)} · ${k.w} CH`, tags ? h('span', { class: 'dim' }, ` ${tags}`) : null);
+      })) : null;
+      // Right-click (AC, Dec 14): a shortcut only. SELECT = a click on the cell or row, NEW FIXTURE = NEW with the
+      // address set, PATCH A CHANNEL HERE = the PATCH box above the map, PROFILE REPORT and DELETE = their buttons.
+      let delOpen = null; // the open form's DELETE, so a menu delete of the fixture being edited drops its draft too
+      const selectFixture = id => {
+        const f = doc.fixtures[id];
+        if (!f) return;
+        pick = id; pinAddr = Number(f.address); newAt = null;
+        if (Number(f.universe) !== uni) uni = Number(f.universe);
+        Q.feedback(`PATCH INSPECT · CHANNEL ${id} · ${f.universe}/${f.address}`);
+        redrawPatch();
+      };
+      const unpatch = async id => {
+        if (id === pick && delOpen) return delOpen();
+        if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) await save('fixtures', id, null, U(id));
+      };
+      const newFixtureAt = a => { pick = null; newAt = a; pinAddr = a; Q.feedback(`PATCH · NEW FIXTURE FORM · ${uni}/${a}`); redrawPatch(); };
+      const fixtureActs = id => {
+        const f = doc.fixtures[id];
+        if (!f) return [];
+        const next = Number(f.address) + footprint(f);
+        const nextFree = Number(f.universe) === uni && next <= 512 && !slots[next];
+        return [
+          { label: `SELECT CHANNEL ${U(id)}`, run: () => selectFixture(id) },
+          nextFree ? { label: `NEW FIXTURE AT ${uni}/${next}`, run: () => newFixtureAt(next) } : null,
+          { label: 'PROFILE REPORT…', run: () => Q.profileReport({ profile: f.profile, mode: f.mode }) },
+          { label: `DELETE ${U(id)}…`, danger: true, run: () => unpatch(id) },
+        ].filter(Boolean);
+      };
+      const cellActs = a => {
+        const id = slots[a];
+        if (id === 'CLASH') return covering(uni, a).map(H => ({ label: `SELECT CHANNEL ${U(H.id)}${H.also ? ' (ALSO)' : ''}`, run: () => selectFixture(H.id) }));
+        if (id) return fixtureActs(id);
+        return [
+          { label: `NEW FIXTURE AT ${uni}/${a}`, run: () => newFixtureAt(a) },
+          { label: 'PATCH A CHANNEL HERE…', run: () => { catchText = catchAbs ? String((uni - 1) * 512 + a) : `${uni}/${a}`; catchKey = ''; pinAddr = a; catchFocus = 'ch'; redrawPatch(); } },
+        ];
+      };
+      // One menu for the whole map: the cell under the pointer (or the focused one, menu key) picks the list.
+      let menuCell = null;
+      const cellOf = e => Number(e.target?.closest?.('[data-a]')?.dataset.a) || null;
+      grid.addEventListener('contextmenu', e => { menuCell = cellOf(e); }, true);
+      grid.addEventListener('pointerdown', e => { menuCell = cellOf(e); }, true);
+      for (const [k, fn] of Object.entries(Q.contextMenu(() => (menuCell ? cellActs(menuCell) : [])))) grid.addEventListener(k.slice(2), fn);
       const shownAddr = () => pinAddr || (pick && Number(doc.fixtures[pick]?.universe) === uni ? Number(doc.fixtures[pick].address) : null);
       grid.addEventListener('mouseover', e => { const cell = e.target.closest('[data-a]'); if (cell) paintInfo(+cell.dataset.a); });
       grid.addEventListener('mouseleave', () => paintInfo(shownAddr()));
@@ -763,8 +923,10 @@
           if (res.ok) { pick = list[0].id; newAt = null; }
           return res;
         }
+        const del = async () => { if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) { const r = await save('fixtures', id, null, U(id)); if (r.ok) { guard.discard(); pick = null; } } };
+        delOpen = id ? del : null;
         const formBar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE'),
-          id ? h('button', { class: 'danger', onclick: async () => { if (await Q.confirm(`Unpatch ${U(id)}? Remove it from looks and groups first.`, 'DELETE', true)) { const r = await save('fixtures', id, null, U(id)); if (r.ok) { guard.discard(); pick = null; } } } }, 'DELETE') : null,
+          id ? h('button', { class: 'danger', onclick: del }, 'DELETE') : null,
           h('button', { onclick: () => { pick = null; newAt = null; Q.feedback('PATCH · NEW FIXTURE FORM'); redrawPatch(); } }, 'NEW'));
         form.replaceChildren(h('div', { class: 'hd' }, id ? `FIXTURE ${U(id)}` : 'NEW FIXTURE', h('span', { class: 'r' }, 'SPACE FROM UNIVERSE')),
           h('div', { class: 'form' }, field('ID', x.id), field('LABEL', x.label),
@@ -920,12 +1082,14 @@
             h('span', { class: 'dim m' }, `${fixtures.length} FIXTURES · ${slots.filter(Boolean).length} USED · ${free} FREE`)),
           catchBar,
           h('div', { class: 'pmap' }, rows, grid),
+          legend,
           info),
         h('div', { class: 'patchwork' },
           h('div', { class: 'panel spacewash patchscroll', id: 'patchscroll', style: { '--sh': String(hueHere) } }, patchFind(), h('table', { class: 't', id: 'patchtab' },
             h('tr', {}, patchSort.head('addr', 'ADDR', 'bignum'), patchSort.head('label', 'CHANNEL'), patchSort.head('profile', 'PROFILE'), patchSort.head('ch', 'CH')),
             patchSort.apply(fixtures.map(([id, f]) => [id, f, footprint(f), U(profiles[f.profile]?.name || f.profile)])).map(([id, f, w, pname]) => h('tr', {
-              class: 'rowtap' + (id === pick ? ' sel' : ''), 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: () => {
+              ...Q.contextMenu(() => fixtureActs(id)),
+              class: 'rowtap' + (id === pick ? ' sel' : ''), style: `--fx-h:${hueOf(f.profile)}`, 'data-q': `${id} ${f.label || ''} ${f.address} ${pname} ${f.profile}`.toLowerCase(), onclick: () => {
                 if (pick !== id || pinAddr !== Number(f.address)) Q.feedback(`PATCH INSPECT · CHANNEL ${id} · ${f.universe}/${f.address}`);
                 pick = id; pinAddr = Number(f.address); newAt = null;
                 if (!patchNative.review) { patchNative.profile = f.profile || patchNative.profile; patchNative.mode = f.mode || patchNative.mode; }
@@ -1645,6 +1809,7 @@
         h('span', { class: 'sf-name', title: doc.name || '' }, U(doc.name || 'UNTITLED')),
         h('span', { class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show type. Set on SHOW WIZARD.' },
           doc.showKind ? `SHOW TYPE: ${kindLabel(doc.showKind)}` : 'SHOW TYPE NOT SET'),
+        h('button', { class: 'act sf-info', title: 'Show name, show type, venue, site, note, notes. Also in SAVE AS.', onclick: () => Q.showInfo.edit() }, 'EDIT INFO…'),
         impBusy || opening ? h('span', { class: 'dim m' }, 'READING FILE…') : null),
       h('div', { class: 'showfile-actions' },
         h('button', { class: 'act' + (opening ? ' sel' : ''), disabled: opening, title: 'Open a QLX show file (.qlx.json) as the live show. Preview, then OPEN. Current show copied to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
@@ -1703,10 +1868,13 @@
   let savedKey = '';
   const savedLine = (force = false) => {
     const el = document.getElementById('savedline'), au = document.getElementById('autosaveline'), s = Q.state?.saved; if (!el || !s) return;
-    const key = `${s.at}|${s.ok}|${s.message}|${s.rev}|${s.pending}|${s.savedAs}|${s.savedAt}`; if (!force && key === savedKey) return; savedKey = key;
+    const t = s.autoTo;
+    const key = `${s.at}|${s.ok}|${s.message}|${s.rev}|${s.pending}|${s.savedAs}|${s.savedAt}|${t ? `${t.label}|${t.ok}|${t.at}|${t.message}` : ''}`; if (!force && key === savedKey) return; savedKey = key;
     if (au) {
-      au.className = `sf-auto m ${s.ok === false ? 'bad' : 'ok'}`;
-      au.textContent = s.ok === false ? `AUTOSAVE FAILED · ${s.message}` : `AUTOSAVE ON${au.dataset.remote ? ` · ${au.dataset.remote}` : ''}${s.at ? ` · ${fmtSavedAt(s.at)}` : ''}`;
+      // AUTOSAVE ALSO TO (STORAGE): the location's copy, when one is set.
+      const also = t ? (t.ok ? ` · ALSO ${U(t.label)}${t.at ? ` ${fmtSavedAt(t.at)}` : ''}` : ` · ${U(t.label)} FAILED: ${t.message}`) : '';
+      au.className = `sf-auto m ${s.ok === false || t?.ok === false ? 'bad' : 'ok'}`;
+      au.textContent = s.ok === false ? `AUTOSAVE FAILED · ${s.message}${also}` : `AUTOSAVE ON${au.dataset.remote ? ` · ${au.dataset.remote}` : ''}${s.at ? ` · ${fmtSavedAt(s.at)}` : ''}${also}`;
     }
     const name = s.savedAs ? U(s.savedAs) : null;
     const st = !name ? 'pend' : s.pending ? 'pend' : 'ok';
@@ -1719,46 +1887,63 @@
   Q.pages.show.saved = () => redrawShow();
   Q.pages.show.openWizard = () => { showView = 'wizard'; wizardOpen = true; wizardStep = 0; wiz = kindDefaults(wiz.kind || 'tv-studio'); redrawShow(); };
 
-  // ---------- SHOW INFO (SETUP > SHOW): name, show type, location, notes. Saved in the show file. ----------
-  // The same fields the SHOW WIZARD sets (config section 'show'); here as a plain form.
-  const redrawShowInfo = page('showinfo', async root => {
-    const doc = await Q.loadDoc();
-    const L0 = doc.location && typeof doc.location === 'object'
-      ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
-      : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
-    const f = {
-      name: inp(doc.name || '', { maxlength: 80 }),
-      kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])]),
-      venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING' }), site: inp(L0.site, { placeholder: 'SITE / CITY' }), note: inp(L0.note, { placeholder: 'NOTE' }),
-      about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES' }, doc._about || ''),
-    };
-    const saveInfo = async () => {
-      const cur = await Q.loadDoc();
-      const steps = [];
-      if (f.name.value.trim() !== (cur.name || '')) steps.push(['name', f.name.value]);
-      if (f.kind.value !== (cur.showKind || '')) steps.push(['showKind', f.kind.value]);
-      const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
-      if (JSON.stringify(loc) !== JSON.stringify(L0)) steps.push(['location', loc]);
-      if (f.about.value.trim() !== (cur._about || '')) steps.push(['about', f.about.value.trim() ? f.about.value : null]);
-      if (!steps.length) return { ok: true };
-      let r = { ok: true };
-      for (const [key, value] of steps) {
-        r = await Q.send({ op: 'config', section: 'show', key, value });
-        if (!r.ok) break;
-      }
-      if (r.ok) { Q.toast('SAVED SHOW INFO'); Q.doc = null; }
-      return r;
-    };
-    const bar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE SHOW INFO'));
-    const form = h('div', { class: 'form' },
-      field('NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about), bar);
-    const guard = Q.watchForm({ id: 'showinfo', label: 'SHOW INFO', scope: form, bar, save: saveInfo });
-    root.replaceChildren(h('div', { class: 'pad setup2 showinfo' },
-      h('div', { class: 'panel' }, h('div', { class: 'hd' }, 'SHOW INFO', h('span', { class: 'r' }, 'SHOW FILE')),
-        h('p', { class: 'dim m' }, 'SHOW TYPE sets the SHOW WIZARD and OUTPUTS defaults. Open, import, export: TOOLS > SHOW FILE.'),
-        form)));
-  });
-  Q.pages.showinfo.saved = () => redrawShowInfo();
+  // ---------- SHOW INFO: name, show type, venue, site, note, notes. Saved in the show file. ----------
+  // AC, Dec 14: "show info should be rolled into the save". No tab of its own: the fields are in SAVE AS, and EDIT INFO…
+  // on the SHOW FILE overview and in the show chip opens them alone. Same fields the SHOW WIZARD sets; each change is
+  // one { op: 'config', section: 'show' } (Setup PIN). Without the PIN the fields show read-only.
+  Q.showInfo = {
+    async form() {
+      const doc = await Q.loadDoc();
+      const L0 = doc.location && typeof doc.location === 'object'
+        ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
+        : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
+      const ro = !Q.setupOk, off = ro ? { disabled: true } : {};
+      const f = {
+        name: inp(doc.name || '', { maxlength: 80, ...off }),
+        kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])], off),
+        venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING', ...off }), site: inp(L0.site, { placeholder: 'SITE / CITY', ...off }),
+        note: inp(L0.note, { placeholder: 'NOTE', ...off }),
+        about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES', ...off }, doc._about || ''),
+      };
+      const steps = () => {
+        const out = [];
+        if (f.name.value.trim() !== (doc.name || '')) out.push(['name', f.name.value]);
+        if (f.kind.value !== (doc.showKind || '')) out.push(['showKind', f.kind.value]);
+        const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
+        if (JSON.stringify(loc) !== JSON.stringify(L0)) out.push(['location', loc]);
+        if (f.about.value.trim() !== (doc._about || '')) out.push(['about', f.about.value.trim() ? f.about.value : null]);
+        return out;
+      };
+      const node = h('div', { class: 'form showinfo-form' },
+        field('SHOW NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about),
+        ro ? h('p', { class: 'full dim m' }, 'READ ONLY · SETUP PIN TO EDIT') : null);
+      // Send the changed fields; stops at the first refusal.
+      const apply = async () => {
+        if (ro) return { ok: true, changed: 0 };
+        const todo = steps();
+        let r = { ok: true };
+        for (const [key, value] of todo) { r = await Q.send({ op: 'config', section: 'show', key, value }); if (!r.ok) break; }
+        if (todo.length) Q.doc = null;
+        Q.actionResult('SHOW INFO', r);
+        return { ...r, changed: todo.length };
+      };
+      return { node, apply, ro, changed: () => !ro && steps().length > 0 };
+    },
+    // EDIT INFO…: the fields alone, for when nothing is being saved as.
+    async edit() {
+      const fm = await Q.showInfo.form();
+      const d = h('dialog', { class: 'showinfo-dlg' }, h('div', { class: 'hd' }, 'SHOW INFO'), fm.node,
+        h('menu', {}, h('button', { onclick: () => d.close('') }, fm.ro ? 'CLOSE' : 'CANCEL'), fm.ro ? null : h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE INFO')));
+      const res = await new Promise(res => { d.onclose = () => { res(d.returnValue); d.remove(); }; document.body.append(d); d.showModal(); });
+      if (res !== 'ok') return false;
+      const r = await fm.apply();
+      if (!r.ok) { Q.toast(r.message || 'SHOW INFO NOT SAVED', true); return false; }
+      if (r.changed) Q.toast('SAVED SHOW INFO');
+      Q.pages[Q.page]?.saved?.();
+      Q.render();
+      return true;
+    },
+  };
 
   // ---------- KIOSKS: locked-down playback pages for installs (/kiosk/<id>) ----------
   // A kiosk is one space and a short list of looks, overlays and FX it may fire (and optionally ALL OFF). Its key is

@@ -5,7 +5,7 @@
 const up = s => String(s).toUpperCase();
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 
-// Show-level meta on the document root (SETUP > SHOW INFO, SHOW WIZARD). Keys map to doc fields; "about" is stored as _about.
+// Show-level meta on the document root (SHOW INFO in SAVE AS / EDIT INFO…, SHOW WIZARD). Keys map to doc fields; "about" is stored as _about.
 const SHOW_FIELDS = { name: 'name', showKind: 'showKind', location: 'location', about: '_about', homePalette: 'homePalette' };
 
 function showMetaEdit(doc, cmd) {

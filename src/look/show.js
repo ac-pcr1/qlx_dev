@@ -5,7 +5,7 @@
 //   { "qlx": 1, "name": "...", "output": { "rateHz": 40, "sourceName": "QLX", "priority": 150, "strobe": "lock" },
 //     (output.strobe: "lock", the default, holds every strobe and shutter at open whatever asks for it; "allow" lets
 //      looks, presets, FX and the programmer strobe. SAFE always holds it open. AC, Dec 6.)
-//     "showKind": "tv-studio" | "film" | "remote" | "corporate" | "other" (optional; SETUP > SHOW INFO),
+//     "showKind": "tv-studio" | "film" | "remote" | "corporate" | "other" (optional; SHOW INFO),
 //     "location": "Venue" | { "venue", "site", "note" } (optional venue/site metadata; spaces remain the stage map),
 //     "homePalette": "<preset id>",
 //     "spaces":   { "interview": { "name", "universes": { "6": { "priority": 150 } }, "sync": 6,
@@ -117,7 +117,7 @@ export function compileShow(raw) {
     triggers: { gpi: {}, rosstalk: {}, closures: {} }, talent: {} };
   if (!['lock', 'allow'].includes(show.output.strobe)) err(`output.strobe must be "lock" or "allow", got ${JSON.stringify(show.output.strobe)}`);
   if (!(show.output.rateHz > 0 && show.output.rateHz <= 44)) err(`output.rateHz must be 1..44 (sACN allows up to 44 frames a second), got ${show.output.rateHz}`);
-  // Optional show meta (SETUP > SHOW INFO). Unknown kinds stay as text so older files and hand edits still load.
+  // Optional show meta (SHOW INFO). Unknown kinds stay as text so older files and hand edits still load.
   if (raw.showKind != null) {
     if (typeof raw.showKind !== 'string' || !raw.showKind.trim()) err(`showKind must be text, got ${JSON.stringify(raw.showKind)}`);
     else show.showKind = raw.showKind.trim();

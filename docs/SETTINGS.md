@@ -16,7 +16,7 @@ needed none.
 
 | Setting | Was | Kept in | Now |
 |---|---|---|---|
-| Show name, show type, location, notes | SETUP > SHOW (overview, SHOW WIZARD) | show file (`name`, `showKind`, `location`, `_about`) | SETUP > SHOW > SHOW INFO (the wizard still sets them) |
+| Show name, show type, location, notes | SETUP > SHOW (overview, SHOW WIZARD) | show file (`name`, `showKind`, `location`, `_about`) | SHOW INFO with the save: SAVE AS, EDIT INFO… on SETTINGS > SHOW > SHOW FILE and in the show chip (the wizard still sets them) |
 | Spaces: name, universes and priority, sACN priority, sync, fades, back fade, MANUAL ON TAKE | SETUP > CONFIG | show file `spaces` | SETUP > SHOW > CONFIG |
 | sACN output: frame rate, source name, default priority, strobe lock | SETUP > CONFIG | show file `output` | SETUP > SHOW > CONFIG |
 | Work lights (SAFE) | SETUP > CONFIG | show file `spaces.<id>.safe` | SETUP > SHOW > CONFIG |
@@ -57,8 +57,8 @@ Not settings, left where they are: remembered views and picks such as `qlx.space
 - `/setup` still opens SETUP. Page ids are unchanged (`config`, `patch`, `outputs`, `pair`, `locations`,
   `settings`, …), so `Q.go(id)` from anywhere still works and switches to SETUP first when needed (the PAIR chip,
   TOOLS > SETTINGS).
-- The old SETUP > SHOW page id `show` is now TOOLS > SHOW FILE. A tab that last had SETUP > SHOW open lands on
-  SHOW > SHOW INFO.
+- Page id `show` is SHOW FILE: a SETTINGS > SHOW tab and TOOLS > SHOW FILE. The SHOW INFO tab (`showinfo`) is gone
+  (AC, Dec 14); a tab that last had it open lands on SHOW > SHOW FILE.
 - Every localStorage key is unchanged, so each browser keeps its preferences.
 - Shortcuts unchanged: Ctrl+S, Ctrl+Shift+S, Ctrl+Alt+F, Ctrl+Alt+= / - / 0, Ctrl+Z / Ctrl+Y, F1.
 

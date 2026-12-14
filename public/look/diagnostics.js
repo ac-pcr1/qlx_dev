@@ -2,7 +2,8 @@
 (() => {
   const Q = window.QLX;
   const { h } = Q;
-  const TABS = [['overview', 'Overview'], ['sacn', 'sACN'], ['log', 'Trigger Log'], ['profile', 'Profile']];
+  // PROFILE moved to PATCH > NATIVE PATCH REVIEW > PROFILE REPORT… (AC, Dec 14).
+  const TABS = [['overview', 'Overview'], ['sacn', 'sACN'], ['log', 'Trigger Log']];
   const REFRESH_MS = 2000;
   const EMPTY = '—';
   let workspace, renderOverview, stopRefresh, activeTab = 0;
@@ -16,14 +17,6 @@
   const lastSeen = at => at ? `${Math.max(0, Math.round((Date.now() - at) / 1000))} s ago` : 'never';
   const exportLink = (href, label, title) => h('a', { class: 'btn', href, download: '', title }, label);
   const tools = (...items) => h('div', { class: 'row diag-tools' }, ...items);
-  const saveJson = (name, data) => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-    const a = h('a', { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   const spaceName = id => Q.show.spaces.find(space => space.id === id)?.name || upper(id);
 
   // Only poll the open tab. A slow or aborted response cannot repaint a different tab.
@@ -192,88 +185,6 @@
     stopRefresh = renderOverview = null;
   }
 
-  // Read-only native mode report from qlx-profile. Select a show profile/mode; no edit or Patch apply.
-  function profile(host) {
-    const status = h('div', { class: 'diag-note dim', role: 'status' }, 'LOADING NATIVE PROFILE…');
-    const profileSel = h('select', { id: 'diag-profile', 'aria-label': 'Profile' });
-    const modeSel = h('select', { id: 'diag-mode', 'aria-label': 'Mode' });
-    const inspectBtn = h('button', { type: 'button', class: 'on', disabled: true }, 'INSPECT');
-    let lastReport = null;
-    const exportBtn = h('button', { type: 'button', disabled: true, title: 'Save this report as JSON', onclick: () => {
-      if (lastReport) saveJson(`qlx-profile-${lastReport.profile}-${lastReport.mode}.json`.replace(/[^\w.-]/g, '_'), lastReport);
-    } }, 'EXPORT REPORT');
-    const report = h('pre', { class: 'diag-profile-report', 'aria-live': 'polite' }, '');
-    const meta = h('div', { class: 'diag-note dim' });
-    host.append(h('div', { class: 'pad diag-profile' },
-      status,
-      panel('Native mode (qlx-profile)',
-        text('Read-only Rust report for a selected fixture mode. Does not edit the show or write sACN.', 'dim m'),
-        h('div', { class: 'row diag-profile-pick' },
-          h('label', {}, 'PROFILE', profileSel),
-          h('label', {}, 'MODE', modeSel),
-          inspectBtn, exportBtn),
-        meta,
-        report)));
-
-    let catalog = [];
-    const fillModes = () => {
-      const entry = catalog.find(item => item.id === profileSel.value);
-      const modes = entry?.modes || [];
-      modeSel.replaceChildren(...(modes.length ? modes : ['']).map(mode => h('option', { value: mode }, mode || 'NONE')));
-      modeSel.disabled = !modes.length;
-      inspectBtn.disabled = !modes.length;
-    };
-    profileSel.addEventListener('change', fillModes);
-    inspectBtn.addEventListener('click', async () => {
-      inspectBtn.disabled = true;
-      exportBtn.disabled = true;
-      lastReport = null;
-      status.textContent = 'RUNNING QLX-PROFILE…';
-      report.textContent = '';
-      try {
-        const q = new URLSearchParams({ profile: profileSel.value, mode: modeSel.value });
-        const data = await Q.call('GET', `/api/native/profile/inspect?${q}`);
-        if (!data?.ok) {
-          status.textContent = data?.message || 'INSPECT FAILED';
-          meta.textContent = data?.bin ? `BIN ${data.bin}` : '';
-          report.textContent = data?.stderr || '';
-          return;
-        }
-        status.textContent = data.issues ? `REPORT WITH ${data.issues} ISSUE${data.issues === 1 ? '' : 'S'} (EXIT ${data.exitCode})` : `CLEAN REPORT (EXIT ${data.exitCode})`;
-        meta.textContent = `${String(data.profile).toUpperCase()} / ${String(data.mode).toUpperCase()} · ${data.bin}`;
-        report.textContent = JSON.stringify(data.report, null, 2);
-        lastReport = { product: 'QLX', report: 'profile', exportedAt: new Date().toISOString(), profile: data.profile, mode: data.mode,
-          bin: data.bin, exitCode: data.exitCode, issues: data.issues, result: data.report };
-        exportBtn.disabled = false;
-      } catch (error) {
-        status.textContent = error?.message || 'INSPECT FAILED';
-      } finally {
-        inspectBtn.disabled = !modeSel.value;
-      }
-    });
-
-    Q.call('GET', '/api/native/profile').then(data => {
-      if (!data?.ok) {
-        status.textContent = data?.message || 'NATIVE PROFILE UNAVAILABLE';
-        return;
-      }
-      catalog = data.profiles || [];
-      if (!data.available) {
-        status.textContent = 'QLX-PROFILE NOT INSTALLED ON THIS HOST';
-        meta.textContent = 'Install ships /usr/local/bin/qlx-profile in the look-engine image, or set QLX_PROFILE_BIN.';
-        profileSel.replaceChildren(h('option', { value: '' }, 'NONE'));
-        fillModes();
-        return;
-      }
-      status.textContent = catalog.length ? 'SELECT A PROFILE AND MODE' : 'NO PROFILES IN THIS SHOW';
-      meta.textContent = `BIN ${data.bin}${data.showFile ? ` · SHOW ${data.showFile}` : ''} · READ ONLY`;
-      profileSel.replaceChildren(...(catalog.length ? catalog : [{ id: '', name: 'NONE' }]).map(item =>
-        h('option', { value: item.id }, item.id ? `${String(item.name || item.id).toUpperCase()} (${item.id})` : 'NONE')));
-      profileSel.disabled = !catalog.length;
-      fillModes();
-    }).catch(() => { status.textContent = 'NATIVE PROFILE UNAVAILABLE'; });
-  }
-
   let selectTabFn = null;
   Q.addPage('diagnostics', {
     mount(root) {
@@ -310,7 +221,6 @@
         if (announce) Q.feedback(`DIAGNOSTICS VIEW · ${label}`);
         if (id === 'overview') overview(body);
         else if (id === 'log') log(body);
-        else if (id === 'profile') profile(body);
         else body.append(h('div', { class: 'diag-sacn' },
           tools(exportLink('/api/diagnostics/export?part=sacn', 'EXPORT', 'Save the sACN output stats and monitor snapshot as JSON')),
           h('iframe', { class: 'diag-monitor', src: '/sacn?embed=1', title: 'sACN Monitor' })));

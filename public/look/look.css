@@ -300,6 +300,7 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .diag-profile .diag-profile-pick{align-items:end;flex-wrap:wrap;gap:10px;margin:10px 0}
 .diag-profile .diag-profile-pick label{display:flex;flex-direction:column;gap:4px;font:600 11px var(--mono);color:var(--dim)}
 .diag-profile .diag-profile-pick select{min-width:min(240px,100%);min-height:32px}
+.profile-report{width:min(860px,94vw)}
 .diag-profile-report{margin:0;padding:12px;background:var(--bg2,#0d1114);border:1px solid var(--ln);font:12px/1.45 var(--mono);white-space:pre-wrap;overflow:auto;max-height:min(70vh,720px)}
 @media(max-width:1100px){#panelclock{display:none}}
 /* Overflow page tabs collapse into VIEWS ▾ (shown via app.js when needed). */
@@ -1005,6 +1006,24 @@ table.t tr.refused td{color:#ff8a80}
 .pgrid .address[data-kind=conflict]::after,.patch-map .address[data-kind=conflict]::after{content:"!";position:absolute;inset:auto 2px 1px auto;font:9px var(--mono)}
 .pgrid .address[aria-pressed=true],.patch-map .address[aria-pressed=true]{border-color:var(--cell-pin);outline:1px solid var(--cell-pin);outline-offset:-2px;color:var(--cell-pin);z-index:1}
 .pgrid .address:focus-visible,.patch-map .address:focus-visible{outline:2px dashed var(--sel);outline-offset:-3px}
+/* Fixture blocks (AC, Dec 14): a fixture's footprint is one bar in its type's hue (--fx-h), stripe on top, no inner
+   borders; the first cell names the channel, the others the parameter on that address. */
+.patch-map .address.fx{justify-self:stretch;align-content:center;gap:1px;background:hsl(var(--fx-h) 26% 19%);border-color:hsl(var(--fx-h) 36% 36%);border-radius:0;color:var(--tx);box-shadow:inset 0 3px 0 hsl(var(--fx-h) 55% 52%)}
+.patch-map .address.fx:not(.fx-last):not(.fx-rowend){margin-right:-2px;border-right-color:transparent}
+.patch-map .address.fx:not(.fx-first):not(.fx-rowstart){border-left-color:transparent}
+.patch-map .address.fx-first{border-top-left-radius:3px;border-bottom-left-radius:3px}
+.patch-map .address.fx-last{border-top-right-radius:3px;border-bottom-right-radius:3px}
+.patch-map .address.fx .an{font-size:8px;font-weight:400;color:var(--dim);line-height:1}
+.patch-map .address.fx .ft{font-size:10px;line-height:1;color:hsl(var(--fx-h) 45% 78%)}
+.patch-map .address.fx .ft.id{color:var(--tx)}
+.patch-map .address.fx.span-pick{background:hsl(var(--fx-h) 38% 28%);border-color:hsl(var(--fx-h) 60% 62%)}
+.patch-map .address.fx.span-pick:not(.fx-last):not(.fx-rowend){border-right-color:transparent}
+.patch-map .address.fx.span-pick:not(.fx-first):not(.fx-rowstart){border-left-color:transparent}
+.patch-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px;font:700 10px/1.4 var(--mono);color:var(--tx)}
+.patch-legend .lg{white-space:nowrap}
+.patch-legend .lg i{display:inline-block;width:14px;height:10px;margin-right:6px;vertical-align:-1px;border-radius:2px;background:hsl(var(--fx-h) 55% 52%)}
+.patch-map .address.fx[aria-pressed=true]{border-color:var(--cell-pin)}
+#patchtab tr[style] td:first-child{box-shadow:inset 3px 0 0 hsl(var(--fx-h) 55% 52%)}
 .panel.spacewash{background:hsl(var(--sh) 12% 10%);box-shadow:inset 3px 0 0 hsl(var(--sh) 20% 36%)}
 @media (max-width:900px){.patchwork{grid-template-columns:1fr;overflow:auto}.patchscroll,#pform{overflow:visible}}
 .catchbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:8px 12px;border:1px solid var(--ln);border-radius:6px;background:var(--p1);font:600 12px var(--mono)}
@@ -1634,6 +1653,10 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .saveas .saveas-dest{word-break:break-all;margin:2px 0 6px}
 .saveas .saveas-dest .sel{user-select:all}
 .saveas .saveas-where{flex-wrap:wrap}
+.saveas .saveas-info{margin:6px 0 2px}
+.saveas .saveas-info>summary{cursor:pointer}
+.saveas .showinfo-form,.showinfo-dlg .showinfo-form{grid-template-columns:110px 1fr;margin-top:6px}
+.showinfo-dlg{min-width:min(520px,92vw)}
 .saveas input+.seg,.saveas .seg+input{margin-top:6px}
 
 /* ---------- output state bar (app.js renderStateBar, src/look/output-state.js) ----------

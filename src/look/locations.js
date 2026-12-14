@@ -31,6 +31,9 @@
 //       { "id": "team-drive", "kind": "gdrive", "keyFile": "C:\\QLX-keys\\qlx-drive.json", "folderId": "…" },
 //       { "id": "onedrive", "kind": "onedrive", "clientId": "…", "tenant": "common" },
 //       { "id": "dropbox", "kind": "dropbox", "appKey": "…" } ] }
+// localFolder: where SAVE AS > THIS COMPUTER > FOLDER starts on this machine (a full path, or QLX_LOCAL_FOLDER;
+// default: the user's Documents). A company's own path (C:\<company>\QLX) goes here, never in the repo.
+// autosave: a location id (or QLX_AUTOSAVE_LOCATION); every change is also written there as "<show> (autosave)".
 // syncFolder: the folder QLX uses inside each sync client's folder found here (default "QLX"; "a/b" or "a\\b" for
 // a nested one), or QLX_SYNC_FOLDER. It has to be inside the sync client's folder: only that is uploaded.
 // probe: the location exists only while that answers (tcp://host:port, dns:host, or an http(s) URL: any HTTP status
@@ -89,7 +92,15 @@ export function locationsConfig({ env = process.env, dir = null } = {}) {
   const wantSub = conf.syncFolder ?? env.QLX_SYNC_FOLDER ?? null;
   if (wantSub != null && !syncFolderParts(wantSub)) problems.push(`syncFolder ${JSON.stringify(wantSub)}: 1 to 4 folder names, no drive or ..`);
   const syncFolder = wantSub != null && syncFolderParts(wantSub) ? String(wantSub).trim() : SYNC_FOLDER_DEFAULT;
-  return { file, locations: out, detect: !!detect, syncFolder, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
+  // localFolder: where SAVE AS > THIS COMPUTER > FOLDER starts on this machine (a full path; default: Documents).
+  const wantLocal = conf.localFolder ?? env.QLX_LOCAL_FOLDER ?? null;
+  if (wantLocal != null && !localFolderOk(wantLocal)) problems.push(`localFolder ${JSON.stringify(wantLocal)}: a full folder path`);
+  const localFolder = wantLocal != null && localFolderOk(wantLocal) ? String(wantLocal).trim() : null;
+  // autosave: a location id; every change is also written there as "<show> (autosave).qlx.json".
+  const wantAuto = conf.autosave ?? env.QLX_AUTOSAVE_LOCATION ?? null;
+  const autosave = wantAuto != null && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(String(wantAuto).toLowerCase()) ? String(wantAuto).toLowerCase() : null;
+  if (wantAuto != null && !autosave) problems.push(`autosave ${JSON.stringify(wantAuto)}: a location id`);
+  return { file, locations: out, detect: !!detect, syncFolder, localFolder, autosave, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
 }
 
 // ---- the app's own sign-in clients (a build's, never the repo's) ----
@@ -117,6 +128,13 @@ export function builtinClients({ env = process.env, root = APP_ROOT, warn = () =
 // ---- desktop sync folders on this computer ----
 
 export const SYNC_FOLDER_DEFAULT = 'QLX';
+// A full folder path on this machine (Windows C:\… or \\server\share\…, or /… elsewhere), no .. parts.
+export function localFolderOk(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s || s.length > 260 || /[\u0000-\u001f<>"|?*]/.test(s.replace(/^[a-z]:/i, ''))) return false;
+  if (!(/^[a-z]:[\\/]/i.test(s) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(s) || s.startsWith('/'))) return false;
+  return !s.split(/[\\/]+/).some(x => x === '..');
+}
 // The folder inside each sync root: 1 to 4 names, / or \ between them, no drive, no .. , nothing Windows refuses.
 // Returns the names, or null when the text can't be used.
 export function syncFolderParts(raw) {
@@ -619,6 +637,8 @@ export class Locations {
     const configured = c.locations.map(L => this.make(L)).filter(Boolean);
     const taken = new Set(configured.map(x => x.id));
     this.syncFolder = c.syncFolder;
+    this.localFolder = c.localFolder;
+    this.autosave = c.autosave;
     const found = c.detect && this.detectFn ? this.detectFn({ env: this.env, sub: c.syncFolder }).filter(L => !taken.has(L.id)).map(L => this.make(L)).filter(Boolean) : [];
     this.items = [...configured, ...found];
     this.problems = c.problems;
@@ -724,6 +744,8 @@ export class Locations {
     return { file, detect: j.detect ?? (this.env.QLX_LOCATIONS_DETECT ? this.env.QLX_LOCATIONS_DETECT !== '0' : true), kinds: FIELDS,
       builtin: Object.fromEntries(Object.keys(this.builtin || {}).map(k => [k, true])),
       syncFolder: this.syncFolder || SYNC_FOLDER_DEFAULT, syncFolderDefault: SYNC_FOLDER_DEFAULT, syncFolderFromEnv: j.syncFolder == null && !!this.env.QLX_SYNC_FOLDER,
+      localFolder: this.localFolder || null, localFolderFromEnv: j.localFolder == null && !!this.env.QLX_LOCAL_FOLDER,
+      autosave: this.autosave || null, autosaveFromEnv: j.autosave == null && !!this.env.QLX_AUTOSAVE_LOCATION,
       locations: j.locations.filter(L => L && typeof L === 'object').map(L => ({ ...mask(L), secretSet: set(L) })),
       fromEnv: this.items.filter(x => !x.sync && !fileIds.has(x.id)).map(x => ({ id: x.id, kind: x.kind, label: x.label })),
       detected: this.detectFn ? this.detectFn({ env: this.env, sub: this.syncFolder }).map(L => ({ id: L.id, sync: L.sync, label: L.label, path: L.path })) : [] };
@@ -746,7 +768,7 @@ export class Locations {
     delete L.id;
     return L;
   }
-  editConfig({ op, loc, id, detect, syncFolder } = {}) {
+  editConfig({ op, loc, id, detect, syncFolder, localFolder, autosave } = {}) {
     const { j } = this.readConfig();
     const idx = i => j.locations.findIndex(L => String(L?.id || '').toLowerCase() === i);
     if (op === 'detect') { j.detect = !!detect; this.writeConfig(j); return { ok: true }; }
@@ -759,9 +781,28 @@ export class Locations {
       this.writeConfig(j);
       return { ok: true, syncFolder: this.syncFolder };
     }
+    // SAVE AS > THIS COMPUTER > FOLDER's starting folder on this machine. Blank: Documents again (key removed).
+    if (op === 'localFolder') {
+      const v = String(localFolder ?? '').trim();
+      if (!v) delete j.localFolder;
+      else if (!localFolderOk(v)) throw err('LOCAL FOLDER: A FULL FOLDER PATH', 'BAD_FOLDER');
+      else j.localFolder = v;
+      this.writeConfig(j);
+      return { ok: true, localFolder: this.localFolder };
+    }
+    // AUTOSAVE ALSO TO: one location (any kind), or blank for none.
+    if (op === 'autosave') {
+      const v = String(autosave ?? '').trim().toLowerCase();
+      if (!v) delete j.autosave;
+      else if (!this.get(v)) throw err('NO SUCH LOCATION');
+      else j.autosave = v;
+      this.writeConfig(j);
+      return { ok: true, autosave: this.autosave };
+    }
     if (op === 'remove') {
       const i = idx(String(id || '')); if (i < 0) throw err('NO SUCH LOCATION');
       const x = this.get(j.locations[i].id); if (x?.backend.disconnect) x.backend.disconnect();
+      if (j.autosave === String(j.locations[i].id).toLowerCase()) delete j.autosave;
       j.locations.splice(i, 1); this.writeConfig(j); return { ok: true, id };
     }
     if (op === 'add' || op === 'edit') {

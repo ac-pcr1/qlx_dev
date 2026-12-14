@@ -39,6 +39,8 @@ registration. Headless or hosted installs (Docker, a cloud host): use the API ki
 {
   "detect": true,
   "syncFolder": "QLX",
+  "localFolder": "D:\\Shows\\QLX",
+  "autosave": "share",
   "locations": [
     { "id": "share", "kind": "folder", "label": "SHOW SHARE", "path": "\\\\fileserver\\lighting\\qlx" },
     { "id": "minio", "kind": "s3", "label": "BACKUP", "bucket": "qlx", "prefix": "shows", "endpoint": "http://nas:9000",
@@ -59,6 +61,14 @@ registration. Headless or hosted installs (Docker, a cloud host): use the API ki
 - `syncFolder`: the folder QLX uses inside each sync folder found (default `QLX`). One to four names separated by `\`
   or `/` (`Apps\QLX`), never a drive or `..`: it is always inside the sync client's own folder, because only that
   folder is uploaded. `QLX_SYNC_FOLDER` sets it too; `locations.json` wins. SETUP > LOCATIONS > CHANGE… edits it.
+- `localFolder`: where SAVE AS > THIS COMPUTER > FOLDER starts on this machine (a full path; default the user's
+  Documents). A company folder such as `C:\<company>\QLX` goes here (or `QLX_LOCAL_FOLDER`), not in the repo.
+  STORAGE > ON THIS MACHINE > LOCAL FOLDER > CHANGE… edits it. A sync client's own folder keeps its own name
+  (`OneDrive - <organization>`); QLX only picks the folder inside it (`syncFolder`).
+- `autosave`: a location id. Every change is also written there, a few seconds after the last one, as
+  `<show> (autosave).qlx.json` (replaced each time). Any kind: a sync folder, a network folder, S3, Google Drive,
+  OneDrive, Dropbox. STORAGE > AUTOSAVE ALSO TO picks it; TOOLS > SHOW FILE shows the last write or the error.
+  `QLX_AUTOSAVE_LOCATION` sets it too.
 - `POST /api/locations/reload` (Setup PIN) reads the config again without a restart.
 
 Sync folders found: Google Drive for desktop (`G:\My Drive`, macOS `~/Library/CloudStorage/GoogleDrive-*/My Drive`),
