@@ -103,6 +103,6 @@ test('TEST FAILOVER: SETUP > PAIR wiring', async () => {
   const src = fs.readFileSync('public/look/pair.js', 'utf8');
   assert.match(src, /\/api\/pair\/failtest/);
   assert.match(src, /TEST FAILOVER/);
-  assert.match(src, /if \(!p\.paired\) return null;/, 'only on a paired copy');
+  assert.match(src, /if \(!p\.paired\) return liveWaiting\(\);/, 'live test only on a paired copy; unpaired says when');
   assert.match(src, /ON AIR/);
 });

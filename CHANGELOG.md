@@ -2,6 +2,13 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
+## Unreleased
+- FAILOVER > PAIR SETUP: TEST LINK and SAVE · START PAIR update as the peer address and key are typed or pasted
+  (before, they stayed grey until the page redrew), and a note beside them says what is still needed (peer address,
+  pair key, key format). The header reads KEY NOT SAVED for a key typed but not yet saved.
+- FAILOVER TEST: on an unpaired copy, TEST FAILOVER shows greyed with NOT AVAILABLE · NOT PAIRED and when it becomes
+  available.
+
 ## 0.6.0 (2026-12-14)
 - SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
 - SHOW INFO (show name, show type, venue, site, note, notes) moves into the save: SAVE AS shows it under SHOW INFO

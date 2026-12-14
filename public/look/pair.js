@@ -6,6 +6,7 @@
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
   let rootEl = null, statEl = null, liveEl = null, info = null, draft = null, test = null, busy = false, advOpen = null, sim = null, holdS = 10;
+  const KEY_OK = /^[A-Za-z0-9_-]{16,128}$/; // as src/look/pair.js
   const shortId = v => (v ? String(v).slice(0, 8).toUpperCase() : '—');
 
   const roleText = r => ({ leader: 'PRIMARY', follower: 'SECONDARY', syncing: 'SYNCING' }[r] || '—');
@@ -99,9 +100,9 @@
   function advanced() {
     const L = info?.limits || {}, c = info?.config || {};
     const peer = h('input', { class: 'm', value: draft.peer, placeholder: 'HOST[:PORT]', style: { width: '24ch' } });
-    peer.oninput = () => { draft.peer = peer.value.trim(); test = null; };
+    peer.oninput = () => { draft.peer = peer.value.trim(); test = null; refresh(); };
     const key = h('input', { class: 'm', value: draft.key, placeholder: 'PASTE FROM THE OTHER COPY', autocomplete: 'off', spellcheck: false, style: { width: '30ch' } });
-    key.oninput = () => { draft.key = key.value.trim(); test = null; };
+    key.oninput = () => { draft.key = key.value.trim(); test = null; refresh(); };
     const newKey = async () => {
       if (draft.key && !await Q.confirm('REPLACE PAIR KEY? THE OTHER COPY NEEDS THE NEW ONE.', 'NEW KEY', true)) return;
       const r = await Q.call('POST', '/api/pair/newkey', {});
@@ -130,8 +131,26 @@
       `PEER ${test.node} · ${U(test.host || '?')} · ID ${shortId(test.instance)} · SHOW ${U(test.show || '—')} · THIS COPY ${U(info?.self?.host || '?')} · ID ${shortId(info?.self?.instance)}`) : null;
     const maxOff = info?.plan?.maxOffset;
     const ro = !!info?.fromCli;
+    // What SAVE and TEST LINK still need, said beside them and updated as the fields are typed or pasted into
+    // (AC, Dec 14: a pasted key and a blank peer address left both buttons grey with no reason given).
+    const missing = () => [
+      !draft.peer ? 'PEER ADDRESS (THE OTHER COPY’S IP)' : null,
+      !draft.key ? 'PAIR KEY' : !KEY_OK.test(draft.key) ? 'PAIR KEY: 16-128 CHARACTERS, A-Z 0-9 _ -' : null,
+    ].filter(Boolean);
+    const summary = h('summary', { class: 'hd' });
+    const testBtn = h('button', { onclick: run }, 'TEST LINK');
+    const saveBtn = h('button', { class: 'on', onclick: save }, info?.paired ? 'SAVE · RESTART PAIR' : 'SAVE · START PAIR');
+    const need = h('span', { class: 'warn m' });
+    const refresh = () => {
+      const m = missing();
+      testBtn.disabled = busy || m.length > 0;
+      saveBtn.disabled = busy || ro || m.length > 0;
+      need.replaceChildren(!ro && m.length ? `NEEDS ${m.join(' · ')}` : '');
+      summary.replaceChildren(`ADVANCED · PAIR SETUP${c.keySet ? '' : draft.key ? ' · KEY NOT SAVED' : ' · KEY NOT SET'}`);
+    };
+    refresh();
     const d = h('details', { open: advOpen, style: { marginTop: '16px' } },
-      h('summary', { class: 'hd' }, `ADVANCED · PAIR SETUP${c.keySet ? '' : ' · KEY NOT SET'}`),
+      summary,
       ro ? h('p', { class: 'warn m' }, 'SET BY --node / --peer ON THE COMMAND LINE: READ ONLY') : null,
       field('THIS COPY', h('div', { class: 'seg' }, [['A', 'A · STARTS PRIMARY'], ['B', 'B · STARTS SECONDARY']].map(([v, l]) =>
         h('button', { class: draft.node === v ? 'sel' : '', onclick: () => { draft.node = v; draw(); } }, l)))),
@@ -144,9 +163,10 @@
       field('POLL', numIn('pollMs', L.pollMs), `MS · UNDER ⅓ FAILOVER · DEFAULT ${info?.defaults?.pollMs}`),
       field('STANDBY sACN', numIn('priorityOffset', L.priorityOffset), `BELOW SHOW · DEFAULT ${info?.defaults?.priorityOffset}${maxOff != null ? ` · MAX ${maxOff} TO STAY ABOVE ${info?.output?.other?.name || 'OTHER'}` : ''}`),
       h('div', { class: 'row', style: { gap: '8px', marginTop: '10px', alignItems: 'center', flexWrap: 'wrap' } },
-        h('button', { disabled: busy || !draft.peer || !draft.key, onclick: run }, 'TEST LINK'),
-        h('button', { class: 'on', disabled: busy || ro || !draft.peer || !draft.key, onclick: save }, info?.paired ? 'SAVE · RESTART PAIR' : 'SAVE · START PAIR'),
+        testBtn,
+        saveBtn,
         info?.config?.enabled ? h('button', { class: 'danger', disabled: busy || ro, onclick: unpair }, 'UNPAIR') : null,
+        need,
         res),
       ident,
       h('p', { class: 'dim m' }, 'SAME KEY ON BOTH COPIES. A SECONDARY TAKES THE PRIMARY’S SHOW; ITS OWN GOES TO HISTORY.'));
@@ -201,9 +221,15 @@
         h('span', { class: why && why !== 'RUNNING' ? 'warn m' : 'dim m' }, why && why !== 'RUNNING' ? `NOT AVAILABLE · ${why}` : 'REAL HANDOVER WITH OUTPUT ON, THEN BACK. TIMES AND LEVELS LOGGED.')),
       rows.length ? h('table', { class: 't', style: { marginTop: '6px' } }, rows.map(([k, v, c]) => h('tr', {}, h('th', {}, k), h('td', { class: 'm ' + c }, v)))) : null);
   }
+  // Unpaired: TEST FAILOVER is shown greyed with when it becomes available, so it is not a missing feature.
+  function liveWaiting() {
+    return h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '12px' } },
+      h('button', { class: 'danger', disabled: true }, 'TEST FAILOVER'),
+      h('span', { class: 'warn m' }, 'NOT AVAILABLE · NOT PAIRED. SAVE · START PAIR ON BOTH COPIES; AVAILABLE ONCE THE OTHER COPY ANSWERS.'));
+  }
   function liveBlock() {
     const p = Q.state?.pair || info || {};
-    if (!p.paired) return null;
+    if (!p.paired) return liveWaiting();
     const hold = h('input', { class: 'm', type: 'number', min: 3, max: 120, value: holdS, style: { width: '7ch' } });
     hold.oninput = () => { holdS = hold.value === '' ? 10 : Number(hold.value); };
     Q.dragNum?.(hold, { min: 3, max: 120, step: 1 });

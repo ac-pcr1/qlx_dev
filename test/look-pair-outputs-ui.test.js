@@ -73,6 +73,38 @@ test('SETUP > PAIR unpaired: plain status on top, key setup open under ADVANCED'
   } finally { await s.close(); }
 });
 
+test('SETUP > PAIR: SAVE says what is missing and updates as fields are typed; TEST FAILOVER says when', async () => {
+  const { s, Q } = await server();
+  try {
+    loadPanel('public/look/pair.js', Q);
+    const root = el('div');
+    await Q.pages.pair.mount(root);
+    const find = (n, f) => { if (n && typeof n === 'object') { if (f(n)) return n; for (const k of n.kids) { const r = find(k, f); if (r) return r; } } return null; };
+    const btn = label => buttons(root).find(b => text(b) === label);
+    assert.match(text(root), /NEEDS PEER ADDRESS .* · PAIR KEY/);
+    assert.match(text(root), /ADVANCED · PAIR SETUP · KEY NOT SET/);
+    assert.equal(btn('SAVE · START PAIR').disabled, true);
+    const tf = btn('TEST FAILOVER');
+    assert.ok(tf && tf.attrs.disabled, 'TEST FAILOVER shown, greyed, while unpaired');
+    assert.match(text(root), /NOT AVAILABLE · NOT PAIRED/);
+    // Paste a key (no redraw): the summary and the note follow at once.
+    const key = find(root, n => n.tag === 'input' && n.attrs.placeholder === 'PASTE FROM THE OTHER COPY');
+    key.value = 'k'.repeat(24); key.oninput();
+    assert.match(text(root), /KEY NOT SAVED/);
+    assert.match(text(root), /NEEDS PEER ADDRESS/);
+    assert.doesNotMatch(text(root), /· PAIR KEY/);
+    assert.equal(btn('SAVE · START PAIR').disabled, true);
+    const peer = find(root, n => n.tag === 'input' && n.attrs.placeholder === 'HOST[:PORT]');
+    peer.value = '192.0.2.10'; peer.oninput();
+    assert.doesNotMatch(text(root), /NEEDS/);
+    assert.equal(btn('SAVE · START PAIR').disabled, false);
+    assert.equal(btn('TEST LINK').disabled, false);
+    key.value = 'short'; key.oninput();
+    assert.match(text(root), /NEEDS PAIR KEY: 16-128 CHARACTERS/);
+    assert.equal(btn('SAVE · START PAIR').disabled, true);
+  } finally { await s.close(); }
+});
+
 test('SETUP > OUTPUTS: priority table, other console warning, KILL fold, kill and release', async () => {
   const { s, Q, raw } = await server();
   try {
