@@ -97,6 +97,7 @@ export function linkError(e) {
   if (/answered 404/.test(s)) return 'NOT A QLX LOOK SERVER';
   if (/answered \d+/.test(s)) return s.toUpperCase();
   if (/Both copies are set as node/.test(s)) return 'BOTH COPIES ARE NODE ' + (s.match(/node (\w)/)?.[1] || '?');
+  if (/peer address is this copy/i.test(s)) return 'PEER IS THIS COPY';
   if (/station/.test(s)) return 'PEER IS IN ANOTHER PAIR';
   if (/abort|timeout|timed out/i.test(s)) return 'NO ANSWER';
   if (/ECONNREFUSED|fetch failed|ENOTFOUND|EHOSTUNREACH|ENETUNREACH/i.test(s)) return 'NO ANSWER';
@@ -104,7 +105,8 @@ export function linkError(e) {
 }
 
 // Ask a peer who it is (TEST). Never throws.
-export async function helloPeer(url, key, { from = null, fetchImpl = fetch, timeoutMs = 1500 } = {}) {
+// self: this copy's instance id; a peer that answers with it is this copy (its own address), not a peer.
+export async function helloPeer(url, key, { from = null, self = null, fetchImpl = fetch, timeoutMs = 1500 } = {}) {
   const t0 = Date.now();
   try {
     const r = await fetchImpl(`${url}/api/peer/hello`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-pair': key || '' }, body: JSON.stringify({ from }), signal: AbortSignal.timeout(timeoutMs) });
@@ -112,6 +114,7 @@ export async function helloPeer(url, key, { from = null, fetchImpl = fetch, time
     let body = null;
     try { body = await r.json(); } catch {}
     if (r.status === 404 || !body) return { ok: false, rttMs, message: 'NOT A QLX LOOK SERVER' };
+    if (self && body.instance === self) return { ok: false, reachable: true, self: true, rttMs, message: 'PEER IS THIS COPY' };
     if (r.status === 403) return { ok: false, reachable: true, rttMs, ...(body.version ? { version: body.version } : {}), message: body.paired === false ? 'PEER NOT PAIRED YET' : 'PAIR KEY MISMATCH' };
     if (!r.ok || body.ok === false) return { ok: false, rttMs, message: (body.message || `HTTP ${r.status}`).toUpperCase() };
     return { ok: true, rttMs, ...body };
@@ -162,7 +165,7 @@ export class LookPair {
       persist: () => {},   // replaceDoc already saved the show file
     };
     this.node = new PeerNode({
-      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs,
+      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs, instance: deps.instance,
       exec: env => deps.rawExec(env.cmd, { input: env.input ?? null, by: env.by ?? null, setup: !!env.setup }),
       keyOf: env => env.key || `${env.cmd?.op}|${JSON.stringify(env.cmd)}`,
       settings: { pollMs: this.cfg.pollMs, failoverMs: this.cfg.failoverMs },
@@ -182,9 +185,16 @@ export class LookPair {
 
   // A command from this copy's panel, CLI, deck, kiosk or inputs. Leader: runs here. Otherwise: sent to the
   // leader (or, for a broadcast input both copies get, held until the leader is seen to run it). Synchronous.
+  // With no leader answering (still syncing, or the peer is down too) a command from here is refused, never
+  // reported as sent: it would wait for a leader that may never come (AC, Dec 13: CLEAR "SENT TO LEADER", not run).
   submit(cmd, o = {}, key = null) {
     const env = { cmd, input: o.input ?? null, by: o.by ?? null, setup: !!o.setup, ...(key ? { broadcast: true, key } : {}) };
     if (this.leading) return this.node.runLocal(env);
+    if (!key && !this.leaderLetter) {
+      const message = 'NO LEADER · NOT RUN';
+      this.deps.engine._log({ at: this.deps.engine.now(), input: o.input ?? `${cmd?.op ?? '?'}`, by: o.by ?? cmd?.by ?? 'api', cmd, ok: false, message });
+      return { ok: false, message };
+    }
     this.node.submit(env).catch(() => {});
     const to = this.leaderLetter || 'LEADER';
     const message = key ? `HELD FOR ${to}` : `SENT TO ${to}`;

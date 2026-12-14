@@ -149,6 +149,60 @@ test('pair: --node/--peer/--pair-key start a copy paired, read-only in SETUP > P
   } finally { await s.close(); }
 });
 
+// AC, Dec 13: a copy paired with its own address stayed SYNC forever (it answered its own polls, so it never timed
+// out, and both ends were node A, so neither led). Every command went to "the leader", which was itself, and was
+// never run: CLEAR and RELEASE did nothing and the programmer came back after a restart.
+const freePort = async () => { const net = await import('node:net'); return new Promise(ok => { const srv = net.createServer().listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => ok(p)); }); }); };
+const progCount = s => s.engine.status().interview.programmer;
+
+test('pair: a peer address that is this copy is refused in SETUP > PAIR and TEST', async () => {
+  const A = await copy('self');
+  try {
+    const key = (await A.call('/api/pair/newkey', {}, A.pin)).key;
+    const t = await A.call('/api/pair/test', { peer: A.addr, key, node: 'A' }, A.pin);
+    assert.equal(t.ok, false); assert.equal(t.message, 'PEER IS THIS COPY');
+    const r = await A.call('/api/pair', { set: { enabled: true, node: 'A', peer: A.addr, key } }, A.pin);
+    assert.equal(r.ok, false); assert.equal(r.message, 'PEER IS THIS COPY');
+    assert.equal(A.s.pairStatus().paired, false);
+  } finally { await A.s.close(); }
+});
+
+test('pair: a copy already paired with itself leads, says why, and CLEAR sticks across a restart', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-self-'));
+  const show = path.join(dir, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  const port = await freePort();
+  fs.writeFileSync(path.join(dir, 'show.pair.json'), JSON.stringify({ enabled: true, node: 'A', peer: `127.0.0.1:${port}`, key: 'k'.repeat(24) }));
+  const start = () => startLookServer({ show, port, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
+  let s = await start();
+  try {
+    assert.ok(await until(() => s.pairStatus().role === 'leader', 6000), 'leads instead of syncing with itself');
+    assert.equal(s.pairStatus().peer.ok, false);
+    assert.equal(s.pairStatus().peer.error, 'PEER IS THIS COPY');
+    assert.equal(s.engine.exec({ op: 'set', space: 'interview', layer: 'programmer', targets: ['fix:key-l', 'fix:fill'], values: { intensity: 99 } }).ok, true);
+    assert.equal(progCount(s), 2);
+    const r = await (await fetch(`http://127.0.0.1:${port}/api/cmd`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 't', mode: 'edit', space: 'interview', line: 'CLEAR' }) })).json();
+    assert.equal(r.ok, true); assert.equal(r.message, 'CLEARED PROGRAMMER');
+    assert.equal(progCount(s), 0);
+    await s.close();
+    s = await start();
+    assert.equal(progCount(s), 0, 'still clear after a restart');
+  } finally { await s.close(); }
+});
+
+test('pair: with no leader answering, a command is refused, not reported as sent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-noleader-'));
+  const show = path.join(dir, 'show.qlx.json');
+  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false,
+    node: 'b', peer: '127.0.0.1:9', pairKey: 'k'.repeat(24) });
+  try {
+    assert.equal(s.pairStatus().role, 'syncing');
+    const r = s.engine.exec({ op: 'clear', space: 'interview', layer: 'programmer' });
+    assert.equal(r.ok, false); assert.equal(r.message, 'NO LEADER · NOT RUN');
+  } finally { await s.close(); }
+});
+
 test('pair: Companion presses on either copy run on the leader; HAND OVER key needs two presses; PAIR key', async () => {
   const deck = doc => { doc.decks = { pcr: { name: 'PCR', model: 'mk2', pages: [{ name: 'P1', keys: { 0: { do: 'look', id: 'day' }, 1: { do: 'look', id: 'night' }, 2: { do: 'handover' }, 3: { do: 'pair' } } }] } }; };
   const A = await copy('ca', deck), B = await copy('cb', deck);

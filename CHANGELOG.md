@@ -3,6 +3,15 @@
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
 ## Unreleased
+- Pair: a peer address that reaches this copy is refused in SETUP > PAIR (SAVE and TEST: PEER IS THIS COPY). A copy
+  already paired with itself, or with a copy that has the same letter, no longer waits on it in SYNC: it leads after
+  the startup grace and shows the error. Before, every command was reported SENT TO LEADER and never ran, so CLEAR and
+  RELEASE did nothing and the programmer came back after a restart.
+- Pair: with no leader answering, a command from this copy is refused (NO LEADER · NOT RUN) instead of SENT TO LEADER.
+- sACN out holds until the pair has started, so a copy that starts paired puts nothing on the wire while it syncs.
+- CLEAR [PROGRAMMER | MANUAL] ALL empties the layer in every space. CLEAR in one space names what is left in others.
+  The PROG chip x sends CLEAR PROGRAMMER ALL; the PROGRAMMER page's CLEAR PROG sends CLEAR PROGRAMMER in every mode and
+  offers CLEAR ALL SPACES when other spaces hold programmer channels. The PROG chip says LIVE only while this copy sends.
 - Pair (milestone 5): Companion exports from a paired copy reach whichever copy leads. The tally trigger polls A and B
   once a second and sets `qlx_url` (leader that answers, else any copy that answers); key URLs are
   `$(custom:qlx_url)/api/…`; addresses in `qlx_a_url` / `qlx_b_url`. `… · THIS COPY ONLY` (`&pair=0`) writes the

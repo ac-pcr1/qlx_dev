@@ -544,8 +544,9 @@ export function parse(line, ctx, show) {
       next();
       let l = layer;
       if (pw() === 'MANUAL' || pw() === 'PROGRAMMER') l = next().toLowerCase();
+      const all = pw() === 'ALL' ? (next(), true) : false;
       done();
-      return out([{ op: 'clear', space, layer: l }]);
+      return out([{ op: 'clear', space: all ? 'all' : space, layer: l }]);
     }
     if (w === 'DELETE') {
       next();
