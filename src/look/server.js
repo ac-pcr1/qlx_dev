@@ -1478,7 +1478,7 @@ export async function startLookServer(opts = {}) {
       };
     },
     // sACN monitor: sources, universes, sync, and one universe's merged slots (?universe=n). Read-only, no PIN.
-    'GET /api/sacn': q => (mon ? { ok: true, ...mon.snapshot({ universe: q.get('universe') ? +q.get('universe') : null }) } : { ok: false, message: 'SACN MONITOR OFF' }),
+    'GET /api/sacn': q => (mon ? { ok: true, ...mon.snapshot({ universe: q.get('universe') ? +q.get('universe') : null, mini: q.get('mini') === '1' }) } : { ok: false, message: 'SACN MONITOR OFF' }),
     'POST /api/sacn/watch': (q, b) => {
       if (!mon) return { ok: false, message: 'SACN MONITOR OFF' };
       const u = +b.universe;
@@ -1778,7 +1778,7 @@ export async function startLookServer(opts = {}) {
       if (m?.type === 'levels') c.opts.levels = Array.isArray(m.spaces) && m.spaces.length
         ? { spaces: m.spaces.map(String).slice(0, 50), stage: !!m.stage, programmer: m.programmer === true } : null;
       // { type: 'sacn', on: true, universe: n|null } to get the monitor's snapshot four times a second.
-      if (m?.type === 'sacn') c.opts.sacn = m.on === false || !mon ? null : { universe: Number.isInteger(+m.universe) && +m.universe > 0 ? +m.universe : null };
+      if (m?.type === 'sacn') c.opts.sacn = m.on === false || !mon ? null : { universe: Number.isInteger(+m.universe) && +m.universe > 0 ? +m.universe : null, mini: m.mini === true };
       // { type: 'show' }: the show summary and state now, for a client that cannot fetch /api/look (another origin).
       if (m?.type === 'show') { hub.send(c, { type: 'show', show: summary() }); hub.send(c, { type: 'state', state: runtimeState() }); }
       // { type: 'render', space, look }: a look's swatches without taking it (/api/preview over the socket). Read only.
@@ -1803,7 +1803,11 @@ export async function startLookServer(opts = {}) {
       lastSacn = now;
       const subs = [...hub.clients].filter(c => c.opts?.sacn);
       const snaps = new Map();
-      for (const c of subs) { const u = c.opts.sacn.universe; if (!snaps.has(u)) snaps.set(u, { type: 'sacn', ...mon.snapshot({ universe: u }) }); hub.send(c, snaps.get(u)); }
+      for (const c of subs) {
+        const { universe: u, mini } = c.opts.sacn, key = `${u}|${mini ? 1 : 0}`;
+        if (!snaps.has(key)) snaps.set(key, { type: 'sacn', ...mon.snapshot({ universe: u, mini }) });
+        hub.send(c, snaps.get(key));
+      }
     }
     if (now - lastLevels >= 100) {
       lastLevels = now;

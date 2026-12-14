@@ -10,6 +10,8 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
   field reads FILE NAME.
 - PROFILE REPORT (read-only qlx-profile report for a fixture mode) moves from DIAGNOSTICS > PROFILE to PATCH: PROFILE
   REPORT… in NATIVE PATCH REVIEW opens it with that profile and mode picked. DIAGNOSTICS keeps OVERVIEW, sACN, TRIGGER LOG.
+- sACN page (and DIAGNOSTICS > sACN): each universe in the list shows a mini level map (all 512 addresses, merged as
+  the full grid shows them). Click the row for the full grid. `GET /api/sacn?mini=1` carries the same levels.
 - Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
   this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
   TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.

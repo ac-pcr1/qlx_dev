@@ -196,8 +196,9 @@ export class SacnMonitor {
     return { sources: live.map(t => t.cid), levels, prio, winner };
   }
 
-  // A snapshot for the page: every source, every universe, and the selected universe's slots.
-  snapshot({ universe = null } = {}) {
+  // A snapshot for the page: every source, every universe, and the selected universe's slots. mini: each universe
+  // also carries its merged levels (512 bytes, base64) for the small level map in the universe list.
+  snapshot({ universe = null, mini = false } = {}) {
     this.prune();
     const now = this.now();
     const sources = [...this.sources.values()].map(s => ({
@@ -222,6 +223,7 @@ export class SacnMonitor {
         contention: live.filter(t => (t.priority ?? 0) === top).length > 1,
         pps: Math.round(ts.reduce((a, t) => a + t.rate.get(now), 0) * 10) / 10,
         discoveredBy: [...this.sources.values()].filter(s => s.discovered?.includes(u)).map(s => s.cid),
+        ...(mini ? { mini: live.length ? Buffer.from(this.merge(u).levels).toString('base64') : null } : {}),
       };
     });
     const syncs = [...this.syncs.values()].map(y => ({ address: y.address, sources: [...y.cids], pps: y.rate.get(now), packets: y.packets, ageMs: now - y.last }));
