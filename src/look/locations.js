@@ -44,6 +44,7 @@ import path from 'node:path';
 import net from 'node:net';
 import dns from 'node:dns/promises';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { S3Store, credentialChain } from './store.js';
 
 const KINDS = new Set(['folder', 's3', 'gdrive', 'onedrive', 'dropbox']);
@@ -89,6 +90,28 @@ export function locationsConfig({ env = process.env, dir = null } = {}) {
   if (wantSub != null && !syncFolderParts(wantSub)) problems.push(`syncFolder ${JSON.stringify(wantSub)}: 1 to 4 folder names, no drive or ..`);
   const syncFolder = wantSub != null && syncFolderParts(wantSub) ? String(wantSub).trim() : SYNC_FOLDER_DEFAULT;
   return { file, locations: out, detect: !!detect, syncFolder, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
+}
+
+// ---- the app's own sign-in clients (a build's, never the repo's) ----
+// So a person only presses CONNECT: QLX ships with its own Google OAuth client (TVs and Limited Input, drive.file).
+// Read from, first found: QLX_GDRIVE_CLIENT_ID + QLX_GDRIVE_CLIENT_SECRET; the file QLX_OAUTH_CLIENTS names; or
+// config/oauth-clients.json in the app folder ({ "gdrive": { "clientId": "…", "clientSecret": "…" } }), which the build
+// writes and git ignores. For an installed app Google does not treat the client secret as secret. A location's own
+// clientId (ADVANCED) wins over this. Never sent to a panel: the panel only learns that one exists.
+export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export function builtinClients({ env = process.env, root = APP_ROOT, warn = () => {} } = {}) {
+  const out = {};
+  const ok = c => c && typeof c.clientId === 'string' && c.clientId.trim() && typeof c.clientSecret === 'string' && c.clientSecret.trim();
+  if (env.QLX_GDRIVE_CLIENT_ID && env.QLX_GDRIVE_CLIENT_SECRET) out.gdrive = { clientId: env.QLX_GDRIVE_CLIENT_ID.trim(), clientSecret: env.QLX_GDRIVE_CLIENT_SECRET.trim(), from: 'env' };
+  const file = env.QLX_OAUTH_CLIENTS || (root ? path.join(root, 'config', 'oauth-clients.json') : null);
+  if (!out.gdrive && file && fs.existsSync(file)) {
+    try {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (ok(j.gdrive)) out.gdrive = { clientId: j.gdrive.clientId.trim(), clientSecret: j.gdrive.clientSecret.trim(), from: 'file' };
+      else if (j.gdrive) warn(`locations: ${path.basename(file)}: gdrive needs clientId and clientSecret`);
+    } catch (e) { warn(`locations: ${path.basename(file)}: ${e.message}`); }
+  }
+  return out;
 }
 
 // ---- desktop sync folders on this computer ----
@@ -342,6 +365,9 @@ class GoogleDriveBackend extends OAuthBackend {
     this.folderName = L.folder || 'QLX';
     // Service account: no sign-in, no token file; the access token lives in memory only.
     this.sa = L.keyFile ? { file: L.keyFile, folderId: L.folderId || null, scope: L.scope || 'https://www.googleapis.com/auth/drive' } : null;
+    // The location's own OAuth client, else the app's (builtinClients).
+    const app = !L.clientId && !this.sa ? o.builtin?.gdrive || null : null;
+    this.client = { id: L.clientId || app?.clientId || null, secret: L.clientId ? L.clientSecret || null : app?.clientSecret || null, builtin: !!app };
     if (this.sa) this.tokens = {};
     this.noSignin = !!this.sa;
   }
@@ -354,13 +380,13 @@ class GoogleDriveBackend extends OAuthBackend {
       try { this.saKey(); } catch (e) { return e.message; }
       return this.sa.folderId ? null : 'NO FOLDER ID';
     }
-    return !this.L.clientId ? 'NO CLIENT ID' : !this.L.clientSecret ? 'NO CLIENT SECRET' : null;
+    return !this.client.id ? 'NO CLIENT ID' : !this.client.secret ? 'NO CLIENT SECRET' : null;
   }
   connected() { return this.sa ? !this.missing() : super.connected(); }
-  authInfo() { return this.sa ? { connected: this.connected(), account: this.sa.key?.email || null, serviceAccount: true } : super.authInfo(); }
+  authInfo() { return this.sa ? { connected: this.connected(), account: this.sa.key?.email || null, serviceAccount: true } : { ...super.authInfo(), ...(this.client.builtin ? { builtinClient: true } : {}) }; }
   where() { return this.sa ? `Google Drive: folder ${this.sa.folderId || '?'} (service account)` : `Google Drive: My Drive/${this.folderName}`; }
   tokenUrl() { return this.sa && !this.L.authUrl ? (this.saKey().tokenUri || `${this.auth2}/token`) : `${this.auth2}/token`; }
-  refreshParams() { return { client_id: this.L.clientId, client_secret: this.L.clientSecret, refresh_token: this.tokens.refresh, grant_type: 'refresh_token' }; }
+  refreshParams() { return { client_id: this.client.id, client_secret: this.client.secret, refresh_token: this.tokens.refresh, grant_type: 'refresh_token' }; }
   async accessToken(force = false) {
     if (!this.sa) return super.accessToken(force);
     if (!force && this.tokens.access && this.tokens.expiresAt - Date.now() > 60_000) return this.tokens.access;
@@ -376,8 +402,8 @@ class GoogleDriveBackend extends OAuthBackend {
   q(o = {}) { return new URLSearchParams({ ...o, ...(this.sa ? { supportsAllDrives: 'true' } : {}) }); }
   connect() {
     if (this.sa) throw err('SERVICE ACCOUNT: NO SIGN-IN NEEDED');
-    return this.deviceStart(`${this.auth2}/device/code`, { client_id: this.L.clientId, scope: 'https://www.googleapis.com/auth/drive.file' },
-      { client_id: this.L.clientId, client_secret: this.L.clientSecret, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+    return this.deviceStart(`${this.auth2}/device/code`, { client_id: this.client.id, scope: 'https://www.googleapis.com/auth/drive.file' },
+      { client_id: this.client.id, client_secret: this.client.secret, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
   }
   async json(url, init, what) { const r = await this.api(url, init); if (!r.ok) await this.fail(r, what); return r.json(); }
   async folder() {
@@ -561,9 +587,12 @@ export const FIELDS = {
   folder: [{ key: 'path', label: 'PATH', required: true }],
   s3: [{ key: 'bucket', label: 'BUCKET', required: true }, { key: 'prefix', label: 'PREFIX' }, { key: 'region', label: 'REGION' }, { key: 'endpoint', label: 'ENDPOINT' },
     { key: 'profile', label: 'AWS PROFILE' }, { key: 'accessKeyId', label: 'ACCESS KEY ID' }, { key: 'secretAccessKey', label: 'SECRET ACCESS KEY', secret: true }],
-  // Either clientId + clientSecret (a person signs in) or keyFile + folderId (a service account): checked in clean().
-  gdrive: [{ key: 'clientId', label: 'CLIENT ID', required: true, unless: 'keyFile' }, { key: 'clientSecret', label: 'CLIENT SECRET', secret: true, required: true, unless: 'keyFile' },
-    { key: 'folder', label: 'FOLDER' }, { key: 'keyFile', label: 'SERVICE ACCOUNT KEY FILE' }, { key: 'folderId', label: 'FOLDER ID', requiredWith: 'keyFile' }],
+  // A person signs in with the app's own client (builtinClients), or this location's clientId + clientSecret, or a
+  // service account (keyFile + folderId, no sign-in): checked in clean(). advanced: under ADVANCED in the panel.
+  gdrive: [{ key: 'clientId', label: 'CLIENT ID', required: true, unless: 'keyFile', builtin: true, advanced: true },
+    { key: 'clientSecret', label: 'CLIENT SECRET', secret: true, required: true, unless: 'keyFile', builtin: true, advanced: true },
+    { key: 'folder', label: 'FOLDER', advanced: true }, { key: 'keyFile', label: 'SERVICE ACCOUNT KEY FILE', advanced: true },
+    { key: 'folderId', label: 'FOLDER ID', requiredWith: 'keyFile', advanced: true }],
   onedrive: [{ key: 'clientId', label: 'APPLICATION ID', required: true }, { key: 'tenant', label: 'TENANT' }, { key: 'folder', label: 'FOLDER' }],
   dropbox: [{ key: 'appKey', label: 'APP KEY', required: true }, { key: 'folder', label: 'FOLDER' }],
 };
@@ -575,8 +604,11 @@ const secretKeys = kind => (FIELDS[kind] || []).filter(f => f.secret).map(f => f
 
 export class Locations {
   // dir: the data folder (or the show's folder): locations.json and .locations/ live there.
-  constructor({ env = process.env, dir = null, fetch: f = fetch, log = console.log, warn = console.warn, detect = detectSyncFolders, probeTtlMs = 60_000 } = {}) {
+  // builtin: the app's own sign-in clients (builtinClients), read once at start.
+  constructor({ env = process.env, dir = null, fetch: f = fetch, log = console.log, warn = console.warn, detect = detectSyncFolders, probeTtlMs = 60_000, builtin = null } = {}) {
     Object.assign(this, { env, dir, fetch: f, log, warn, detectFn: detect, probeTtlMs });
+    // The app folder's file is read only for the real environment (a test's own env reads env values only).
+    this.builtin = builtin || builtinClients({ env, warn, root: env === process.env ? APP_ROOT : null });
     this.tokenDir = dir ? path.join(dir, '.locations') : null;
     this.load();
   }
@@ -595,7 +627,7 @@ export class Locations {
   }
   make(L) {
     try {
-      const o = { env: this.env, fetch: this.fetch, tokenDir: this.tokenDir, log: this.log };
+      const o = { env: this.env, fetch: this.fetch, tokenDir: this.tokenDir, log: this.log, builtin: this.builtin };
       const backend = L.kind === 'folder' ? new FolderBackend({ path: L.path, root: L.root || null })
         : L.kind === 's3' ? new S3Backend(L, o) : new BACKENDS[L.kind](L, o);
       if (L.kind === 'folder' && !L.path) throw new Error('no path');
@@ -690,6 +722,7 @@ export class Locations {
     const set = L => Object.fromEntries(secretKeys(L.kind).filter(k => L[k]).map(k => [k, true]));
     const fileIds = new Set(j.locations.map(L => String(L?.id || '').toLowerCase()));
     return { file, detect: j.detect ?? (this.env.QLX_LOCATIONS_DETECT ? this.env.QLX_LOCATIONS_DETECT !== '0' : true), kinds: FIELDS,
+      builtin: Object.fromEntries(Object.keys(this.builtin || {}).map(k => [k, true])),
       syncFolder: this.syncFolder || SYNC_FOLDER_DEFAULT, syncFolderDefault: SYNC_FOLDER_DEFAULT, syncFolderFromEnv: j.syncFolder == null && !!this.env.QLX_SYNC_FOLDER,
       locations: j.locations.filter(L => L && typeof L === 'object').map(L => ({ ...mask(L), secretSet: set(L) })),
       fromEnv: this.items.filter(x => !x.sync && !fileIds.has(x.id)).map(x => ({ id: x.id, kind: x.kind, label: x.label })),
@@ -703,7 +736,9 @@ export class Locations {
     for (const [k, v] of Object.entries(raw || {})) if (keep.has(k) && k !== 'kind' && v != null && String(v).trim() !== '') L[k] = String(v).trim().slice(0, 500);
     for (const k of secretKeys(kind)) if (!L[k] && prev?.[k] && !raw?.clear?.includes?.(k)) L[k] = prev[k];
     for (const f of FIELDS[kind]) {
-      if (f.required && !L[f.key] && !(f.unless && L[f.unless])) throw err(`${f.label} REQUIRED`);
+      // The app's own client stands in for a blank one; a CLIENT ID typed here still needs its SECRET.
+      const builtinOk = f.builtin && this.builtin?.[kind] && !L.clientId;
+      if (f.required && !L[f.key] && !(f.unless && L[f.unless]) && !builtinOk) throw err(`${f.label} REQUIRED`);
       if (f.requiredWith && L[f.requiredWith] && !L[f.key]) throw err(`${f.label} REQUIRED`);
     }
     if (L.probe && !/^(tcp:\/\/[^/\s]+:\d+|dns:\S+|https?:\/\/\S+)$/i.test(L.probe)) throw err('PROBE: tcp://host:port, dns:host OR http(s)://…');

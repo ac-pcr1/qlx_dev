@@ -3,6 +3,9 @@
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
 ## Unreleased
+- Google Drive: a build can carry QLX's own sign-in client (`QLX_GDRIVE_CLIENT_ID` / `_SECRET` or
+  `config/oauth-clients.json`, never in git), so ADD LOCATION > GOOGLE DRIVE is one CONNECT. Own client and service
+  account fields are under ADVANCED. docs/LOCATIONS.md.
 - SAVE AS: the status line says where the copy went (SAVE AS · SAVED TO GOOGLE DRIVE) or why not
   (NOT SAVED · <reason>). A name already there with REPLACE not pressed reads NOT SAVED · NAME ALREADY IN <place>,
   not REFUSED. Panel status lines no longer start with "UI · ". SAVE and SAVE AS to the shows folder answer

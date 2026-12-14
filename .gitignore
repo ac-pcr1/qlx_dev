@@ -28,3 +28,6 @@ viewer-pack/
 # remote locations (src/look/locations.js): config and sign-in tokens stay on the machine
 locations.json
 .locations/
+
+# the app's own sign-in clients (src/look/locations.js builtinClients): a build writes it, never committed
+config/oauth-clients.json
