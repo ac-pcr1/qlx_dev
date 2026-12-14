@@ -348,6 +348,81 @@
     return { label: codes[0] || 'BLOCKED', bad: true };
   };
   const sayPlace = (u, a, n) => `U${u}/${String(a).padStart(3, '0')}–${String(a + n - 1).padStart(3, '0')}`;
+  // PROFILE REPORT (AC, Dec 14: moved from DIAGNOSTICS > PROFILE to PATCH): read-only qlx-profile report for one
+  // fixture mode. Opens from NATIVE PATCH REVIEW with its profile and mode picked. No edit, no sACN.
+  Q.profileReport = async (want = {}) => {
+    const status = h('div', { class: 'diag-note dim', role: 'status' }, 'LOADING NATIVE PROFILE…');
+    const profileSel = h('select', { id: 'diag-profile', 'aria-label': 'Profile' });
+    const modeSel = h('select', { id: 'diag-mode', 'aria-label': 'Mode' });
+    const inspectBtn = h('button', { type: 'button', class: 'on', disabled: true }, 'INSPECT');
+    let lastReport = null;
+    const exportBtn = h('button', { type: 'button', disabled: true, title: 'Save this report as JSON', onclick: () => {
+      if (!lastReport) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(lastReport, null, 1)], { type: 'application/json' }));
+      const a = h('a', { href: url, download: `qlx-profile-${lastReport.profile}-${lastReport.mode}.json`.replace(/[^\w.-]/g, '_') });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } }, 'EXPORT REPORT');
+    const report = h('pre', { class: 'diag-profile-report', 'aria-live': 'polite' }, '');
+    const meta = h('div', { class: 'diag-note dim' });
+    const d = h('dialog', { class: 'profile-report diag-profile', 'aria-label': 'Profile report' },
+      h('div', { class: 'hd' }, 'PROFILE REPORT', h('span', { class: 'r dim' }, 'QLX-PROFILE · READ ONLY')),
+      status,
+      h('div', { class: 'row diag-profile-pick' }, h('label', {}, 'PROFILE', profileSel), h('label', {}, 'MODE', modeSel), inspectBtn, exportBtn),
+      meta, report,
+      h('menu', {}, h('button', { type: 'button', onclick: () => d.close() }, 'CLOSE')));
+    d.onclose = () => d.remove();
+    document.body.append(d); d.showModal();
+    let catalog = [];
+    const fillModes = (mode) => {
+      const modes = catalog.find(item => item.id === profileSel.value)?.modes || [];
+      modeSel.replaceChildren(...(modes.length ? modes : ['']).map(m => h('option', { value: m, selected: m === mode }, m || 'NONE')));
+      modeSel.disabled = !modes.length;
+      inspectBtn.disabled = !modes.length;
+    };
+    profileSel.addEventListener('change', () => fillModes());
+    inspectBtn.addEventListener('click', async () => {
+      inspectBtn.disabled = true; exportBtn.disabled = true; lastReport = null;
+      status.textContent = 'RUNNING QLX-PROFILE…'; report.textContent = '';
+      try {
+        const q = new URLSearchParams({ profile: profileSel.value, mode: modeSel.value });
+        const data = await Q.call('GET', `/api/native/profile/inspect?${q}`);
+        if (!data?.ok) {
+          status.textContent = data?.message || 'INSPECT FAILED';
+          meta.textContent = data?.bin ? `BIN ${data.bin}` : '';
+          report.textContent = data?.stderr || '';
+          return;
+        }
+        status.textContent = data.issues ? `REPORT WITH ${data.issues} ISSUE${data.issues === 1 ? '' : 'S'} (EXIT ${data.exitCode})` : `CLEAN REPORT (EXIT ${data.exitCode})`;
+        meta.textContent = `${U(data.profile)} / ${U(data.mode)} · ${data.bin}`;
+        report.textContent = JSON.stringify(data.report, null, 2);
+        lastReport = { product: 'QLX', report: 'profile', exportedAt: new Date().toISOString(), profile: data.profile, mode: data.mode,
+          bin: data.bin, exitCode: data.exitCode, issues: data.issues, result: data.report };
+        exportBtn.disabled = false;
+      } catch (error) {
+        status.textContent = error?.message || 'INSPECT FAILED';
+      } finally {
+        inspectBtn.disabled = !modeSel.value;
+      }
+    });
+    try {
+      const data = await Q.call('GET', '/api/native/profile');
+      if (!data?.ok) { status.textContent = data?.message || 'NATIVE PROFILE UNAVAILABLE'; return; }
+      catalog = data.profiles || [];
+      if (!data.available) {
+        status.textContent = 'QLX-PROFILE NOT INSTALLED ON THIS HOST';
+        meta.textContent = 'Install ships /usr/local/bin/qlx-profile in the look-engine image, or set QLX_PROFILE_BIN.';
+        profileSel.replaceChildren(h('option', { value: '' }, 'NONE'));
+        fillModes();
+        return;
+      }
+      status.textContent = catalog.length ? 'SELECT A PROFILE AND MODE' : 'NO PROFILES IN THIS SHOW';
+      meta.textContent = `BIN ${data.bin}${data.showFile ? ` · SHOW ${data.showFile}` : ''} · READ ONLY`;
+      profileSel.replaceChildren(...(catalog.length ? catalog : [{ id: '', name: 'NONE' }]).map(item =>
+        h('option', { value: item.id, selected: item.id === want.profile }, item.id ? `${U(item.name || item.id)} (${item.id})` : 'NONE')));
+      profileSel.disabled = !catalog.length;
+      fillModes(want.mode);
+    } catch { status.textContent = 'NATIVE PROFILE UNAVAILABLE'; }
+  };
   const buildNativePatch = (doc, profiles) => {
     const catalog = Object.entries(profiles).filter(([id]) => id && !String(id).startsWith('_'))
       .map(([id, p]) => ({
@@ -555,7 +630,8 @@
           patchNative.token = null; patchNative.review = null; patchNative.moves = {}; patchNative.pick = null; patchNative.status = '';
           redrawPatch();
         },
-      }, 'CLEAR REVIEW'));
+      }, 'CLEAR REVIEW'),
+      h('button', { type: 'button', title: 'Read-only qlx-profile report for this profile and mode', onclick: () => Q.profileReport({ profile: patchNative.profile, mode: patchNative.mode }) }, 'PROFILE REPORT…'));
     return h('div', { class: 'panel patch-native', id: 'patch-native' },
       h('div', { class: 'hd' }, 'NATIVE PATCH REVIEW', h('span', { class: 'r dim' }, 'QLX-PATCH · NO SACN')),
       h('div', { class: 'form patch-native-form' },

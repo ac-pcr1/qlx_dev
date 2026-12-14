@@ -127,10 +127,17 @@ test('GET /api/native/profile/inspect returns the Rust report for a selected mod
   assert.match(missing.body.message, /NO MODE/);
 });
 
-test('Diagnostics Profile tab is wired for the read-only inspector', async () => {
-  const js = await (await fetch(`${base}/look/diagnostics.js`)).text();
-  assert.match(js, /\['profile', 'Profile'\]/);
-  assert.match(js, /\/api\/native\/profile\/inspect/);
-  assert.match(js, /Read-only Rust report/);
-  assert.doesNotMatch(js, /\/api\/show\/save|op:\s*'config'|POST\s*['"]\/api\//);
+test('PROFILE REPORT lives on PATCH (moved from DIAGNOSTICS), read-only', async () => {
+  const diag = await (await fetch(`${base}/look/diagnostics.js`)).text();
+  assert.doesNotMatch(diag, /\['profile', 'Profile'\]/);
+  assert.doesNotMatch(diag, /\/api\/native\/profile/);
+  const setup = await (await fetch(`${base}/look/setup.js`)).text();
+  const start = setup.indexOf('Q.profileReport = async');
+  assert.ok(start > 0, 'Q.profileReport defined in setup.js');
+  const fn = setup.slice(start, setup.indexOf('const buildNativePatch', start));
+  assert.match(fn, /\/api\/native\/profile\/inspect/);
+  assert.match(fn, /QLX-PROFILE · READ ONLY/);
+  assert.doesNotMatch(fn, /\/api\/show\/save|op:\s*'config'|POST\s*['"]\/api\//);
+  assert.match(setup, /'PROFILE REPORT…'/);
+  assert.match(setup, /Q\.profileReport\(\{ profile: patchNative\.profile, mode: patchNative\.mode \}\)/);
 });

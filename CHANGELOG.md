@@ -8,6 +8,8 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
   and writes changed fields to the show before the copy is made; EDIT INFO… on the SHOW FILE overview and in the show
   chip opens it alone. The SHOW INFO tab is gone. Editing needs the Setup PIN (read only without it). SAVE AS's name
   field reads FILE NAME.
+- PROFILE REPORT (read-only qlx-profile report for a fixture mode) moves from DIAGNOSTICS > PROFILE to PATCH: PROFILE
+  REPORT… in NATIVE PATCH REVIEW opens it with that profile and mode picked. DIAGNOSTICS keeps OVERVIEW, sACN, TRIGGER LOG.
 - Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
   this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
   TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.
