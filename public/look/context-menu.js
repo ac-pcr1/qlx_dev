@@ -6,11 +6,15 @@
 //
 // Use: h('button', { onclick, ...Q.contextMenu(() => [{ label, run, danger?, title? }, ...]) }, ...).
 // The list is built when the menu opens; an empty list (or null) opens nothing and leaves the browser menu alone.
+// Right-click in a text field keeps the browser's menu. A menu opened inside another (a row in a table that also has
+// one) is the innermost: the first handler stops the event.
 (() => {
   const Q = window.QLX;
   const LONG_PRESS_MS = 550, SLOP = 10;
   let swallowClick = false;
   const off = () => !!Q.contextMenuOff || document.body?.dataset.contextMenu === 'off';
+  // Text fields keep the browser's own menu (cut, copy, paste) and their own long press.
+  const typing = t => !!t?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
   // The click that ends a long press is not a tap. Any new press clears the flag, so a menu pick still lands.
   document.addEventListener('pointerdown', () => { swallowClick = false; }, true);
   document.addEventListener('click', e => {
@@ -19,9 +23,11 @@
     e.stopPropagation(); e.preventDefault();
   }, true);
   const openMenu = (el, items) => {
+    // Read the place first: building the list may redraw the page (a pick that selects) and detach el.
+    const rect = el.getBoundingClientRect();
     const list = (typeof items === 'function' ? items() : items)?.filter(Boolean) || [];
     if (!list.length) return false;
-    Q.menu(el, list);
+    Q.menu({ getBoundingClientRect: () => rect }, list);
     const menu = [...document.querySelectorAll('.rowmenu')].pop();
     // Up/Down/Home/End move through the items; Escape (in Q.menu) closes.
     menu?.addEventListener('keydown', e => {
@@ -38,13 +44,14 @@
     const stop = () => { clearTimeout(timer); timer = null; };
     return {
       oncontextmenu: e => {
-        if (off()) return;
+        if (off() || typing(e.target)) return;
         if (swallowClick) { e.preventDefault(); return; } // the long press already opened it
         if (openMenu(e.currentTarget, items)) { e.preventDefault(); e.stopPropagation(); }
       },
       onpointerdown: e => {
         stop();
-        if (off() || e.pointerType === 'mouse' || !e.isPrimary) return;
+        e.qlxMenu = true; // this element's own menu wins over its row's
+        if (off() || e.pointerType === 'mouse' || !e.isPrimary || typing(e.target)) return;
         x = e.clientX; y = e.clientY;
         const el = e.currentTarget;
         timer = setTimeout(() => { timer = null; if (openMenu(el, items)) swallowClick = true; }, LONG_PRESS_MS);
@@ -53,6 +60,33 @@
       onpointerup: stop, onpointercancel: stop, onpointerleave: stop,
     };
   };
+  // Every row with a ⋯ button (Q.more) gets the same items on right-click / long press, with no code in the page:
+  // the ⋯ button stays the visible way in. A row is a <tr>, a .rowtap or a [data-menu-row] element.
+  const more = Q.more;
+  Q.more = (label, items) => { const b = more(label, items); b.qlxMenu = items; return b; };
+  const ROW = 'tr, .rowtap, [data-menu-row]';
+  const rowMenu = t => {
+    const row = t?.closest?.(ROW); if (!row) return null;
+    const b = [...row.querySelectorAll('button.more')].find(x => x.qlxMenu && x.closest(ROW) === row && !x.disabled);
+    return b ? { row, items: b.qlxMenu } : null;
+  };
+  document.addEventListener('contextmenu', e => {
+    if (e.defaultPrevented || off() || typing(e.target)) return;
+    if (swallowClick) { e.preventDefault(); return; }
+    const m = rowMenu(e.target);
+    if (m && openMenu(m.row, m.items)) e.preventDefault();
+  });
+  let rowTimer = null, rx = 0, ry = 0;
+  const rowStop = () => { clearTimeout(rowTimer); rowTimer = null; };
+  document.addEventListener('pointerdown', e => {
+    rowStop();
+    if (e.qlxMenu || off() || e.pointerType === 'mouse' || !e.isPrimary || typing(e.target)) return;
+    const m = rowMenu(e.target); if (!m) return;
+    rx = e.clientX; ry = e.clientY;
+    rowTimer = setTimeout(() => { rowTimer = null; if (openMenu(m.row, m.items)) swallowClick = true; }, LONG_PRESS_MS);
+  });
+  document.addEventListener('pointermove', e => { if (rowTimer && Math.hypot(e.clientX - rx, e.clientY - ry) > SLOP) rowStop(); });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, rowStop);
   Q.contextMenu.open = openMenu;
   Q.contextMenu.LONG_PRESS_MS = LONG_PRESS_MS;
 })();

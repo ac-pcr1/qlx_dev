@@ -24,6 +24,16 @@
 
   // Look button menu (AC, Dec 13): right-click, or a long press on touch (context-menu.js). A shortcut only: every
   // item is also on EDIT > PLAYBACK (the row's ⋯ menu and the ARCHIVED button), so nothing needs right-click (KVM).
+  // Overlay / FX tiles: the tile's own action (visible), then EDIT and RENAME (also on EDIT > PLAYBACK).
+  const libMenu = (kind, id, first = []) => {
+    const o = Q.show[{ overlay: 'overlays', fx: 'fx' }[kind]]?.[id]; if (!o) return null;
+    return [...first,
+      { label: 'EDIT', run: () => Q.openLibrary?.(kind, id) },
+      { label: 'RENAME…', run: async () => {
+        const v = await Q.prompt(`Rename ${o.name}:`, o.name);
+        if (v && v !== o.name) Q.send({ op: 'label', kind, id, name: v, space: o.space });
+      } }];
+  };
   const lookMenu = id => {
     const L = Q.show.looks[id]; if (!L) return null;
     const space = L.space;
@@ -473,7 +483,8 @@
         h('div', { class: 'layer-grid' }, ovs.map(([id, O]) => {
           const on = st.overlays?.find(o => o.overlay === id);
           return h('button', { class: `run-layer${on ? ' on' : ''}${O.hit ? ' hit' : ''}`, title: O.hit ? 'Hit: runs in, holds, releases itself' : O.exclusive ? `Exclusive: ${O.exclusive}` : 'Overlay in / out', 'data-run': `ov:${sid}:${id}`,
-            onclick: () => send({ op: 'overlay', overlay: id, on: O.hit ? true : !on }) },
+            onclick: () => send({ op: 'overlay', overlay: id, on: O.hit ? true : !on }),
+            ...Q.contextMenu(() => libMenu('overlay', id, [{ label: O.hit ? 'FIRE' : on ? 'OUT' : 'IN', run: () => send({ op: 'overlay', overlay: id, on: O.hit ? true : !on }) }])) },
             h('span', { class: 'fx-name' }, O.name.toUpperCase()), lv(on && pct(on.level), '100%'));
         }))) : null,
       fx:
@@ -483,7 +494,8 @@
           const hz = Number(on?.hz);
           const rate = Number.isFinite(hz) ? `${hz.toFixed(1)} HZ` : '0.0 HZ';
           return h('span', { class: 'fxb' },
-            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}${X.stopOnTake ? ', stops on TAKE' : ''}`, 'data-run': `fx:${sid}:${id}`, onclick: () => send({ op: 'fx', fx: id, on: !on }) },
+            h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${X.type}${X.stopOnTake ? ', stops on TAKE' : ''}`, 'data-run': `fx:${sid}:${id}`, onclick: () => send({ op: 'fx', fx: id, on: !on }),
+              ...Q.contextMenu(() => libMenu('fx', id, [{ label: on ? 'STOP' : 'START', run: () => send({ op: 'fx', fx: id, on: !on }) }])) },
               h('span', { class: 'fx-name' }, X.name.toUpperCase()), lv(on && `${pct(on.level)} · ${rate}`, '100% · 0.0 HZ', 'fxlv')),
             // The BPM key stays in the cell when the FX is off, so the row does not reflow.
             h('button', { class: 'mini' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'Rate in BPM (blank = show file rate)', onclick: async () => {
@@ -506,7 +518,12 @@
           const on = st.bus?.find(o => o.recipe === id);
           return h('span', { class: 'fxb' },
             h('button', { class: on ? 'run-layer on' : 'run-layer', title: `${R.kind}${R.stopOnTake ? ', stops on TAKE' : ''}: tap to fire, tap again to fade out`, 'data-run': `bus:${sid}:${id}`,
-              onclick: () => send({ op: 'bus', recipe: id, on: !busUp(id) }) },
+              onclick: () => send({ op: 'bus', recipe: id, on: !busUp(id) }),
+              ...Q.contextMenu(() => [
+                { label: busUp(id) ? 'FADE OUT' : 'FIRE', run: () => send({ op: 'bus', recipe: id, on: !busUp(id) }) },
+                ...(on ? [{ label: 'KILL', danger: true, run: () => send({ op: 'bus', recipe: id, on: false, cut: true }) }] : []),
+                { label: 'EDIT', run: async () => { if (Q.mode !== 'edit' && !await Q.setMode('edit')) return; Q.go('bus'); } },
+              ]) },
               h('span', { class: 'fx-name' }, R.name.toUpperCase()), lv(on && `${pct(on.level)} · ${busKind(R)}`, `100% · ${busKind(R)}`, 'fxlv')),
             h('button', { class: 'mini kill' + (on ? '' : ' ghost'), disabled: !on, tabindex: on ? null : '-1', title: 'KILL: cut this recipe now (no OUT fade)',
               onclick: () => send({ op: 'bus', recipe: id, on: false, cut: true }) }, 'KILL'));

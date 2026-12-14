@@ -141,7 +141,15 @@
         h('div', { class: 'tallist', id: 'tallist' },
           ...list.map(([id, p]) => {
             const seat = seatFor(id);
-            const row = h('div', { class: 'talrow' + (id === selected ? ' sel' : '') },
+            // Right-click / long press: the same items as the row's ⋯ menu below.
+            const row = h('div', { class: 'talrow' + (id === selected ? ' sel' : ''), ...Q.contextMenu(() => [
+              { label: 'RENAME…', run: async () => { const name = await Q.prompt('Name', p.name); if (name) { await savePerson(id, { ...p, name }); Q.render(); } } },
+              { label: 'ASSIGN POSITION', run: () => { selected = id; menuId = null; openChip = posList[0]?.id || null; Q.render(); } },
+              { label: 'DELETE…', danger: true, run: async () => {
+                if (!await Q.confirm(`Delete ${up(p.name)}?`, 'DELETE', true)) return;
+                await savePerson(id, null); if (selected === id) selected = null; Q.render();
+              } },
+            ]) },
               h('button', { type: 'button', class: 'person', onclick: () => { selected = id; menuId = null; Q.feedback(`TALENT · ${up(p.name)}`); Q.render(); } },
                 h('span', {}, up(p.name)),
                 h('span', { class: 'tag' }, (p.tags?.[0] || '').toUpperCase().slice(0, 4) || '—'),

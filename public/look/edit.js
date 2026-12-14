@@ -228,7 +228,17 @@
   }
   Q.addPage('programmer', {
     mount(root) {
-      programmerGrid = Q.channelGrid({ title: 'CHANNELS', note: 'P Programmer · M Manual (separate) · Untouched values from preview' });
+      // Right-click / long press on a channel: command lines (CH n, CH n AT FULL, CH n AT OUT), all typeable on the bar.
+      const chMenu = id => {
+        const n = Q.chNo(id);
+        return [
+          { label: 'SELECT', run: () => Q.line(`CH ${n}`) },
+          { label: 'AT FULL', run: () => Q.line(`CH ${n} AT FULL`) },
+          { label: 'AT 50', run: () => Q.line(`CH ${n} AT 50`) },
+          { label: 'AT OUT', run: () => Q.line(`CH ${n} AT OUT`) },
+        ];
+      };
+      programmerGrid = Q.channelGrid({ title: 'CHANNELS', note: 'P Programmer · M Manual (separate) · Untouched values from preview', menu: chMenu });
       root.append(h('div', { class: 'prog2' },
         h('div', { class: 'pstrips', id: 'pstrips' }),
         h('div', { class: 'col chcol' },
@@ -380,14 +390,15 @@
   let tab = Q.store.get('qlx.lib.tab') || 'look', open = null;
   // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
   let showArchived = Q.store.get('qlx.lib.archived') === 'on';
-  // EDIT from a look button's menu on PLAYBACK: this page, LOOKS, with the look open in its space.
-  Q.openLook = async id => {
-    const L = Q.show.looks[id]; if (!L) return;
+  // EDIT from a PLAYBACK menu: this page, on that look / overlay / FX, open in its space.
+  Q.openLibrary = async (kind, id) => {
+    const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
     if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
-    if (Q.space !== L.space) Q.setSpace(L.space);
-    tab = 'look'; open = id; Q.store.set('qlx.lib.tab', 'look');
+    if (Q.space !== o.space) Q.setSpace(o.space);
+    tab = kind; open = id; Q.store.set('qlx.lib.tab', kind);
     Q.go('library');
   };
+  Q.openLook = id => Q.openLibrary('look', id);
   const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
   const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'], fx: ['fx', 'FX'] };
   const FIELD_HINT = {
@@ -708,15 +719,19 @@
       const hit = G => !gq || String(G.number ?? '').startsWith(gq) || G.name.toLowerCase().includes(gq)
         || G.members.some(f => f.toLowerCase() === gq || (gq.length > 2 && (Q.show.fixtures[f]?.label || '').toLowerCase().includes(gq)));
       const all = groupsOf(S), groups = gsort.apply(all.filter(([, G]) => hit(G)));
+      // One list for the row's ⋯ button and its right-click menu. SELECT is the row tap; the rest are ⋯ items.
+      const groupMenu = (id, G) => [
+        { label: 'SELECT', run: () => Q.line(groupRef(id)) },
+        { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
+        { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
+      ];
       $('#gqcount').textContent = gq ? `${groups.length} OF ${all.length}` : `${all.length} GROUPS`;
       $('#gtab').replaceChildren(h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
-        ...groups.map(([id, G]) => h('tr', { class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)) },
+        ...groups.map(([id, G]) => h('tr', { class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)),
+          ...Q.contextMenu(() => groupMenu(id, G)) },
           h('td', { class: 'bignum' }, G.number ?? ''), h('td', { class: 'rowname' }, U(G.name)), h('td', { class: 'dim' }, h('b', { class: 'count' }, G.members.length), ` ${G.members.map(f => `${Q.chNo(f)} ${Q.show.fixtures[f]?.label || ''}`.trim()).join(', ').slice(0, 160)}`),
-          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, [
-            { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
-            { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
-            { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
-          ])))));
+          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, () => groupMenu(id, G))))));
       // Channel chips: rebuilt only when the space, show, selection or search changes.
       const q = ($('#gfind')?.value || '').trim().toLowerCase();
       const box = $('#gchips'), sig = `${S.id}|${Q.show.seq}|${[...sel].join(',')}|${q}`;
@@ -1042,6 +1057,12 @@
       if (rows.length && (!palPick || kindOf(Q.show.presets[palPick]) !== palKind)) palPick = rows[0][0];
       $('#palqcount').textContent = `${rows.length} ${PAL_KIND[palKind]}`;
       const P0 = !homeView && palPick && Q.show.presets[palPick], ref0 = P0 && palRef(palPick);
+      const palMenu = (id, P) => [
+        { label: 'APPLY TO SELECTION', run: () => Q.line(palRef(id)) },
+        { label: 'UPDATE', run: () => Q.line(`UPDATE ${palRef(id)}`) },
+        { label: 'LABEL…', run: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, P.name) },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; } } },
+      ];
       $('#palacts').replaceChildren(
         h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'),
         h('span', { class: 'dim m' }, P0 ? palLabel(palPick) : ''),
@@ -1055,7 +1076,8 @@
           return h('button', { class: `rowtap pk-${k} palcard` + (id === palPick ? ' sel' : ''),
             // Tap: open what's in it; with fixtures selected, also apply it to them (as before).
             onclick: () => { palPick = id; if (selectedFixtures().size) Q.line(palRef(id)); else Q.render(); },
-            oncontextmenu: e => { e.preventDefault(); palPick = id; Q.render(); } },
+            // Right-click / long press: the toolbar's actions for this palette (UPDATE, LABEL, DELETE stay on the bar).
+            ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
             h('span', { class: 'pcopy' }, h('b', {}, P.number != null ? palLabel(id) : ''), h('span', {}, U(P.name)))); }),
         h('button', { class: 'palcard new', onclick: () => ask(`Record ${recKind[1]}`, v => `RECORD ${recKind[0]} ${v}`) }, '+ NEW'));

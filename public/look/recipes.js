@@ -1372,7 +1372,16 @@
       h('div', { class: 'k' }, `RECIPES · ${up(Q.spaceOf()?.name)}`),
       h('div', { class: 'buslist', id: 'buslist' }, ...list.map(([id, R]) =>
         h('button', { type: 'button', class: 'busitem' + (id === selected ? ' sel' : ''), 'data-recipe': id,
-          onclick: () => { if (id !== selected) Q.leaving(() => pick(id)); } },
+          onclick: () => { if (id !== selected) Q.leaving(() => pick(id)); },
+          // Right-click / long press: open the recipe, then the editor's own DUPLICATE / DELETE (also in its footer).
+          ...Q.contextMenu(() => {
+            const then = fn => () => Q.leaving(() => { if (id !== selected) pick(id); return fn?.(); });
+            return [
+              { label: 'OPEN', run: then() },
+              { label: 'DUPLICATE', run: then(duplicate) },
+              { label: 'DELETE…', danger: true, run: then(remove) },
+            ];
+          }) },
           h('span', { class: 'name' }, up(R.name || id)),
           h('span', { class: 'tag' }, up(R.kind || 'pulse')),
           h('span', { class: 'live' }, ''))),
