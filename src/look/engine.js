@@ -11,7 +11,7 @@ import { loadShow } from './show.js';
 import { baseState, baseDuration, resolve, resolveSpace, overlayLevel, overlayDone, overlayReleaseAt, gmLevel, programmerOnStage, layerValue, layerOutDone } from './resolve.js';
 import { expandTargets } from './targets.js';
 import { rangeOf, clamp } from './params.js';
-import { record, housekeeping, paletteValue, lookChannel } from './program.js';
+import { record, housekeeping, paletteValue, lookChannel, convert } from './program.js';
 import { configEdit, homeEdit, placeEdit } from './config.js';
 import { fxLevel, fxDone, fxReleaseAt, rateHz, reanchor } from './fx.js';
 import {
@@ -231,7 +231,7 @@ export class LookEngine {
       case 'clear': return this._clear(cmd, now);
       case 'parked': return this._parked(cmd);
       case 'reset': return this._reset(cmd, now);
-      case 'record': case 'delete': case 'copy': case 'label': case 'fields': case 'config': case 'home': case 'palvalue': case 'lookchannel': case 'lookchannels': case 'move': case 'place': case 'recipe': return this._edit(cmd, now);
+      case 'record': case 'delete': case 'copy': case 'label': case 'fields': case 'convert': case 'config': case 'home': case 'palvalue': case 'lookchannel': case 'lookchannels': case 'move': case 'place': case 'recipe': return this._edit(cmd, now);
       case 'undo': return this._undo(this.undoStack, this.redoStack, 'UNDONE', 'NOTHING TO UNDO');
       case 'redo': return this._undo(this.redoStack, this.undoStack, 'REDONE', 'NOTHING TO REDO');
     }
@@ -429,7 +429,14 @@ export class LookEngine {
         ] } };
       }
     }
-    const r = cmd.op === 'record' ? record(this.show, this.doc, this.rt(cmd.space), cmd, now)
+    // LOOK n AS OVERLAY / OVERLAY n AS LOOK: never while it is on stage, so the move changes no output.
+    if (cmd.op === 'convert') {
+      const O = cmd.kind === 'look' ? this.show.looks[cmd.id] : this.show.overlays[cmd.id];
+      const rt = O && this.rt(O.space);
+      if (cmd.kind === 'look' && rt?.base?.look === cmd.id) return fail(`${up(O.name)} IS UP · TAKE ANOTHER LOOK FIRST`);
+      if (cmd.kind === 'overlay' && rt?.overlays.some(i => i.overlay === cmd.id && !overlayDone(O, i, now))) return fail(`${up(O.name)} IS IN · TAKE IT OUT FIRST`);
+    }
+    const r = cmd.op === 'convert' ? convert(this.show, this.doc, cmd) : cmd.op === 'record' ? record(this.show, this.doc, this.rt(cmd.space), cmd, now)
       : cmd.op === 'config' ? configEdit(this.doc, cmd) : cmd.op === 'home' ? homeEdit(this.doc, cmd) : cmd.op === 'place' ? placeEdit(this.doc, cmd) : cmd.op === 'recipe' ? recipeEdit(this.doc, cmd) : cmd.op === 'palvalue' ? paletteValue(this.show, this.doc, cmd)
       : channelEdit ? lookChannel(this.show, this.doc, cmd) : housekeeping(this.show, this.doc, cmd);
     if (!r.ok) return r;

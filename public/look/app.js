@@ -1,4 +1,4 @@
-// QLX web UI (milestone 4): the shell for the look engine's panel. Top bar with RUN / EDIT / SETUP, the page, and
+// QLX web UI (milestone 4): the shell for the look engine's panel. Top bar with RUN / EDIT / SETTINGS, the page, and
 // one command line at the bottom of every page. Built on the v2 panel's pieces (core.css, the command bar, boards)
 // but talks to the look server (src/look/server.js).
 //
@@ -6,9 +6,12 @@
 // same parser as the terminal CLI (POST /api/cmd). The server prints each command back as the line it stands for,
 // and the bar shows it, so a button reads the same as typing it.
 //
-// RUN: PLAYBACK, STAGE, DECK. Typing on RUN pages goes into MANUAL.
-// EDIT: PROGRAMMER, LIBRARY (looks, overlays, FX), GROUPS, PALETTES, STAGE. Typing goes into the PROGRAMMER.
-// SETUP (the shared Setup PIN): CONFIG, TRIGGERS, TSL, PATCH. Nothing else asks for the PIN.
+// RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
+//   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
+// EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
+// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
+// DECKS) and SYSTEM (this machine: OUTPUTS, PAIR, LOCATIONS, MACHINE) are behind the shared Setup PIN; USER
+// (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const h = (tag, attrs = {}, ...kids) => {
@@ -83,7 +86,7 @@
   // like "Afternoon 2" / "Weekend Morning" must autofill as Afternoon2 / WeekendMorning — a bare
   // space splits tokens (TAKE LOOK Afternoon 2 → UNRECOGNIZED 2).
   Q.cliName = name => String(name ?? '').replace(/[^a-zA-Z0-9]+/g, '');
-  // Panel prefs (TOOLS > SETTINGS). USER is this browser (localStorage); APP is the server's default for every
+  // Panel prefs (SETUP > USER > PREFERENCES). USER is this browser (localStorage); the TABLET DEFAULT is the server's default for every
   // tablet (/api/settings, Setup PIN to change). A USER value wins; with none, the APP value applies.
   Q.appSettings = { cmdChips: true, chipPrefix: 40, popupOpacity: 100, wheelFine: false, cmdPanel: false };
   Q.appSettingDefs = null;
@@ -118,7 +121,7 @@
     if (more) { more.textContent = cmdMoreMark(panelOn); more.title = cmdMoreTitle(panelOn); more.setAttribute('aria-pressed', String(panelOn)); }
   };
   // The details beside the command line (SEL, RECENT, DOES, NEXT): off is the simple bar. The ‹ on the bar and
-  // TOOLS > SETTINGS both set this browser's choice.
+  // SETUP > USER > PREFERENCES both set this browser's choice.
   Q.setCmdPanelOn = on => {
     store.set('qlx.cmdpanel', on ? '1' : '0');
     Q.applyCmdChipStyle();
@@ -130,7 +133,7 @@
     const v = Number.isFinite(n) ? Math.min(100, Math.max(50, Math.round(n))) : 100;
     store.set('qlx.popup.opacity', String(v));
     Q.applyCmdChipStyle();
-    Q.feedback(`POPUP OPACITY · ${v}%`);
+    Q.feedback(`PANEL OPACITY · ${v}%`);
   };
   // Back to the APP value for one USER pref.
   Q.resetUserPref = key => {
@@ -279,11 +282,35 @@
     return out;
   };
   const NAV = {
-    run: [['playback', 'PLAYBACK'], ['stage', 'STAGE'], ['deck', 'DECK']],
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
-    setup: [['config', 'CONFIG'], ['outputs', 'OUTPUTS'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'], ['pair', 'PAIR'], ['show', 'SHOW'], ['locations', 'LOCATIONS']],
+    // RUN is where the show runs: PLAYBACK, and STAGE (read-only LIVE monitor). The deck is the physical Stream Deck;
+    // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
+    run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
+    // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
+    setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
+      ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'], ['paths', 'PATHS'],
+      ['settings', 'PREFERENCES']],
   };
-  // Only mode pages are remembered. About, Diagnostics and Redundancy are side trips.
+  // SETUP is the one settings place (AC, Dec 13), in three scopes. SHOW: saved in the show file. SYSTEM: this
+  // machine's files beside the show (outputs.json, <show>.pair.json, locations.json, <show>.settings.json,
+  // <show>.access.json). USER: this browser (localStorage). TOOLS holds actions only (SHOW FILE, LABS, LOCK).
+  // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
+  Q.SETUP_SCOPES = [
+    ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
+    ['system', 'SYSTEM', ['outputs', 'pair', 'locations', 'machine', 'paths']],
+    ['user', 'USER', ['settings']],
+  ];
+  const scopeOf = id => Q.SETUP_SCOPES.find(([, , ids]) => ids.includes(id))?.[0] || null;
+  Q.setupScope = () => scopeOf(Q.page) || session.get('qlx.setup.scope') || 'show';
+  // Pages that open without the Setup PIN while in SETUP.
+  // PATHS: anyone may read and copy them; MOVE asks for the PIN.
+  const NO_PIN = new Set(['settings', 'paths']);
+  // Side pages (outside the mode tabs) that still need the PIN: SHOW FILE opens, imports and replaces the show.
+  const PIN_SIDE = new Set(['show']);
+  const SIDE = ['about', 'diagnostics', 'redundancy', 'show', 'labs'];
+  const SIDE_LABEL = { about: 'ABOUT', redundancy: 'REDUNDANCY', show: 'SHOW FILE', labs: 'LABS' };
+  Q.needsPin = id => (Q.mode === 'setup' && NAV.setup.some(([p]) => p === id) && !NO_PIN.has(id)) || PIN_SIDE.has(id);
+  // Only mode pages are remembered. About, Diagnostics, Show file, Labs and Redundancy are side trips.
   // Phone EDIT keeps PROGRAMMER + PLAYBACK in the bottom nav; Talent and the rest stay on Views.
   const phoneEditNav = NAV.edit.slice(0, 2);
   const isModePage = (mode, id) => (Q.phone && mode === 'edit' ? phoneEditNav : NAV[mode]).some(([page]) => page === id);
@@ -294,7 +321,7 @@
   Q.page = pageFor(Q.mode);
 
   // ---------- server ----------
-  // SETTINGS > USER > OPERATOR NAME: who this tablet is in the Trigger Log. A label, not a login.
+  // SETUP > USER > PREFERENCES > OPERATOR NAME: who this tablet is in the Trigger Log. A label, not a login.
   Q.operator = () => store.get('qlx.operator') || '';
   Q.setOperator = name => {
     const clean = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -751,7 +778,7 @@
         r.items.length ? null : h('tr', {}, h('td', { class: 'dim m', colspan: 3 }, 'NO DEMOS'))),
       first ? h('div', { class: 'demonew showhelp-info' }, h('div', { class: 'k' }, 'OR · EMPTY SHOW'), showName, spaceName,
         h('button', { class: 'on', onclick: async () => done('CREATE SHOW', await Q.call('POST', '/api/show/new', { name: showName.value, space: spaceName.value }), d) }, 'CREATE'),
-        h('button', { title: 'Guided new show on SETUP > SHOW', onclick: () => { d.close(); Q.setMode('setup').then(ok => { if (!ok) return; Q.go('show'); Q.pages.show?.openWizard?.(); }); } }, 'NEW SHOW WIZARD…')) : null,
+        h('button', { title: 'Guided new show on TOOLS > SHOW FILE', onclick: () => { d.close(); Q.go('show'); Q.pages.show?.openWizard?.(); } }, 'NEW SHOW WIZARD…')) : null,
       h('menu', {}, h('button', { onclick: () => d.close() }, first ? 'LATER' : 'CANCEL')));
     d.onclose = () => d.remove();
     document.body.append(d); d.showModal();
@@ -860,9 +887,11 @@
   Q.loadDoc = async () => (Q.doc ||= await Q.call('GET', '/api/show'));
 
   // ---------- modes and setup ----------
+  // RUN always opens on PLAYBACK, the default state; EDIT and SETTINGS reopen their last page.
+  const landingFor = mode => (mode === 'run' ? NAV.run[0][0] : pageFor(mode));
   Q.setMode = async mode => {
     const changed = Q.mode !== mode;
-    const page = pageFor(mode);
+    const page = landingFor(mode);
     if (!changed && Q.page === page) return true;
     if (!await Q.resolveUnsaved()) { Q.syncBar(); Q.render(); return false; }
     Q.mode = mode; session.set('qlx.mode', mode);
@@ -871,18 +900,39 @@
     Q.feedback(changed ? `MODE · ${mode}` : `VIEW · ${page}`);
     return true;
   };
+  // Pages that moved: RUN > DECK is now SETTINGS > SHOW > DECKS.
+  const MOVED = { deck: 'decks' };
   Q.go = id => {
+    if (MOVED[id]) id = MOVED[id];
+    // A SETUP page asked for from RUN or EDIT (TOOLS > SETTINGS, the PAIR chip, older links): switch mode first.
+    if (Q.mode !== 'setup' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
+      return Q.setMode('setup').then(ok => { if (ok) Q.go(id); });
+    }
     const changed = Q.page !== id;
     if (!changed) return remount();
     Q.leaving(() => goTo(id));
   };
   const goTo = id => {
     const changed = Q.page !== id;
+    const scopeBefore = Q.mode === 'setup' ? scopeOf(Q.page) : null;
     Q.page = id;
     if (isModePage(Q.mode, id)) session.set(`qlx.page.${Q.mode}`, id);
+    const scope = Q.mode === 'setup' ? scopeOf(id) : null;
+    if (scope) { session.set('qlx.setup.scope', scope); session.set(`qlx.page.setup.${scope}`, id); }
+    // The SETUP tab row is that scope's pages, so a new scope redraws the bar.
+    if (scope !== scopeBefore && (scope || scopeBefore)) built = false;
     Q.render(true);
-    if (changed) Q.feedback(`VIEW · ${NAV[Q.mode].find(([page]) => page === id)?.[1] || id}`);
+    if (changed) Q.feedback(`VIEW · ${NAV[Q.mode].find(([page]) => page === id)?.[1] || SIDE_LABEL[id] || id}`);
   };
+  // SETUP > SHOW / SYSTEM / USER: the last page used in that scope, else its first.
+  Q.goScope = scope => {
+    const ids = Q.SETUP_SCOPES.find(([s]) => s === scope)?.[2];
+    if (!ids) return;
+    const last = session.get(`qlx.page.setup.${scope}`);
+    Q.go(ids.includes(last) ? last : ids[0]);
+  };
+  // TOOLS > SETTINGS: SETUP at USER > PREFERENCES (no PIN), with SHOW and SYSTEM one tap away.
+  Q.openSettings = (id = 'settings') => Q.go(id);
   let diagnosticsReturn;
   Q.openDiagnostics = (tab = 'overview') => {
     if (Q.page !== 'diagnostics') {
@@ -923,8 +973,12 @@
   // one). SAVE (AC, Dec 6): write the show where it is saved: the show file, and its shows-folder file after SAVE AS or
   // OPEN from there; a copy goes to HISTORY. SAVE AS (AC, Dec 13): a name and a place, as in any app.
   const keepSaved = r => { if (Q.state) Q.state.saved = { ...(Q.state.saved || {}), at: r.at, ok: true, message: null, rev: r.rev, pending: r.pending, savedAs: r.savedAs, savedAt: r.savedAt }; };
+  // One SAVE at a time: a double press or a held Ctrl+S sends one.
+  let saving = false;
   Q.saveShow = async () => {
-    const r = await Q.call('POST', '/api/show/save');
+    if (saving) return;
+    saving = true;
+    let r; try { r = await Q.call('POST', '/api/show/save'); } finally { saving = false; }
     Q.actionResult('SAVE SHOW', r);
     if (!r.ok) return Q.toast(r.message || 'NOT SAVED', true);
     keepSaved(r);
@@ -932,36 +986,95 @@
     Q.pages[Q.page]?.saved?.();
     Q.render();
   };
-  // SAVE AS: name + place. SHOWS FOLDER: the station's shows folder (the network store mirrors it when there is one);
-  // SAVE then writes there too. THIS COMPUTER: a .qlx.json download; the station is unchanged. Locations
-  // (public/look/locations.js): a copy written there; SAVE still writes the shows folder. ADD LOCATION… adds one.
+  // SAVE AS: name + place (AC, Dec 13: the line under WHERE is the full destination, file name included).
+  //   SHOWS FOLDER: the station's shows folder; SAVE then writes there too (mirrored when the station has a store).
+  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered), or BROWSE… where the
+  //     browser has a save dialog. Elsewhere: BROWSE…, or the browser's download folder. The station is unchanged.
+  //   Locations (public/look/locations.js): every one the server lists; not ready ones greyed with the reason; kinds
+  //     not set up greyed NOT SET UP. A location whose network check fails is not listed at all. More kinds can be added.
+  const showSlug = n => String(n || '').trim().toLowerCase().replace(/\.qlx\.json$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
+  const locFile = n => { const b = String(n || '').trim().replace(/\.qlx\.json$|\.json$/i, '').replace(/[^\p{L}\p{N}_ .()-]+/gu, '-').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.-]+$/g, '').slice(0, 64); return b ? `${b}.qlx.json` : ''; };
+  const OPTIONAL_KINDS = [['gdrive', 'GOOGLE DRIVE'], ['onedrive', 'ONEDRIVE'], ['dropbox', 'DROPBOX']];
   Q.saveShowAs = async () => {
     const [lib, locs] = await Promise.all([Q.call('GET', '/api/show/library'), Q.locations?.saveTargets?.() || []]);
-    const where = lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER · STATION';
-    const nameInp = h('input', { class: 'm', value: lib.savedAs || String(Q.show?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), style: { width: '100%' } });
-    let to = 'folder';
-    const path = h('p', { class: 'dim m' }, lib.dir || '');
-    const pick = (e, t, p) => { to = t; path.textContent = p || ''; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); };
-    const seg = h('div', { class: 'seg' },
-      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => pick(e, 'folder', lib.dir) }, where),
-      h('button', { type: 'button', title: 'Download a .qlx.json to this computer. Station unchanged.', onclick: e => pick(e, 'computer', 'DOWNLOAD') }, 'THIS COMPUTER'),
+    const sep = lib.sep || '/';
+    const join = (dir, f) => (dir ? `${String(dir).replace(/[\\/]+$/, '')}${dir.includes('\\') ? '\\' : sep}${f}` : f);
+    const picker = typeof window.showSaveFilePicker === 'function';
+    let handle = null;
+    const nameInp = h('input', { class: 'm', value: lib.savedAs || showSlug(Q.show?.name), style: { width: '100%' } });
+    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
+    let to = 'folder', compWay = lib.local ? 'folder' : 'download';
+    const dest = h('div', { class: 'm saveas-dest' });
+    const extra = h('div', {});
+    const curLoc = () => locs.find(l => `loc:${l.id}` === to);
+    const destText = () => {
+      const slug = showSlug(nameInp.value);
+      if (to === 'folder') return [join(lib.dir, `${slug || 'NAME'}.qlx.json`), lib.remote ? `MIRRORED TO ${String(lib.remote.label).toUpperCase()}` : 'SAVE WRITES HERE TOO'];
+      if (to === 'computer') {
+        if (compWay === 'folder') return [join(dirInp.value.trim() || 'FOLDER', `${slug || 'NAME'}.qlx.json`), 'A COPY ON THIS MACHINE. THE STATION IS UNCHANGED'];
+        if (compWay === 'browse') return [handle ? handle.name : `${slug || 'NAME'}.qlx.json · PICK A PLACE: BROWSE…`, 'A COPY ON THIS COMPUTER. THE STATION IS UNCHANGED'];
+        return [`DOWNLOADS (BROWSER) · ${slug || 'NAME'}.qlx.json`, 'A COPY ON THIS COMPUTER. THE STATION IS UNCHANGED'];
+      }
+      const x = curLoc();
+      return x ? [join(x.where || x.label, locFile(nameInp.value) || 'NAME.qlx.json'), 'A COPY. SAVE STILL WRITES THE SHOWS FOLDER'] : ['', ''];
+    };
+    const drawDest = () => { const [p, n] = destText(); dest.replaceChildren(h('div', { class: 'sel' }, p), n ? h('div', { class: 'dim' }, n) : null); };
+    const drawExtra = () => {
+      if (to !== 'computer') { extra.replaceChildren(); return; }
+      const way = (id, label, ok = true) => h('button', { type: 'button', class: compWay === id ? 'sel' : '', disabled: !ok, onclick: () => { compWay = id; drawExtra(); drawDest(); } }, label);
+      extra.replaceChildren(h('div', { class: 'seg' },
+        lib.local ? way('folder', 'FOLDER') : null,
+        picker ? way('browse', 'BROWSE…') : null,
+        way('download', 'DOWNLOADS')),
+      compWay === 'folder' ? dirInp : null,
+      compWay === 'browse' ? h('button', { type: 'button', onclick: async () => {
+        try { handle = await window.showSaveFilePicker({ suggestedName: `${showSlug(nameInp.value) || 'show'}.qlx.json`, types: [{ description: 'QLX show', accept: { 'application/json': ['.json'] } }] }); } catch { /* cancelled */ }
+        drawDest();
+      } }, handle ? 'CHANGE…' : 'BROWSE…') : null);
+    };
+    const pick = (e, t) => { to = t; seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === e.currentTarget)); drawExtra(); drawDest(); };
+    const kindsSet = new Set(locs.map(x => x.kind));
+    const seg = h('div', { class: 'seg saveas-where' },
+      h('button', { type: 'button', class: 'sel', title: lib.dir || '', onclick: e => pick(e, 'folder') }, lib.remote ? `SHOWS FOLDER · ${String(lib.remote.label).toUpperCase()}` : 'SHOWS FOLDER'),
+      h('button', { type: 'button', onclick: e => pick(e, 'computer') }, 'THIS COMPUTER'),
       locs.map(x => h('button', { type: 'button', disabled: !x.available, title: x.available ? x.where || '' : x.reason || '',
-        onclick: e => pick(e, `loc:${x.id}`, `${x.where || ''} · COPY: SAVE STILL WRITES THE SHOWS FOLDER`) }, x.available ? String(x.label).toUpperCase() : `${String(x.label).toUpperCase()} · ${x.reason}`)));
+        onclick: e => pick(e, `loc:${x.id}`) }, x.available ? String(x.label).toUpperCase() : `${String(x.label).toUpperCase()} · ${x.reason}`)),
+      Q.locations ? OPTIONAL_KINDS.filter(([k]) => !kindsSet.has(k)).map(([, label]) => h('button', { type: 'button', disabled: true, title: 'ADD LOCATION… (SETUP PIN)' }, `${label} · NOT SET UP`)) : null);
+    nameInp.addEventListener('input', drawDest);
+    dirInp.addEventListener('input', drawDest);
     const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
       h('div', { class: 'k' }, 'NAME'), nameInp,
-      h('div', { class: 'k' }, 'WHERE'), seg,
-      path,
+      h('div', { class: 'k' }, 'WHERE'), seg, extra,
+      h('div', { class: 'k' }, 'FILE'), dest,
       h('menu', {},
         Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: () => d.close('add') }, 'ADD LOCATION…') : null,
         h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
+    drawDest();
     nameInp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
     const res = await new Promise(res => { d.onclose = () => { res(d.returnValue); d.remove(); }; document.body.append(d); d.showModal(); nameInp.focus(); nameInp.select(); });
     if (res === 'add') { if (await Q.locations.add()) return Q.saveShowAs(); return; }
     const ok = res === 'ok';
     const name = nameInp.value.trim();
     if (!ok || !name) return;
-    if (to.startsWith('loc:')) { const x = locs.find(l => `loc:${l.id}` === to); await Q.locations.saveTo(x.id, name, x.label); return; }
+    if (to.startsWith('loc:')) { const x = curLoc(); await Q.locations.saveTo(x.id, name, x.label); return; }
     if (to === 'computer') {
+      if (compWay === 'folder') {
+        const dir = dirInp.value.trim();
+        let r = await Q.call('POST', '/api/show/saveto', { dir, name });
+        if (!r.ok && r.exists && await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true)) r = await Q.call('POST', '/api/show/saveto', { dir, name, overwrite: true });
+        Q.actionResult('SAVE SHOW AS', r);
+        if (!r.ok) return r.exists ? null : Q.toast(r.message || 'NOT SAVED', true);
+        localStorage.setItem('qlx.saveas.dir', dir);
+        return Q.toast(r.message);
+      }
+      if (compWay === 'browse' && handle) {
+        try {
+          const body = await (await fetch(`/api/show/export?name=${encodeURIComponent(name)}`, { headers: Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {} })).text();
+          const w = await handle.createWritable(); await w.write(body); await w.close();
+          Q.actionResult('SAVE SHOW AS', { ok: true, message: `SAVED A COPY: ${handle.name}` });
+          return Q.toast(`SAVED A COPY: ${handle.name}`);
+        } catch (e) { Q.actionResult('SAVE SHOW AS', { ok: false, message: 'NOT SAVED' }); return Q.toast(`NOT SAVED: ${String(e?.message || e).toUpperCase()}`, true); }
+      }
       const a = h('a', { href: `/api/show/export?name=${encodeURIComponent(name)}`, download: '' }); document.body.append(a); a.click(); a.remove();
       Q.actionResult('SAVE SHOW AS', { ok: true, message: `DOWNLOAD ${name.toUpperCase()}` });
       return;
@@ -977,7 +1090,7 @@
   };
   addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return;
-    e.preventDefault(); if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
+    e.preventDefault(); if (e.repeat) return; if (e.shiftKey) Q.saveShowAs(); else Q.saveShow();
   });
   Q.lock = (msg) => {
     if (Q.setupKey) Q.call('POST', '/api/setup/lock', {}).catch(() => {});
@@ -1023,37 +1136,25 @@
   }
 
   // ---------- shell ----------
-  // App chrome: one row (#top) with identity, the mode pill, the mode's views, reserved status slots (so chips never
-  // reflow neighbours) and Views ▾ / Tools ▾ overflow (tablet + phone).
+  // Top bar (AC, Dec 13). Left: the mark, RUN / EDIT / SETTINGS (always full size: it says where you are), the
+  // show, SETTINGS' scope switch, then the mode's page tabs. Centre: status only (#topbanner slot for the LIVE /
+  // STANDBY banner, pair, ON AIR, WORK, PROG, M, clock); it never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS,
+  // TOOLS, one size and style, text labels kept. As the bar narrows, the page tabs fold into VIEWS first, then the
+  // right-hand buttons get smaller (data-fit=tight), then they fold into one MENU (data-fit=fold).
   let built = false;
-  const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETUP' };
-  const MODE_TITLE = { run: 'Playback; commands go to MANUAL', edit: 'Looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Config, triggers, TSL and patch (Setup PIN)' };
-  const viewerIcon = () => {
-    const a = h('a', { id: 'viewicon', class: 'viewicon', href: '/viewer', target: '_blank', title: 'VIEWER', 'aria-label': 'VIEWER', hidden: Q.about?.viewer !== true });
-    a.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>';
-    return a;
-  };
-  const linkDiagnosticsLabel = (compact = document.body.classList.contains('phone')) =>
-    compact ? (Q.connected ? '● LINK' : '● DIAG') : `${Q.connected ? 'LINK' : 'NO LINK'} · DIAGNOSTICS`;
-  const LINK_BAR_HIDE_TOP = 1020;
-  const LINK_BAR_SHOW_TOP = 1080;
+  const modeLabel = { run: 'RUN', edit: 'EDIT', setup: 'SETTINGS' };
+  const MODE_TITLE = { run: 'Run the show: PLAYBACK; commands go to MANUAL', edit: 'Build: looks, overlays, FX, groups, palettes; commands go to PROGRAMMER', setup: 'Settings: SHOW, SYSTEM (Setup PIN) and USER' };
+  const FITS = ['full', 'tight', 'fold'];
+  let topFit = 'full';
+  const viewerButton = () => h('a', { id: 'viewbtn', class: 'chrome-tool', href: '/viewer', target: '_blank', title: 'Open the 3D viewer in a new tab',
+    hidden: Q.about?.viewer !== true }, 'VIEWER');
+  const linkDiagnosticsLabel = (phone = document.body.classList.contains('phone')) =>
+    phone ? (Q.connected ? '● LINK' : '● DIAG')
+      : topFit === 'tight' ? `${Q.connected ? 'LINK' : 'NO LINK'} · DIAG` : `${Q.connected ? 'LINK' : 'NO LINK'} · DIAGNOSTICS`;
   const TAB_PACK_SLACK = 48;
-  let linkChipInBar = true;
-  const navScale = () => 1 + ((window.QLXDensity?.scaleOf(Q.density?.()) || 1) - 1) / 2;
   let stableNavVisible = 0;
-  const linkDiagnosticsTucked = () => !linkChipInBar;
-  const syncLinkChipWidthHysteresis = () => {
-    if (Q.page === 'diagnostics') {
-      linkChipInBar = true;
-      return;
-    }
-    const w = $('#top')?.clientWidth || 0;
-    if (w <= 0) return;
-    // The chrome grows with DENSITY, so the widths that tuck the LINK chip grow with it.
-    const k = navScale();  // 1 + (scale - 1) / 2: only part of the bar grows with the scale
-    if (linkChipInBar && w < LINK_BAR_HIDE_TOP * k) linkChipInBar = false;
-    else if (!linkChipInBar && w > LINK_BAR_SHOW_TOP * k) linkChipInBar = true;
-  };
+  // Folded: DIAGNOSTICS is in MENU, and NO LINK shows in the status zone.
+  const linkDiagnosticsTucked = () => topFit === 'fold';
   const linkDiagnosticsMenuItem = () => ({
     label: linkDiagnosticsLabel(false),
     title: Q.page === 'diagnostics' ? 'Return to the previous panel' : 'Open Diagnostics',
@@ -1062,9 +1163,7 @@
   const diagnosticsButton = () => h('button', { id: 'linkchip', type: 'button', onclick: Q.toggleDiagnostics });
   const navOverflowIds = () => new Set([...document.querySelectorAll('#nav button[data-p][hidden]')].map(b => b.dataset.p));
   const openViewsMenu = (anchor) => {
-    const diag = Q.page === 'diagnostics';
-    const locked = Q.mode === 'setup' && !Q.setupOk && !diag;
-    if (diag) {
+    if (Q.page === 'diagnostics') {
       Q.menu(anchor, [
         { label: 'OVERVIEW', run: () => Q.pages.diagnostics?.selectTab?.(0) },
         { label: 'sACN', run: () => Q.pages.diagnostics?.selectTab?.(1) },
@@ -1073,33 +1172,60 @@
       ]);
       return;
     }
-    const overflow = navOverflowIds();
-    const list = locked
-      ? [{ label: 'HELP', run: () => Q.help?.() }, { label: 'UNLOCK SETUP…', run: () => Q.go(NAV.setup[0][0]) }]
-      : NAV[Q.mode].filter(([id]) => !overflow.size || overflow.has(id))
-        .map(([id, l]) => ({ label: `${Q.page === id ? '● ' : ''}${l}`, run: () => Q.go(id) }));
-    if (linkDiagnosticsTucked()) list.push(linkDiagnosticsMenuItem());
-    Q.menu(anchor, list);
+    Q.menu(anchor, [...viewsItems(), ...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : [])]);
   };
-  const openToolsMenu = (anchor) => {
+  // The page tabs for VIEWS (all of them when none is hidden) or MENU (only the hidden ones).
+  const viewsItems = (onlyHidden = false) => {
+    const locked = Q.mode === 'setup' && !Q.setupOk && Q.page !== 'diagnostics';
+    const overflow = navOverflowIds();
+    return locked && Q.needsPin(Q.page)
+      ? [...(onlyHidden ? [] : [{ label: 'HELP', run: () => Q.help?.() }]), { label: 'UNLOCK SETTINGS…', run: () => Q.go(Q.page) }]
+      : navFor(Q.mode).filter(([id]) => (!onlyHidden && !overflow.size) || overflow.has(id))
+        .map(([id, l]) => ({ label: `${Q.page === id ? '● ' : ''}${l}`, run: () => Q.go(id) }));
+  };
+  const openToolsMenu = (anchor) => Q.menu(anchor, [...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : []), ...toolsItems()]);
+  // Folded bar: one MENU with what the right-hand buttons held: DIAGNOSTICS, SAVE, VIEWER, the tabs that did not
+  // fit, then TOOLS.
+  const openMoreMenu = (anchor) => {
+    const diag = Q.page === 'diagnostics';
+    Q.menu(anchor, [
+      linkDiagnosticsMenuItem(),
+      ...(Q.mode !== 'run' ? [{ label: 'SAVE', run: () => Q.saveShow() }] : []),
+      ...(Q.about?.viewer === true ? [{ label: 'VIEWER', run: () => window.open('/viewer', '_blank') }] : []),
+      ...(diag ? [] : viewsItems(true)),
+      ...toolsItems().filter(it => it.label !== 'SAVE' && it.label !== 'VIEWER'),
+    ]);
+  };
+  const toolsItems = () => {
     const items = [
-      ...(linkDiagnosticsTucked() ? [linkDiagnosticsMenuItem()] : []),
       { label: 'ABOUT', run: () => Q.go('about') },
       { label: 'HELP', run: () => Q.help?.() },
-      { label: 'SETTINGS', title: 'User (this browser) and app (every tablet) settings', run: () => Q.go('settings') },
+      { label: 'SETTINGS', title: 'SETUP: SHOW, SYSTEM and USER settings', run: () => Q.openSettings() },
+      { label: 'SHOW FILE', title: 'Open, import, export, save as, show wizard, history (Setup PIN)', run: () => Q.go('show') },
       ...(Q.about?.viewer === true ? [{ label: 'VIEWER', run: () => window.open('/viewer', '_blank') }] : []),
       ...(Q.mode !== 'run' ? [{ label: 'SAVE', run: () => Q.saveShow() }] : []),
-      { label: 'REDUNDANCY', run: () => Q.go('redundancy') },
+      { label: 'LABS', title: 'Test tweaks and simulators, not final settings', run: () => Q.go('labs') },
       ...(Q.mode === 'setup' && Q.setupOk ? [{ label: 'LOCK', run: () => Q.lock() }] : []),
     ];
-    Q.menu(anchor, items);
+    return items;
+  };
+  // The tab row: the mode's pages, or in SETUP only the pages of the current scope (SHOW, SYSTEM or USER).
+  const navFor = mode => {
+    if (mode !== 'setup') return NAV[mode];
+    const ids = Q.SETUP_SCOPES.find(([sc]) => sc === Q.setupScope())?.[2] || [];
+    return NAV.setup.filter(([id]) => ids.includes(id));
   };
   const viewButtons = () => {
     const diag = Q.page === 'diagnostics';
     const locked = Q.mode === 'setup' && !Q.setupOk && !diag;
-    const nav = diag ? [] : NAV[Q.mode];
+    const nav = diag ? [] : navFor(Q.mode);
     return { nav, locked, diag };
   };
+  // SETUP's scope switch, left of the tab row.
+  const scopeSwitch = () => (Q.mode !== 'setup' ? null
+    : h('div', { class: 'seg scopes', id: 'scopesel', role: 'group', 'aria-label': 'Settings scope' }, Q.SETUP_SCOPES.map(([id, l]) =>
+      h('button', { 'data-g': id, class: scopeOf(Q.page) === id ? 'sel' : '', title: SCOPE_TITLE[id], onclick: () => Q.goScope(id) }, l))));
+  const SCOPE_TITLE = { show: 'Saved in the show file (Setup PIN)', system: 'This machine: outputs, pair, locations, HTTPS, PIN (Setup PIN)', user: 'This browser only' };
   let navLayoutQueued = false;
   let navLayoutObs;
   const queueNavLayout = () => {
@@ -1108,24 +1234,14 @@
     requestAnimationFrame(() => { navLayoutQueued = false; layoutNavTabs(); });
   };
   const layoutNavTabs = () => {
+    const top = $('#top');
     const nav = $('#nav');
     const viewsBtn = $('#viewsbtn');
-    if (!nav) return;
+    if (!top || !nav) return;
     const buttons = [...nav.querySelectorAll('button[data-p]')];
-    if (!buttons.length) {
-      if (viewsBtn) viewsBtn.hidden = true;
-      nav.dataset.overflow = '0';
-      return;
-    }
     const tabClipX = () => {
       const box = nav.getBoundingClientRect();
-      let right = box.right;
-      for (const el of [$('#decksel'), $('#stat')]) {
-        if (!el || el.hidden) continue;
-        const r = el.getBoundingClientRect();
-        if (r.left < right && r.left > box.left + 8) right = r.left;
-      }
-      return { left: box.left, right };
+      return { left: box.left, right: box.right };
     };
     const tabsFullyVisible = (slack = 0) => {
       const { left, right } = tabClipX();
@@ -1176,6 +1292,11 @@
       stableNavVisible = buttons.filter(b => !b.hidden).length;
     };
     const packChrome = () => {
+      if (!buttons.length) {
+        if (viewsBtn) viewsBtn.hidden = true;
+        nav.dataset.overflow = '0';
+        return;
+      }
       if (viewsBtn) viewsBtn.hidden = false;
       packPrefix();
       if (nav.dataset.overflow === '0') {
@@ -1187,16 +1308,23 @@
         }
       }
     };
+    // The bar fits when nothing runs past its right edge and the current tab shows whole.
+    const barFits = () => top.scrollWidth <= top.clientWidth + 0.5 && nav.scrollWidth <= nav.clientWidth + 0.5;
+    const setFit = fit => {
+      topFit = fit;
+      top.dataset.fit = fit;
+      const more = $('#morebtn');
+      if (more) more.hidden = fit !== 'fold';
+    };
+    // Narrowing: the right-hand buttons get smaller first (tight), then page tabs fold into VIEWS, then the
+    // right-hand buttons fold into MENU (fold). The status zone and the mode switch keep their size at every step.
     const runLayout = () => {
-      syncLinkChipWidthHysteresis();
-      paintLinkDiagnostics();
-      packChrome();
-      if (linkChipInBar && nav.dataset.overflow === '1') linkChipInBar = false;
-      else if (!linkChipInBar && ($('#top')?.clientWidth || 0) > LINK_BAR_SHOW_TOP * navScale()) {
-        linkChipInBar = true;
+      for (const fit of FITS) {
+        setFit(fit);
         paintLinkDiagnostics();
         packChrome();
-        if (nav.dataset.overflow === '1') linkChipInBar = false;
+        const ok = barFits() && (fit !== 'full' || nav.dataset.overflow !== '1');
+        if (ok || fit === 'fold') break;
       }
       paintLinkDiagnostics();
     };
@@ -1204,6 +1332,9 @@
     requestAnimationFrame(runLayout);
   };
   const paintLinkDiagnostics = () => {
+    // Folded bar: DIAGNOSTICS is in MENU, so a lost link shows in the status zone.
+    const lost = $('#nolink');
+    if (lost) lost.hidden = !(linkDiagnosticsTucked() && !Q.connected);
     const chip = $('#linkchip');
     if (!chip) return;
     const active = Q.page === 'diagnostics';
@@ -1230,37 +1361,83 @@
     const phoneEdit = Q.phone && Q.mode === 'edit';
     document.body.classList.toggle('phone', Q.phone);
     document.body.classList.toggle('phone-edit', phoneEdit);
-    // One slim bar shared by every page and mode, including phone (SB-LX board): mark,
-    // show, RUN/EDIT/SETUP (colour-coded), that mode's page tabs once, then status and tools.
+    // One slim bar shared by every page and mode, including phone: see the top bar note above.
     const { nav } = viewButtons();
     document.body.replaceChildren(
       h('div', { id: 'chrome', 'data-mode': Q.mode },
-        h('div', { id: 'top', 'data-mode': Q.mode },
-          h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
-          h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
-            h('b', {}, Q.show.name.toUpperCase()),
-            h('span', { class: 'ver', id: 'showver' }, 'v1'),
-            h('span', { class: 'pend', id: 'showpend' })),
-          h('div', { class: 'seg modes', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETUP']].map(([id, l]) =>
-            h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
+        h('div', { id: 'top', 'data-mode': Q.mode, 'data-fit': topFit },
+          // Left: where you are.
+          h('div', { class: 'tb-left' },
+            h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
+            h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETTINGS']].map(([id, l]) =>
+              h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
+            h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
+              h('b', {}, Q.show.name.toUpperCase()),
+              h('span', { class: 'ver', id: 'showver' }, 'v1'),
+              h('span', { class: 'pend', id: 'showpend' })),
+            scopeSwitch()),
           h('nav', { id: 'nav', class: 'view-links', 'aria-label': `${modeLabel[Q.mode]} pages` },
             nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) }, l))),
-          h('div', { id: 'decksel', class: 'decksel', hidden: true, 'aria-label': 'Stream Decks' }),
-          h('div', { id: 'stat', 'aria-label': 'Status' }),
-          diagnosticsButton(),
-          h('span', { id: 'panelclock', class: 'm dim' }),
-          Q.mode !== 'run' ? h('button', { id: 'savebtn', class: 'chrome-save', title: 'Save where the show is saved (Ctrl+S). Changes autosave as made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
-          viewerIcon(),
-          h('div', { class: 'view-tools' },
+          // Centre: status only; never shrinks. #topbanner is the slot for the LIVE / STANDBY / OUTPUT OFF banner.
+          h('div', { class: 'tb-status', id: 'tbstatus', role: 'status', 'aria-label': 'Status' },
+            h('div', { id: 'topbanner', class: 'topbanner', hidden: true }),
+            h('span', { id: 'nolink', class: 'stat-slot air', hidden: true, title: 'No link to the look server. MENU > DIAGNOSTICS.' }, 'NO LINK'),
+            h('div', { id: 'stat' }),
+            h('span', { id: 'panelclock', class: 'm dim' })),
+          // Right: menus and actions, one size and style.
+          h('div', { class: 'tb-actions view-tools' },
+            diagnosticsButton(),
+            Q.mode !== 'run' ? h('button', { type: 'button', id: 'savebtn', class: 'chrome-tool chrome-save', title: 'Save where the show is saved (Ctrl+S). Changes autosave as made.', onclick: () => Q.saveShow() }, 'SAVE') : null,
+            viewerButton(),
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
-            h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Save, Redundancy, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS')))),
+            h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS ▾'),
+            h('button', { type: 'button', class: 'chrome-tool', id: 'morebtn', hidden: topFit !== 'fold', 'aria-haspopup': 'menu', title: 'Diagnostics, Save, Viewer, Views and Tools', onclick: e => openMoreMenu(e.currentTarget) }, 'MENU ▾')))),
+      h('div', { id: 'statebar', role: 'status', 'aria-live': 'polite', 'data-state': 'off', title: 'SETUP > PAIR',
+        onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }),
       h('div', { id: 'page' }),
       ...(Q.phone && Q.mode === 'run' ? [] : [cmdBar()]),
       compactFeedback());
     built = true;
     watchNavLayout();
   }
+  // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.
+  // LIVE / STANDBY / OUTPUT OFF, which copy is primary and secondary (or the console that backs QLX up), the sACN
+  // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: SETUP > PAIR.
+  function renderStateBar() {
+    const el = $('#statebar'); if (!el) return;
+    const o = Q.state?.output;
+    if (!o) { el.dataset.state = 'off'; el.replaceChildren(h('b', { class: 'sb-state' }, 'OUTPUT —')); return; }
+    const host = u => (u ? ` ${u}` : '');
+    let who;
+    if (o.paired) {
+      const p = o.primary, s = o.secondary;
+      who = [
+        h('span', { class: 'sb-who' }, p ? `PRIMARY ${p.node}${p.self ? ' (THIS)' : ''}${host(p.url)}` : 'NO PRIMARY'),
+        s ? h('span', { class: 'sb-who' + (s.self || s.ok ? '' : ' sb-bad') }, `SECONDARY ${s.node}${s.self ? ' (THIS)' : ''}${host(s.url)}${s.self ? '' : s.ok ? ' OK' : ' DOWN'}`) : null,
+      ];
+    } else {
+      who = [h('span', { class: 'sb-who' }, 'PRIMARY QLX (THIS) · UNPAIRED'),
+        o.backup ? h('span', { class: 'sb-who' }, `BACKUP ${o.backup.name} ${o.backup.priority}`) : null];
+    }
+    const key = JSON.stringify([o.state, o.reason, o.primary, o.secondary, o.backup, o.priority, o.artnet, o.universes, o.control, o.warnings]);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.dataset.state = o.state;
+    const ctl = o.control && o.control.kind !== 'none' ? h('span', { class: 'sb-ctl' + (o.control.kind === 'self' || (o.control.kind === 'peer' && o.role === 'follower') ? '' : ' sb-bad') }, `RIG ${o.control.text}`) : null;
+    const warn = (o.warnings || []).filter(w => !w.startsWith('RIG:'));
+    el.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
+    el.replaceChildren(
+      h('b', { class: 'sb-state' }, o.label),
+      o.reason && o.state !== 'live' ? h('span', { class: 'sb-reason' }, o.reason) : null,
+      ...who.filter(Boolean),
+      h('span', { class: 'sb-pri' }, `sACN ${o.priority ?? '—'}${o.artnet ? ' + ART-NET' : ''}`),
+      h('span', { class: 'sb-u' }, `U ${o.universes || '—'}`),
+      ctl,
+      warn.length ? h('span', { class: 'sb-warn' }, `⚠ ${warn[0]}${warn.length > 1 ? ` (+${warn.length - 1})` : ''}`) : null);
+  }
+  Q.renderStateBar = renderStateBar;
   function renderStat() {
+    renderStateBar();
     const el = $('#stat'); if (!el) return;
     const st = Q.state?.spaces || {};
     const man = Object.values(st).reduce((n, s) => n + (s.manual || 0), 0);
@@ -1296,7 +1473,7 @@
         h('button', { class: 'pc', title: 'DISCARD PROGRAMMER ALL', onclick: () => Q.line('DISCARD PROGRAMMER ALL') }, 'DISCARD'))
       : null;
     const saveSlot = !ver && sv.ok === false
-      ? h('span', { class: 'stat-slot on air', title: 'The show file could not be written. SETUP > SHOW.' }, 'SHOW NOT SAVED')
+      ? h('span', { class: 'stat-slot on air', title: 'The show file could not be written. TOOLS > SHOW FILE.' }, 'SHOW NOT SAVED')
       : null;
     // Pair (SETUP > PAIR): this copy's letter and role; amber when the peer is not answering or this copy follows.
     const pr = Q.state?.pair;
@@ -1316,43 +1493,22 @@
     if (nav) nav.setAttribute('aria-label', `${modeLabel[Q.mode]} pages`);
     const crumb = $('#viewcrumb');
     if (crumb) {
-      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : Q.page === 'redundancy' || Q.page === 'settings' ? 'TOOLS' : (modeLabel[Q.mode] || Q.mode.toUpperCase());
+      const scope = Q.mode === 'setup' ? Q.SETUP_SCOPES.find(([id]) => id === scopeOf(Q.page))?.[1] : null;
+      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : ['redundancy', 'show', 'labs'].includes(Q.page) ? 'TOOLS'
+        : `${modeLabel[Q.mode] || Q.mode.toUpperCase()}${scope ? ` / ${scope}` : ''}`;
       const view = Q.page === 'diagnostics' ? (Q.pages.diagnostics?.tabLabel?.() || 'OVERVIEW')
-        : Q.page === 'about' ? 'ABOUT'
-        : Q.page === 'redundancy' ? 'REDUNDANCY'
-        : Q.page === 'settings' ? 'SETTINGS'
-        : (NAV[Q.mode]?.find(([id]) => id === Q.page)?.[1] || String(Q.page).toUpperCase());
+        : SIDE_LABEL[Q.page] || (NAV[Q.mode]?.find(([id]) => id === Q.page)?.[1] || String(Q.page).toUpperCase());
       crumb.textContent = `${loc} / ${view}`;
     }
     for (const b of document.querySelectorAll('#nav button[data-p]')) b.classList.toggle('sel', b.dataset.p === Q.page);
+    for (const b of document.querySelectorAll('#scopesel button[data-g]')) b.classList.toggle('sel', b.dataset.g === scopeOf(Q.page));
     queueNavLayout();
-    // RUN multi-deck selector: visible on any RUN page when the show has more than one Stream Deck.
-    const deckSel = $('#decksel');
-    if (deckSel) {
-      const decks = Object.entries(Q.show?.decks || {});
-      const showDecks = Q.mode === 'run' && !Q.phone && decks.length > 1;
-      deckSel.hidden = !showDecks;
-      if (showDecks) {
-        const active = Q.runDeckId?.() || Q.store.get('qlx.deck') || decks[0][0];
-        const key = decks.map(([id]) => id).join(',') + '|' + active + '|' + Q.page;
-        if (deckSel.dataset.key !== key) {
-          deckSel.dataset.key = key;
-          deckSel.replaceChildren(
-            h('span', { class: 'k' }, 'DECK'),
-            h('div', { class: 'seg' }, decks.map(([id, d]) => h('button', {
-              class: id === active ? 'sel' : '',
-              title: `Open ${d.name || id} on RUN > DECK`,
-              onclick: () => Q.setRunDeck?.(id),
-            }, String(d.name || id).toUpperCase()))));
-        }
-      }
-    }
   }
   let pending = false, force = false;
   Q.render = (f = false) => { force ||= f; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; const ff = force; force = false; render(ff); }); } };
   function render(f) {
     if (!Q.show) return;
-    if (!['about', 'diagnostics', 'redundancy', 'settings'].includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
+    if (!SIDE.includes(Q.page) && !isModePage(Q.mode, Q.page)) Q.page = pageFor(Q.mode);
     const phoneEdit = Q.phone && Q.mode === 'edit';
     if (!built || document.body.classList.contains('phone') !== Q.phone || document.body.classList.contains('phone-edit') !== phoneEdit) {
       Q.pages[$('#page')?.dataset.p]?.leave?.();
@@ -1363,12 +1519,13 @@
     Q.paintUndersize?.();
     paintFeedback();
     $('#aboutnav')?.classList.toggle('upd', !!(Q.about?.update?.newer || Q.about?.update?.branchBehind));
-    const view = $('#viewicon'); if (view) view.hidden = Q.about?.viewer !== true;
+    const view = $('#viewbtn'); if (view) view.hidden = Q.about?.viewer !== true;
     document.getElementById('chrome')?.setAttribute('data-mode', Q.mode);
     document.getElementById('top')?.setAttribute('data-mode', Q.mode);
     const cl = $('#cmdline'); if (cl && cl.placeholder !== Q.pageHint()) cl.placeholder = Q.pageHint();
     const root = $('#page');
-    const pg = Q.page === 'diagnostics' ? Q.pages.diagnostics : Q.page === 'about' ? Q.pages.about : Q.page === 'redundancy' ? Q.pages.redundancy : Q.page === 'settings' ? Q.pages.settings : Q.phone && Q.mode !== 'edit' && Q.pages.phone ? Q.pages.phone : Q.mode === 'setup' && !Q.setupOk ? unlockPage : Q.pages[Q.page];
+    const pg = SIDE.includes(Q.page) ? (Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page])
+      : Q.phone && Q.mode !== 'edit' && Q.pages.phone ? Q.pages.phone : Q.needsPin(Q.page) && !Q.setupOk ? unlockPage : Q.pages[Q.page];
     if (!pg) { root.replaceChildren(h('div', { class: 'pad dim m' }, `NO PAGE ${Q.page}`)); return; }
     if (f || root.dataset.p !== pg.id) {
       Q.pages[root.dataset.p]?.leave?.();
@@ -1393,8 +1550,9 @@
       inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
       root.append(h('div', { class: 'pad unlock' },
         h('div', { class: 'hd' }, 'SETUP'),
-        h('p', { class: 'dim' }, 'Config, triggers, TSL, universes and patch.'),
-        h('div', { class: 'row' }, inp, h('button', { class: 'on', onclick: go }, 'UNLOCK')), msg));
+        h('p', { class: 'dim' }, 'SHOW and SYSTEM settings, SHOW FILE.'),
+        h('div', { class: 'row' }, inp, h('button', { class: 'on', onclick: go }, 'UNLOCK')), msg,
+        h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { title: 'This browser: no PIN', onclick: () => Q.goScope('user') }, 'USER PREFERENCES'))));
       Q.call('GET', '/api/setup/whoami').then(w => { if (!w.pinSet) msg.textContent = 'NO PIN YET: THE PIN YOU TYPE BECOMES THE SETUP PIN'; });
       setTimeout(() => inp.focus(), 50);
     },
@@ -1727,7 +1885,7 @@
           h('span', {}, 'STATION'), h('b', {}, a.show?.station || ''),
           h('span', {}, 'SAVED'), h('b', {}, saved || '')),
         Q.show?.firstStart ? h('div', { class: 'about-demo-info showhelp-info' },
-          h('p', { class: 'dim m' }, 'THIS STATION HAS AN EMPTY SHOW FILE. USE DEMO STARTERS FOR PATCH, PRESETS, AND LOOKS — OR CREATE YOUR OWN FROM SETUP · SHOW.'),
+          h('p', { class: 'dim m' }, 'THIS STATION HAS AN EMPTY SHOW FILE. USE DEMO STARTERS FOR PATCH, PRESETS, AND LOOKS — OR CREATE YOUR OWN FROM TOOLS > SHOW FILE.'),
           h('button', { type: 'button', class: 'helplink', onclick: () => Q.demos(true) }, 'BROWSE DEMO SHOWS…')) : null);
       const p = a.ports || {}, on = v => (v ? v : 'OFF');
       // HTTPS and the installed app. A tablet trusts the box's CA once; the panel then installs as an app.
@@ -1739,7 +1897,7 @@
       $('#abapp').replaceChildren(h('div', { class: 'hd' }, 'HTTPS AND APP'),
         kv([['THIS PAGE', location.protocol === 'https:' ? 'HTTPS' : 'HTTP'], ['APP', appStatus],
           ['VIEWPORT', `${innerWidth}×${innerHeight} @ ${Math.round(devicePixelRatio * 100) / 100}X`],
-          ['DENSITY', `${window.QLXDensity.PRESETS[Q.density()].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
+          ['SIZE', `${window.QLXDensity.PRESETS[Q.density()].name}${Q.densitySet() ? '' : ' (DEFAULT)'}`],
           ['HTTPS', t ? (t.port ? base : `OFF: ${String(t.error || '').toUpperCase()}`) : 'OFF (--no-https)'],
           ['CERTIFICATE', t ? (t.own ? `OWN: ${t.ca}` : t.ca) : null], ['CA SHA-256', t?.fingerprint], ['NAMES', t?.names?.join(', ')],
           ['RENEWS', t?.expires && !t.own ? `BY ${new Date(Date.parse(t.expires) - 30 * 864e5).toLocaleDateString()} (AUTOMATIC)` : null],
@@ -1771,8 +1929,8 @@
   // an install prompt, kept for ABOUT > INSTALL APP; iPad installs from Share > Add to Home Screen.
   // Tauri WebView is the desktop shell — show DESKTOP SHELL instead of PWA NOT INSTALLED.
   Q.desktopShell = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
-  // UI density (density.js): COMPACT / STANDARD / CONTROL ROOM, this browser only. Default STANDARD in the
-  // desktop shell, COMPACT in a browser. Scales the chrome and the PLAYBACK boards through --ui-scale.
+  // UI size (density.js): SMALL / NORMAL / LARGE (CONTROL ROOM), this browser only. Default NORMAL in the
+  // desktop shell, SMALL in a browser. Scales the chrome, PLAYBACK and small action buttons through --ui-scale.
   const DENSITY = window.QLXDensity;
   Q.densityDefault = () => DENSITY.fallback(Q.desktopShell);
   Q.density = () => DENSITY.resolve(store.get(DENSITY.KEY), Q.desktopShell);
@@ -1781,7 +1939,7 @@
   Q.setDensity = id => {
     store.set(DENSITY.KEY, DENSITY.valid(id) ? id : null);
     const d = Q.applyDensity();
-    Q.feedback(`DENSITY · ${DENSITY.PRESETS[d].label}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
+    Q.feedback(`SIZE · ${DENSITY.PRESETS[d].name}${Q.densitySet() ? '' : ' (DEFAULT)'}`);
     Q.render?.(true);
   };
   Q.stepDensity = dir => Q.setDensity(DENSITY.step(Q.density(), dir));

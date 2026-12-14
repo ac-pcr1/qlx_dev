@@ -9,8 +9,8 @@
 
 | Machine | Worker examples | Repo |
 | --- | --- | --- |
-| **TEdev0** | `C:\repos\QLX @ TEdev0` | `ac-pcr1/QLX` |
-| **OW-CASF-HAYA1** | `…\kgo-3d-studios` / `kgo-3d-repo` | `gitlab.disney.com/Alan.C.Hay/kgo-3d` |
+| **PC-1** | `C:\repos\QLX @ PC-1` | `ac-pcr1/QLX` |
+| **PC-2** | `…\kgo-3d-studios` / `kgo-3d-repo` | private repo (GitLab) |
 
 Self-hosted moves **tool execution** (shell, edits, builds) onto your PC. **Inference and planning stay in Cursor cloud**, so raising cloud agent quota still matters; local workers do not replace the model quota with offline LLMs.
 
@@ -26,7 +26,7 @@ A separate path is **Cursor desktop Agent/Composer** on an opened folder (no clo
    `curl https://cursor.com/install -fsS | bash` (Unix) or current Windows install path from [cursor.com/docs](https://cursor.com/docs) / blog *Self-Hosted Machines*.
 2. Sign in: `agent login` (browser once).
 3. `cd` into the repo checkout (must match git remote you want).
-4. Start worker: `agent worker start --name "TEdev0-QLX"` (name optional; keep process alive — tmux/service on always-on boxes).
+4. Start worker: `agent worker start --name "PC-1-QLX"` (name optional; keep process alive — tmux/service on always-on boxes).
 5. In [cursor.com/agents](https://cursor.com/agents) or Grok Build, pick that machine in the environment dropdown when starting a cloud agent / worker.
 6. For this **Project**, coordinators can also target an approved self-hosted worker id (already `approved: true` for your listed machines).
 
@@ -49,7 +49,7 @@ A separate path is **Cursor desktop Agent/Composer** on an opened folder (no clo
 | **Cloud agent VM checkout / branch state** | Does **not** move to your PC. Local worker uses **its** checkout (your `C:\repos\QLX`, etc.). |
 | **Past cloud agent transcripts** | Remain on those agent ids; they are not copied onto the worker. New work on a local worker is a new execution context. |
 | **Tracker / preferences / docs in Library** | Same Project store — available to workers that you give those paths. |
-| **Secrets / MCP / GitLab creds** | Local machine must already have git remotes, tokens, VPN as needed (advantage of HAYA1 / TEdev0 for Disney GitLab). |
+| **Secrets / MCP / GitLab creds** | Local machine must already have git remotes, tokens, VPN as needed (advantage of PC-2 / PC-1 for the private GitLab). |
 
 You do **not** “migrate” a cloud VM environment.json onto the laptop as a drop-in clone. You point a worker at an existing local clone (or clone fresh) and keep using the Project for context.
 
@@ -58,17 +58,17 @@ You do **not** “migrate” a cloud VM environment.json onto the laptop as a dr
 ## Concrete setup checklist (QLX + kgo-3d)
 
 1. Confirm workers still connected (dashboard or ask coordinator to list self-hosted workers).
-2. On **TEdev0**: keep `agent worker start` running from `C:\repos\QLX` (already registered).
-3. On **OW-CASF-HAYA1** (or laptop with kgo-3d): keep worker running from the kgo-3d checkout.
+2. On **PC-1**: keep `agent worker start` running from `C:\repos\QLX` (already registered).
+3. On **PC-2** (or laptop with kgo-3d): keep worker running from the kgo-3d checkout.
 4. When starting new cloud agents for code work: choose the **self-hosted machine** instead of a Cursor-hosted environment.
-5. For dual-repo work: either one machine with both checkouts + two workers, or two machines (current pattern: QLX on TEdev0, kgo-3d on HAYA1).
+5. For dual-repo work: either one machine with both checkouts + two workers, or two machines (current pattern: QLX on PC-1, kgo-3d on PC-2).
 6. Quota: if “cloud agent quota exceeded” persists after a small buffer, check whether the limit is **sessions / agent-hours** (still used by self-hosted for inference) vs **hosted VM seats**. Self-hosted avoids hosted VM boot cost but not model usage.
 
 ---
 
 ## Tradeoffs vs Cursor-hosted cloud
 
-| | Cursor-hosted cloud VM | Self-hosted (your PC / TEdev0) |
+| | Cursor-hosted cloud VM | Self-hosted (your PC / PC-1) |
 | --- | --- | --- |
 | Tool execution | Isolated VM | Your checkout, GPU, studio NICs, COM ports |
 | Network | Cursor egress policy | Your LAN / ETC / PCR / GitLab |

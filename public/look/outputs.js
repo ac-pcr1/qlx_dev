@@ -1,13 +1,15 @@
 // SETUP > OUTPUTS: named output targets (src/look/outputs.js). Each row is one target bound to one adapter of this
 // machine (or the OS route), sending all universes or a list, by sACN or Art-Net. Names come from the show type
-// (SETUP > SHOW): TV studio = ETC + PCR, plus an optional third network. REMAP changes the adapter, never the name.
+// (SETUP > SHOW > SHOW INFO): TV studio = ETC + PCR, plus an optional third network. REMAP changes the adapter, never the name.
 // RDM switch only on RDM-capable protocols (Art-Net); sACN has none. LIVE shows the last frame sent to one target.
 // Machine settings (outputs.json), never the show file. Status polls every 2 s and patches cells in place.
+// PRIORITY: per universe (the show's, both pair copies), per target (this machine), the other console (e.g. EOS 90)
+// and what goes out live and standby, with warnings. KILL: off the main UI, here only, with a confirm; pair-wide.
 (() => {
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
   const POLL_MS = 2000, LIVE_MS = 500;
-  let rootEl = null, info = null, busy = false, timer = null, liveId = null, liveTimer = null, remapId = null, structKey = '';
+  let rootEl = null, info = null, busy = false, timer = null, liveId = null, liveTimer = null, remapId = null, structKey = '', killHow = 'stop';
   const cells = new Map();   // target id -> { state, bind, pkts, err, row }
 
   const KINDS = { 'tv-studio': 'TV STUDIO', film: 'FILM SET', remote: 'SMALL REMOTE', corporate: 'CORPORATE', other: 'OTHER' };
@@ -72,6 +74,10 @@
     const v = await Q.prompt(`UNIVERSES FOR ${t.name}: ALL, OR E.G. 1-4,9`, t.universesText);
     if (v != null && v !== t.universesText) post({ id: t.id, set: { universes: v } });
   }
+  async function targetPriority(t) {
+    const v = await Q.prompt(`sACN PRIORITY FOR ${t.name}: 0-200, BLANK = SHOW`, t.priority ?? '');
+    if (v != null && String(v) !== String(t.priority ?? '')) post({ id: t.id, set: { priority: v === '' ? null : v } });
+  }
   async function protocol(t) {
     const p = t.protocol === 'sacn' ? 'artnet' : 'sacn';
     const warn = p === 'sacn' && t.rdm ? ' RDM GOES OFF.' : '';
@@ -97,13 +103,20 @@
     const on = h('input', { type: 'checkbox', checked: t.enabled, disabled: busy });
     on.onchange = () => post({ id: t.id, set: { enabled: on.checked } }, true);
     const route = t.bind?.strategy === 'route';
-    c.row = h('tr', { 'data-id': t.id },
+    const menu = () => [
+      { label: 'RENAME…', run: () => rename(t) },
+      ...(t.live ? [{ label: liveId === t.id ? 'CLOSE LIVE' : 'LIVE', run: () => (liveId === t.id ? closeLive() : openLive(t.id)) }] : []),
+      ...(route ? [] : [{ label: 'REMAP', run: () => { remapId = t.id; draw(); } }]),
+      ...(t.protocol === 'artnet' ? [{ label: 'DEST', run: () => dest(t) }] : []),
+      { label: 'REMOVE…', danger: true, run: () => remove(t) }];
+    c.row = h('tr', { 'data-id': t.id, ...Q.contextMenu(menu) },
       h('td', {}, on),
       h('td', {}, h('button', { class: 'm', title: 'RENAME', onclick: () => rename(t) }, t.name)),
       h('td', {}, h('button', { class: 'm', title: route ? '' : 'sACN / ART-NET', disabled: route, onclick: () => protocol(t) }, t.protocolLabel)),
       c.bind,
       c.state,
       h('td', {}, h('button', { class: 'm', onclick: () => universes(t) }, t.universesText)),
+      h('td', {}, t.priorityCapable ? h('button', { class: 'm' + (t.priority != null ? ' sel' : ''), title: 'BLANK = SHOW PRIORITY', onclick: () => targetPriority(t) }, t.priority ?? 'SHOW') : h('span', { class: 'dim m' }, '—')),
       rdmCell(t),
       c.pkts, c.err,
       h('td', {}, h('button', { class: liveId === t.id ? 'sel' : '', disabled: !t.live, onclick: () => (liveId === t.id ? closeLive() : openLive(t.id)) }, 'LIVE')),
@@ -118,12 +131,12 @@
     cells.clear();
     const rows = (info.targets || []).map(rowFor);
     if (info.optionalSlot) {
-      rows.push(h('tr', { class: 'dim' }, h('td', {}), h('td', { class: 'm', colspan: 2 }, 'OPTIONAL NET'), h('td', { class: 'm', colspan: 7 }, 'NOT NAMED'),
+      rows.push(h('tr', { class: 'dim' }, h('td', {}), h('td', { class: 'm', colspan: 2 }, 'OPTIONAL NET'), h('td', { class: 'm', colspan: 8 }, 'NOT NAMED'),
         h('td', {}, h('button', { onclick: () => add('optional') }, 'ADD'))));
     }
     return h('table', { class: 't' },
-      h('tr', {}, ['ON', 'NAME', 'PROTOCOL', 'BIND', 'STATE', 'UNIVERSES', 'RDM', 'PKTS', 'ERR', 'LIVE', ''].map(x => h('th', {}, x))),
-      rows.length ? rows : h('tr', {}, h('td', { class: 'dim m', colspan: 11 }, 'NO OUTPUT TARGETS')));
+      h('tr', {}, ['ON', 'NAME', 'PROTOCOL', 'BIND', 'STATE', 'UNIVERSES', 'PRIORITY', 'RDM', 'PKTS', 'ERR', 'LIVE', ''].map(x => h('th', {}, x))),
+      rows.length ? rows : h('tr', {}, h('td', { class: 'dim m', colspan: 12 }, 'NO OUTPUT TARGETS')));
   }
   async function add(role = null) {
     const name = await Q.prompt(role === 'optional' ? 'NAME FOR THE OPTIONAL NETWORK' : 'TARGET NAME', '');
@@ -138,6 +151,104 @@
       h('button', { class: 'on', onclick: () => add() }, '+ NETWORK TARGET'),
       missing.length ? h('button', { onclick: () => post({ applyProfile: true }) }, `ADD PROFILE ROWS · ${missing.map(m => m.label).join(', ')}`) : null,
       routeListed ? null : h('button', { onclick: () => post({ add: { route: true, name: 'OS ROUTE' } }) }, '+ OS ROUTE'));
+  }
+
+  // ---------- PRIORITY ----------
+  const span = list => { const v = [...new Set(list || [])].sort((a, b) => a - b); return !v.length ? '—' : v[0] === v[v.length - 1] ? String(v[0]) : `${v[0]}-${v[v.length - 1]}`; };
+  // A show universe's priority, saved into the space that owns it (a show edit: both pair copies get it).
+  async function universePriority(u, cur) {
+    const v = await Q.prompt(`SHOW sACN PRIORITY FOR UNIVERSE ${u}: 0-200`, cur ?? '');
+    if (v == null || v === '' || String(v) === String(cur)) return;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 200) return Q.toast('PRIORITY: 0-200', true);
+    Q.doc = null; const doc = await Q.loadDoc();
+    const [sid, S] = Object.entries(doc.spaces || {}).find(([, S]) => Object.keys(S.universes || {}).map(Number).includes(u)) || [];
+    if (!sid) return Q.toast(`UNIVERSE ${u} NOT IN A SPACE`, true);
+    const universes = Object.fromEntries(Object.entries(S.universes).map(([k, o]) => [k, +k === u ? { ...(o || {}), priority: n } : o]));
+    const r = await Q.send({ op: 'config', section: 'spaces', key: sid, value: { ...S, universes } });
+    Q.doc = null; Q.toast(r.message || (r.ok ? `U ${u} PRIORITY ${n}` : 'REFUSED'), !r.ok);
+    if (r.ok) { await load(); draw(); }
+  }
+  async function allPriority() {
+    const v = await Q.prompt('SHOW sACN PRIORITY FOR EVERY UNIVERSE: 0-200', '');
+    if (v == null || v === '') return;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 200) return Q.toast('PRIORITY: 0-200', true);
+    if (!await Q.confirm(`EVERY SHOW UNIVERSE TO ${n}. CONTINUE?`, 'SET')) return;
+    Q.doc = null; const doc = await Q.loadDoc();
+    for (const [sid, S] of Object.entries(doc.spaces || {})) {
+      const universes = Object.fromEntries(Object.entries(S.universes || {}).map(([k, o]) => [k, { ...(o || {}), priority: n }]));
+      const r = await Q.send({ op: 'config', section: 'spaces', key: sid, value: { ...S, universes } });
+      if (!r.ok) { Q.toast(r.message || 'REFUSED', true); break; }
+    }
+    Q.doc = null; await load(); draw();
+  }
+  async function otherConsole() {
+    const o = info.other || {};
+    const name = await Q.prompt('OTHER CONSOLE ON THESE UNIVERSES (E.G. EOS). BLANK = NONE', o.name || 'EOS');
+    if (name == null) return;
+    if (!name.trim()) return post({ other: null });
+    const pri = await Q.prompt(`${U(name)} sACN PRIORITY: 0-200`, o.priority ?? 90);
+    if (pri == null || pri === '') return;
+    post({ other: { name, priority: pri } });
+  }
+  function priority() {
+    const plan = info.plan || { rows: [], warnings: [] };
+    const paired = info.pairOffset != null;
+    return h('div', { style: { marginTop: '14px' } },
+      h('div', { class: 'row', style: { gap: '10px', alignItems: 'center', flexWrap: 'wrap' } },
+        h('span', { class: 'hd' }, 'sACN PRIORITY'),
+        h('span', { class: 'hd', style: { marginLeft: '8px' } }, 'OTHER CONSOLE'),
+        h('button', { class: 'm', onclick: otherConsole }, info.other ? `${info.other.name} ${info.other.priority}` : 'NONE'),
+        h('span', { class: 'dim m' }, paired ? `PAIR STANDBY −${info.pairOffset} (SETUP > PAIR)` : 'NOT PAIRED'),
+        info.mode === 'backup' ? h('span', { class: 'dim m' }, `MODE BACKUP −${info.backupOffset}`) : null,
+        h('span', { style: { flex: 1 } }),
+        h('button', { onclick: allPriority }, 'SET ALL UNIVERSES')),
+      h('table', { class: 't' },
+        h('tr', {}, ['UNIVERSE', 'SHOW', 'LIVE', paired ? 'STANDBY' : null, info.other ? info.other.name : null].filter(x => x != null).map(x => h('th', {}, x))),
+        plan.rows.map(r => {
+          const lo = r.live.length ? Math.min(...r.live) : null, slo = r.standby?.length ? Math.min(...r.standby) : null, op = info.other?.priority;
+          return h('tr', {},
+            h('td', { class: 'm' }, String(r.u)),
+            h('td', {}, h('button', { class: 'm', title: 'SHOW PRIORITY (BOTH COPIES)', onclick: () => universePriority(r.u, r.show) }, String(r.show))),
+            h('td', { class: 'm' + (op != null && lo != null && lo <= op ? ' warn' : '') }, r.sent ? span(r.live) : 'NOT SENT'),
+            paired ? h('td', { class: 'm' + (op != null && slo != null && slo <= op ? ' warn' : '') }, span(r.standby)) : null,
+            info.other ? h('td', { class: 'm dim' }, String(op)) : null);
+        })),
+      plan.warnings.map(w => h('div', { class: 'warn m' }, w)),
+      h('p', { class: 'dim m' }, 'SHOW: PER UNIVERSE, IN THE SHOW, BOTH COPIES. TARGET PRIORITY: THIS MACHINE, OVERRIDES THE SHOW. QLX MUST BE ABOVE THE OTHER CONSOLE LIVE AND STANDBY.'));
+  }
+
+  // ---------- KILL (off the main UI; pair-wide) ----------
+  async function kill() {
+    const how = killHow;
+    const text = how === 'stop' ? 'STOP SENDING. RECEIVERS HOLD THE LAST LOOK, OR TAKE A LOWER-PRIORITY CONSOLE AFTER THE sACN TIMEOUT.'
+      : 'SEND STREAM TERMINATED. RECEIVERS DROP QLX AT ONCE: A LOWER-PRIORITY CONSOLE TAKES OVER, ELSE THEIR LOSS SETTING.';
+    if (!await Q.confirm(`KILL OUTPUT: ${text}${info.pairOffset != null ? ' BOTH PAIR COPIES.' : ''} CONTINUE?`, 'KILL', true)) return;
+    busy = true;
+    const r = await Q.call('POST', '/api/outputs/kill', { how });
+    busy = false; Q.toast(r.message || (r.ok ? 'KILLED' : 'REFUSED'), !r.ok);
+    await load(); draw();
+  }
+  async function release() {
+    if (!await Q.confirm(`RELEASE: QLX SENDS AGAIN AT ITS PRIORITY${info.pairOffset != null ? ' (BOTH PAIR COPIES)' : ''}. CONTINUE?`, 'RELEASE', true)) return;
+    busy = true;
+    const r = await Q.call('POST', '/api/outputs/release', {});
+    busy = false; Q.toast(r.message || (r.ok ? 'RELEASED' : 'REFUSED'), !r.ok);
+    await load(); draw();
+  }
+  function killBlock() {
+    const k = info.kill;
+    return h('details', { open: !!k, style: { marginTop: '14px' } },
+      h('summary', { class: 'hd' + (k ? ' warn' : '') }, k ? `KILLED · ${k.how === 'terminate' ? 'TERMINATED' : 'STOPPED'}` : 'KILL OUTPUT'),
+      k ? h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '6px 0' } },
+        h('span', { class: 'warn m' }, `SINCE ${k.at ? new Date(k.at).toLocaleTimeString() : '—'}${k.by ? ` · ${U(k.by)}` : ''}`),
+        h('button', { class: 'on', disabled: busy, onclick: release }, 'RELEASE'))
+        : h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '6px 0', flexWrap: 'wrap' } },
+          h('div', { class: 'seg' }, [['stop', 'STOP SENDING · RECEIVERS HOLD'], ['terminate', 'STREAM TERMINATED · DROP NOW']].map(([v, l]) =>
+            h('button', { class: killHow === v ? 'sel' : '', onclick: () => { killHow = v; draw(); } }, l))),
+          h('button', { class: 'danger', disabled: busy, onclick: kill }, 'KILL OUTPUT')),
+      h('p', { class: 'dim m' }, 'EVERY TARGET, sACN AND ART-NET. KEPT OVER A RESTART UNTIL RELEASE. PAIRED: BOTH COPIES; NEITHER TAKES OVER.'));
   }
 
   // ---------- adapters ----------
@@ -198,8 +309,8 @@
   }
 
   // ---------- draw / poll ----------
-  const keyOf = i => JSON.stringify([i.mode, i.optionalSlot, i.unicast, i.engine, (i.missingRoles || []).length,
-    (i.targets || []).map(t => [t.id, t.name, t.enabled, t.protocol, t.universesText, t.rdm, t.bindText, t.dest, t.live]), (i.adapters || []).map(a => [a.ip, a.usedBy.join()])]);
+  const keyOf = i => JSON.stringify([i.mode, i.optionalSlot, i.unicast, i.engine, (i.missingRoles || []).length, i.other, i.kill, i.plan, i.pairOffset,
+    (i.targets || []).map(t => [t.id, t.name, t.enabled, t.protocol, t.universesText, t.priority, t.rdm, t.bindText, t.dest, t.live]), (i.adapters || []).map(a => [a.ip, a.usedBy.join()])]);
   function draw() {
     if (!rootEl || !info) return;
     if (!info.ok && info.targets == null) { rootEl.replaceChildren(h('div', { class: 'pad warn m' }, U(info.message || 'OUTPUTS NOT AVAILABLE'))); return; }
@@ -210,7 +321,9 @@
       table(),
       actions(),
       livePanel(),
+      priority(),
       adapters(),
+      killBlock(),
       h('p', { class: 'dim m' }, `THIS MACHINE ONLY · ${info.file || 'outputs.json'} · NOT IN THE SHOW, NOT SENT TO THE PAIR PEER`)));
     if (liveId) pollLive();
   }
