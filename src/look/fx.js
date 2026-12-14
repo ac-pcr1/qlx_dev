@@ -195,7 +195,9 @@ export function compileFx(id, X, ctx) {
       }
     }
   }
-  if (!fx.fixtures.length) warn(`${where}: touches no fixtures`);
+  // A bus recipe given no targets is an unassigned template (new shows start with six); the engine flags it when
+  // started. Warn when targets were given and none landed, or for any show FX.
+  if (!fx.fixtures.length && !(ctx.busRecipe && !tlist.length)) warn(`${where}: touches no fixtures`);
   fx.pos = positions(fx.fixtures, fx.order, fx.seed);
   fx.index = Object.fromEntries(fx.fixtures.map((f, i) => [f, i]));
   return fx;

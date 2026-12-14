@@ -185,3 +185,27 @@ test('recipe edit: not a playback op, so a trigger may not carry it', () => {
   d.triggers.gpi['9'] = { op: 'recipe', id: 'pulse', recipe: null };
   assert.ok(loadShow(d).errors.some(m => /recipe/i.test(m)), loadShow(d).errors.join('\n'));
 });
+
+test('unassigned bus recipes load quietly; given targets that land nowhere still warn; starting one says NO TARGETS', async () => {
+  const { starterBusRecipes } = await import('../src/look/bus-starters.js');
+  const noFix = ws => ws.filter(w => /touches no fixtures/.test(w));
+
+  // The six starters a new show gets: empty targets, no warning at load.
+  const d = sample();
+  d.effectsBus = { recipes: starterBusRecipes('interview') };
+  const r = loadShow(d);
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(noFix(r.warnings), []);
+  assert.equal(Object.keys(r.show.effectsBus.recipes).length, 6);
+
+  // Targets given but none land (an empty group): still a mistake, still warned.
+  const g = sample();
+  g.groups = { ...(g.groups || {}), nobody: { space: 'interview', fixtures: [] } };
+  g.effectsBus = { recipes: { stray: { space: 'interview', kind: 'pulse', targets: ['nobody'] } } };
+  const rg = loadShow(g);
+  assert.ok(noFix(rg.warnings).some(w => /stray/.test(w)), `expected a warning, got ${rg.warnings.join(' | ')}`);
+
+  // Starting an unassigned recipe runs harmlessly but says so.
+  const e = new LookEngine(r.show, { now: () => T0 });
+  assert.equal(e.exec({ op: 'bus', recipe: 'intensity-pulse', on: true }).message, 'BUS INTENSITY PULSE ON · NO TARGETS');
+});
