@@ -73,7 +73,7 @@ import { storeFromEnv } from './store.js';
 import { Locations } from './locations.js';
 import { MOVABLE, checkNewPath, readPaths, sameMachine, hasDesktop, openFolder } from './paths.js';
 import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, pairText, companionPairVars, pointsAtSelf, PAIR_DEFAULTS, PAIR_LIMITS, HANDOVER_ARM_MS } from './pair.js';
-import { simulateFailover } from './failover-sim.js';
+import { simulateFailover, frameDiff } from './failover-sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -456,12 +456,14 @@ export async function startLookServer(opts = {}) {
   const instanceId = crypto.randomUUID();
   let wire = null, pair = null;
   // A pair file (or --peer) that points at this copy is not used: this copy runs alone and the top bar says why.
-  let pairIgnored = null, simBusy = false;
+  let pairIgnored = null, simBusy = false, failTest = null;
   const PAIR_SELF = 'PAIR FILE POINTS AT THIS COPY · IGNORED';
   // Filled in once the server listens (the port is part of "this copy").
   let ownPort = opts.port ?? 8080;
   function fromWire(key, fn) { const prev = wire; wire = { key, n: 0 }; try { return fn(); } finally { wire = prev; } }
-  engine.exec = (cmd, o = {}) => (pair ? pair.submit(cmd, o, wire ? `${wire.key}#${wire.n++}` : null) : rawExec(cmd, o));
+  // TEST FAILOVER (op pairtest) runs on the copy it was typed on, leading or not: never sent to the leader.
+  engine.exec = (cmd, o = {}) => (cmd?.op === 'pairtest' ? failTestCmd(cmd, o)
+    : pair ? pair.submit(cmd, o, wire ? `${wire.key}#${wire.n++}` : null) : rawExec(cmd, o));
   engine.replaceDoc = (doc, why = 'IMPORT', o) => (pair && !pair.leading
     ? { ok: false, message: `FOLLOWER: ${String(why).toUpperCase()} ON ${pair.leaderLetter || 'THE LEADER'}` } : rawReplaceDoc(doc, why, o));
   const pairFile = `${base}.pair.json`;
@@ -473,7 +475,8 @@ export async function startLookServer(opts = {}) {
   const pairFromCli = !!pairCli.peer;
   let pairCfg = pairConfig({ ...readJson(pairFile), ...pairCli });
   const sourceName = () => engine.show.output?.sourceName || 'QLX';
-  const pairStatus = () => (pair ? pair.status() : { paired: false, node: pairCfg.node, role: null, enabled: pairCfg.enabled, ...(pairIgnored ? { ignored: pairIgnored } : {}) });
+  const pairStatus = () => ({ ...(pair ? pair.status() : { paired: false, node: pairCfg.node, role: null, enabled: pairCfg.enabled, ...(pairIgnored ? { ignored: pairIgnored } : {}) }),
+    ...(failTest ? { failTest } : {}) });
   // Who this copy is, as the peer sees it on TEST (SETUP > PAIR shows both before it links).
   const selfInfo = () => ({ host: os.hostname(), instance: instanceId, port: ownPort, show: engine.show.name, version: VERSION });
   const applyRole = () => {
@@ -516,6 +519,102 @@ export async function startLookServer(opts = {}) {
     if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, message: 'PAIR KEY' };
     return fn();
   };
+  // ---- TEST FAILOVER (SETUP > PAIR, CLI TEST FAILOVER [s]) ----
+  // A real handover to the other copy with output on, held for a set time, then handed back. Both handovers are
+  // timed, and the leading copy's output levels are compared before and after each at the same moment (the other
+  // copy answers POST /api/peer/frames). Setup PIN; asks first; refused while any space is ON AIR.
+  const FAILTEST = { defaultMs: 10000, minMs: 3000, maxMs: 120000 };
+  const framesAt = at => allFrames(engine.show, engine.resolved(at));
+  const encFrames = fr => Object.fromEntries(Object.entries(fr).map(([sp, us]) => [sp, Object.fromEntries(Object.entries(us).map(([u, b]) => [u, Buffer.from(b).toString('base64')]))]));
+  const decFrames = fr => Object.fromEntries(Object.entries(fr || {}).map(([sp, us]) => [sp, Object.fromEntries(Object.entries(us || {}).map(([u, b]) => [u, new Uint8Array(Buffer.from(String(b), 'base64'))]))]));
+  // The leading copy's levels at a time: here, or asked of the other copy. null when it can't say (an older QLX).
+  const leaderFrames = async (p, at) => {
+    if (p.leading) return framesAt(at);
+    try { const r = await p.post('/api/peer/frames', { at }, 3000); return r?.ok && r.frames ? decFrames(r.frames) : null; } catch { return null; }
+  };
+  const levelsText = d => (!d ? 'LEVELS NOT CHECKED' : d.differ ? `LEVELS DIFFER · ${d.differ} OF ${d.compared}` : 'LEVELS MATCH');
+  const failTestHoldMs = v => {
+    const n = Number(v);
+    return Number.isFinite(n) && v != null && v !== '' ? Math.min(FAILTEST.maxMs, Math.max(FAILTEST.minMs, Math.round(n))) : FAILTEST.defaultMs;
+  };
+  const failTestProblem = () => {
+    if (!pair) return 'NOT PAIRED';
+    if (failTest?.running) return 'TEST FAILOVER RUNNING';
+    if (pair.role === 'syncing') return 'SYNCING';
+    const peer = pair.status().peer || {};
+    if (!peer.ok) return 'PEER NOT ANSWERING';
+    if (peer.role === 'syncing') return 'PEER SYNCING';
+    if (!pair.leaderLetter) return 'NO LEADER';
+    const air = Object.entries(engine.runtime.spaces || {}).filter(([, rt]) => rt.onAir).map(([id]) => id.toUpperCase());
+    if (air.length) return `ON AIR (${air.join(', ')})`;
+    return null;
+  };
+  const failTestShow = patch => { failTest = { ...failTest, ...patch }; hub?.broadcast({ type: 'pair', pair: pairStatus() }); };
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  const waitUntil = async (fn, ms) => { const end = Date.now() + ms; while (!fn() && Date.now() < end) await sleep(50); return fn(); };
+  async function runFailTest(p, holdMs, by) {
+    const from = p.leaderLetter, to = from === pairCfg.node ? p.status().peer?.node : pairCfg.node;
+    const tag = `TEST FAILOVER ${by || ''}`.trim();
+    const finish = (ok, message) => {
+      failTestShow({ running: false, step: 'DONE', ok, message, at: Date.now() });
+      engine._log({ at: engine.now(), input: 'SETUP PAIR', by: by || 'panel', cmd: null, ok, message: `TEST FAILOVER · ${message}`.slice(0, 200) });
+    };
+    failTest = { running: true, step: 'TAKEOVER', startedAt: Date.now(), holdMs, by: by || null, from, to,
+      takeoverMs: null, handbackMs: null, levelsTakeover: null, levelsHandback: null, ok: null, message: `${to} TAKING OVER` };
+    failTestShow({});
+    engine._log({ at: engine.now(), input: 'SETUP PAIR', by: by || 'panel', cmd: null, ok: true, message: `TEST FAILOVER · START · ${from} → ${to} · HOLD ${holdMs / 1000} S` });
+    try {
+      let at = engine.now();
+      const before = await leaderFrames(p, at);
+      let t0 = Date.now();
+      const r1 = await p.handover(tag);
+      if (!r1.ok) return finish(false, `TAKEOVER REFUSED · ${r1.message} · ${from} STILL LEADS`);
+      const takeoverMs = Date.now() - t0;
+      await waitUntil(() => p.leaderLetter === to, 2000);
+      const after = before && await leaderFrames(p, at);
+      const levelsTakeover = before && after ? frameDiff(before, after) : null;
+      failTestShow({ step: 'HOLD', takeoverMs, levelsTakeover, holdUntil: Date.now() + holdMs, message: `${to} LEADS · TAKEOVER ${takeoverMs} MS · ${levelsText(levelsTakeover)}` });
+      engine._log({ at: engine.now(), input: 'SETUP PAIR', by: by || 'panel', cmd: null, ok: !levelsTakeover?.differ, message: `TEST FAILOVER · ${to} LEADS · TAKEOVER ${takeoverMs} MS · ${levelsText(levelsTakeover)}` });
+      await sleep(holdMs);
+      if (pair !== p) return finish(false, 'PAIR CHANGED DURING THE TEST');
+      await waitUntil(() => p.leaderLetter != null, 2000);
+      if (p.leaderLetter !== to) return finish(false, p.leaderLetter ? `${p.leaderLetter} TOOK THE LEAD DURING THE HOLD · NOT HANDED BACK` : 'NO LEADER AFTER THE HOLD');
+      failTestShow({ step: 'HANDBACK', message: `HANDING BACK TO ${from}` });
+      at = engine.now();
+      const before2 = await leaderFrames(p, at);
+      t0 = Date.now();
+      const r2 = await p.handover(tag);
+      if (!r2.ok) return finish(false, `HANDBACK REFUSED · ${r2.message} · ${to} STILL LEADS · FORCE FAILOVER TO GO BACK`);
+      const handbackMs = Date.now() - t0;
+      await waitUntil(() => p.leaderLetter === from, 2000);
+      const after2 = before2 && await leaderFrames(p, at);
+      const levelsHandback = before2 && after2 ? frameDiff(before2, after2) : null;
+      failTestShow({ handbackMs, levelsHandback });
+      const differ = !!(levelsTakeover?.differ || levelsHandback?.differ);
+      const levels = differ ? `LEVELS DIFFER (TAKEOVER ${levelsTakeover?.differ ?? '—'}, HANDBACK ${levelsHandback?.differ ?? '—'})`
+        : levelsTakeover && levelsHandback ? 'LEVELS MATCH' : 'LEVELS NOT CHECKED';
+      return finish(!differ, `${differ ? 'FAIL' : 'PASS'} · TAKEOVER ${takeoverMs} MS · HANDBACK ${handbackMs} MS · ${levels} · ${from} LEADS`);
+    } catch (e) {
+      return finish(false, `STOPPED · ${String(e.message || e).toUpperCase()}`);
+    }
+  }
+  // op pairtest { holdMs?, confirm? }: from the CLI (TEST FAILOVER [s]) or POST /api/pair/failtest. Asks first.
+  function failTestCmd(cmd, o = {}) {
+    const at = engine.now(), input = o.input ?? 'TEST FAILOVER', by = o.by ?? 'api';
+    const done = r => { engine._log({ at, input, by, cmd, ok: r.ok, message: r.message }); return r; };
+    if (!o.setup) return done({ ok: false, message: 'SETUP PIN' });
+    const problem = failTestProblem();
+    if (problem) return done({ ok: false, message: `TEST FAILOVER REFUSED · ${problem}` });
+    const holdMs = failTestHoldMs(cmd.holdMs);
+    const from = pair.leaderLetter, to = from === pairCfg.node ? pair.status().peer?.node : pairCfg.node;
+    const what = `${to} LEADS FOR ${holdMs / 1000} S WITH REAL OUTPUT, THEN HANDS BACK TO ${from}`;
+    if (!cmd.confirm) {
+      const question = `TEST FAILOVER · ${what}`;
+      return { ok: false, message: question, ask: { question, options: [{ label: 'TEST', cmd: { op: 'pairtest', holdMs, confirm: true } }] } };
+    }
+    runFailTest(pair, holdMs, by).catch(() => {});
+    return done({ ok: true, message: `TEST FAILOVER · ${what}` });
+  }
   // HAND OVER on a deck key (Companion, RUN > DECK): first press arms, a second within HANDOVER_ARM_MS hands over.
   let handoverArmedAt = 0, companionN = 0;
   const handoverArmed = () => !!handoverArmedAt && Date.now() - handoverArmedAt <= HANDOVER_ARM_MS;
@@ -1628,6 +1727,13 @@ export async function startLookServer(opts = {}) {
       } catch (e) { return { ok: false, message: `SIMULATION FAILED: ${String(e.message).toUpperCase()}` }; }
       finally { simBusy = false; }
     },
+    // TEST FAILOVER: the confirm is the panel's; this starts it. Progress and results come back in the pair status.
+    'POST /api/pair/failtest': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      const r = failTestCmd({ op: 'pairtest', holdMs: b?.holdMs, confirm: true },
+        { input: 'SETUP PAIR', by: `panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim(), setup: true });
+      return { ...r, ...pairStatus() };
+    },
     'POST /api/pair/handover': async (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
       if (!pair) return { ok: false, message: 'NOT PAIRED' };
@@ -1651,6 +1757,11 @@ export async function startLookServer(opts = {}) {
     }),
     'POST /api/peer/apply': (q, b, req) => peerCall(req, () => pair.node.handleApply(b)),
     'POST /api/peer/promote': (q, b, req) => peerCall(req, () => pair.node.handlePromote(b)),
+    // TEST FAILOVER on the other copy: this copy's output levels at that moment.
+    'POST /api/peer/frames': (q, b, req) => peerCall(req, () => {
+      const at = Number.isFinite(Number(b?.at)) ? Number(b.at) : engine.now();
+      return { ok: true, at, frames: encFrames(framesAt(at)) };
+    }),
     'POST /api/peer/handover': (q, b, req) => peerCall(req, async () => {
       if (!pair.leading) return { ok: false, message: 'NOT LEADING' };
       const r = await pair.node.handover(`peer ${b?.by || ''}`.trim());

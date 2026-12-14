@@ -555,6 +555,14 @@ export function parse(line, ctx, show) {
       done();
       return out([{ op: 'parked', space: all ? 'all' : space, action: w.toLowerCase() }]);
     }
+    // TEST FAILOVER [seconds]: a real handover to the other copy of a pair and back (Setup PIN; asks first).
+    if (w === 'TEST' && String(peek(1) || '').toUpperCase() === 'FAILOVER') {
+      next(); next();
+      let holdMs = null;
+      if (peek() != null && NUM.test(peek())) holdMs = Math.round(Number(next()) * 1000);
+      done();
+      return out([{ op: 'pairtest', ...(holdMs != null ? { holdMs } : {}) }]);
+    }
     if (w === 'RESET' && String(peek(1) || '').toUpperCase() === 'STATE') {
       next(); next(); done();
       return out([{ op: 'reset' }]);

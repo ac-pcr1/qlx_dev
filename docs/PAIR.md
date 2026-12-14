@@ -20,6 +20,7 @@ Setup reference: README, "Look server pair (SETUP > PAIR)".
 | Companion routing | On a paired copy, EXPORT COMPANION · ALL PAGES and COMPANION TALLY TRIGGER write both copies' addresses. Every key URL is `$(custom:qlx_url)/api/…`. The tally trigger polls A and B once a second and points `qlx_url` at the leader that answers, else at any copy that answers (a follower forwards presses to the leader). |
 | Self-pair guard | A peer address that is this machine on this copy's port, or that answers with this copy's instance id, is refused on TEST and SAVE. A pair file pointing at this copy is ignored at start: the copy runs alone and the banner's first line is `PAIR FILE POINTS AT THIS COPY · IGNORED`. SETUP > PAIR shows this copy's host, port and ID; TEST shows the peer's. |
 | Simulate | SETUP > PAIR > SIMULATE FAILOVER (Setup PIN): an in-memory pair of this show and state through the real pair code. Checks follow, output match, takeover within the failover time, output after takeover, new leader runs commands. No output, no pair file. For a backup drill without a second machine; it does not replace sections 3-5. |
+| Test failover | SETUP > PAIR > TEST FAILOVER (Setup PIN, confirm), or CLI `TEST FAILOVER [seconds]`: a real handover to the other copy with output on, held for HOLD (default 10 s, 3-120), then handed back. Only with a peer answering; refused while any space is ON AIR. Shows and logs (trigger log, `SETUP PAIR`) each handover's time and whether the leading copy's levels matched at the same moment (asked of the other copy). From either copy. |
 | Single copy | `&pair=0` (More menu: `… · THIS COPY ONLY`) writes the old one-host export. |
 
 Companion side (5.1.4, Generic HTTP 3.2.0): no internet access needed. Custom variables `qlx_a_url` and `qlx_b_url`
@@ -51,6 +52,15 @@ hold the two addresses; edit them in Companion if an address changes, a later po
 5. Check: PAIR key reads `A LEAD · B OK`, green. A look key fires on A; the look shows LIVE on both panels.
 
 If the deck uses the Companion key header (OPA on Launch), set the header value on the Generic HTTP connection.
+
+## 2a. TEST FAILOVER (off air)
+
+1. On either copy: SETTINGS > SYSTEM > FAILOVER (SETUP > PAIR), Setup PIN. HOLD (S) 10. TEST FAILOVER → B. Confirm.
+   Or on the command line: `TEST FAILOVER 10`, then TEST.
+2. sACN monitor: B goes to the show priority, A to the STANDBY offset; after 10 s they swap back. Stage does not change.
+3. RESULT reads `PASS · TAKEOVER n MS · HANDBACK n MS · LEVELS MATCH · A LEADS`. The same lines are in the trigger log.
+   LEVELS DIFFER means the two copies do not send the same levels (patch or show not the same on both).
+4. If the handback is refused, B still leads: FORCE FAILOVER → A.
 
 ## 3. Leader loss: pull A's network cable (or quit A)
 
