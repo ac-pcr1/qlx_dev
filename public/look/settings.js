@@ -243,7 +243,9 @@
     if (!force && next === sig) return;
     if (!force && rootEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     sig = next;
-    rootEl.replaceChildren(h('div', { class: 'pad setpage' }, h('div', { class: 'setgrid' }, ...pages[which]())));
+    // MACHINE and LABS: panels of mixed height in columns (no gaps under the short ones); one-panel pages stay a grid.
+    const cols = which === 'machine' || which === 'labs';
+    rootEl.replaceChildren(h('div', { class: 'pad setpage' }, h('div', { class: `setgrid${cols ? ' setcols' : ''}` }, ...pages[which]())));
   }
   for (const id of Object.keys(pages)) {
     Q.addPage(id, {

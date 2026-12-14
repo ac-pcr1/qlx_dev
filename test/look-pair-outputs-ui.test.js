@@ -102,7 +102,11 @@ test('full-time banner: state, primary / secondary or Eos as backup, priority, u
   const src = fs.readFileSync('public/look/app.js', 'utf8');
   const body = src.slice(src.indexOf('  function renderStateBar() {'), src.indexOf('  Q.renderStateBar = renderStateBar;'));
   const bar = el('div'); bar.dataset = {};
+  // As the browser's replaceChildren: null shows as "null", an array as "[object …]" (AC, Dec 13: "null PRIMARY …").
+  const fill = bar.replaceChildren;
+  bar.replaceChildren = function (...k) { assert.ok(k.every(x => x != null && x !== false && !Array.isArray(x)), 'no null or array reaches the DOM'); return fill.apply(this, k); };
   const Q = {};
+  new Function('Q', src.split('\n').find(l => l.includes('Q.put = ')))(Q);
   const draw = new Function('Q', 'h', '$', `${body}\nreturn renderStateBar;`)(Q, h, () => bar);
   draw();
   assert.equal(text(bar), 'OUTPUT —');

@@ -3,6 +3,13 @@
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
 ## Unreleased
+- SETTINGS: the status line and ADD LOCATION no longer show "null" or "[object HTMLLabelElement]" in place of a part
+  that is off or a list of fields (Q.put flattens and skips them, as h() does). SETTINGS > USER rows wrap instead of
+  overlapping at NORMAL and LARGE size. SYSTEM > MACHINE and LABS lay their panels in columns, without gaps under the
+  short ones. Right-click and long press open the menu at the pointer, not at the right end of a wide row.
+- Locations: `syncFolder` (or `QLX_SYNC_FOLDER`, or SETUP > LOCATIONS > CHANGE…) names the folder QLX uses inside each
+  sync folder found, default `QLX`; it stays inside the sync client's folder.
+- Google Drive: a service account location (`keyFile` + `folderId` of a Shared Drive folder), no sign-in. docs/LOCATIONS.md.
 - FX bus recipes with no targets (the six starters a new show gets) no longer log "touches no fixtures" at load.
   Starting one answers BUS <NAME> ON · NO TARGETS. A recipe given targets that land on no fixture still warns, as
   does any show FX.

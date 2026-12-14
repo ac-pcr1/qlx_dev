@@ -20,7 +20,7 @@
   const KIND_HINT = {
     folder: 'Network share or a sync folder (Google Drive, OneDrive, Dropbox for desktop). The sync client uploads.',
     s3: 'S3 or S3-compatible bucket. Credentials: keys here, an AWS profile, or this machine\'s AWS chain.',
-    gdrive: 'Google Drive API. Needs an OAuth client (TVs and Limited Input). Sign in with a device code.',
+    gdrive: 'Google Drive API. Either an OAuth client (TVs and Limited Input), signed in with a device code; or a service account: KEY FILE (path to its JSON key on the QLX machine) + FOLDER ID of a Shared Drive folder it can edit. No sign-in.',
     onedrive: 'OneDrive API (Microsoft Graph). Needs an app registration (public client). Sign in with a device code.',
     dropbox: 'Dropbox API. Needs an app key (App folder). Sign in by pasting a code.',
   };
@@ -133,15 +133,16 @@
     const draw = () => {
       const fs = kinds[kind] || [];
       const sync = kind === 'folder' && !existing ? (cfg.detected || []) : [];
-      body.replaceChildren(
+      Q.put(body,
         existing ? h('div', { class: 'k' }, `TYPE · ${KIND[kind]}`)
           : h('div', { class: 'seg loctypes' }, Object.keys(KIND).map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', onclick: () => { kind = k; testLine.textContent = ''; draw(); } }, KIND[k]))),
         h('p', { class: 'dim m' }, KIND_HINT[kind]),
         sync.length ? h('div', { class: 'locsync' }, h('span', { class: 'k' }, 'FOUND ON THIS COMPUTER'),
           sync.map(s => h('button', { type: 'button', title: s.path, onclick: () => { vals.path = s.path; vals.label = vals.label || s.label; draw(); } }, `${U(s.label)} · ${s.path}`))) : null,
         field('label', 'LABEL', { ph: KIND[kind] }),
-        fs.map(f => field(f.key, f.label, { secret: f.secret, set: existing?.secretSet?.[f.key], required: f.required,
-          ph: { region: 'us-east-1', tenant: 'common', folder: kind === 'onedrive' ? 'APP FOLDER' : 'QLX', prefix: 'qlx/shows', endpoint: 'https://… (S3-COMPATIBLE)', profile: 'AWS PROFILE NAME' }[f.key] || '' })),
+        fs.map(f => field(f.key, f.label, { secret: f.secret, set: existing?.secretSet?.[f.key], required: f.required && !f.unless,
+          ph: { region: 'us-east-1', tenant: 'common', folder: kind === 'onedrive' ? 'APP FOLDER' : 'QLX', prefix: 'qlx/shows', endpoint: 'https://… (S3-COMPATIBLE)', profile: 'AWS PROFILE NAME',
+            keyFile: 'SERVICE ACCOUNT ONLY: FULL PATH TO THE .json KEY', folderId: 'SERVICE ACCOUNT ONLY: FROM THE FOLDER\'S URL' }[f.key] || '' })),
         h('details', { class: 'locadv', open: !!vals.probe },
           h('summary', { class: 'k' }, 'ONLY WHEN REACHABLE'),
           field('probe', 'PROBE', { ph: 'tcp://host:443 · dns:host · https://…' }),
@@ -283,6 +284,15 @@
       h('label', { class: 'm' }, h('input', { type: 'checkbox', checked: !!view.detect, onchange: e => act(async () => {
         const r = await api.edit({ op: 'detect', detect: e.target.checked }); Q.actionResult('SYNC FOLDERS', r); if (!r.ok) Q.toast(r.message, true);
       }) }), ' OFFER SYNC FOLDERS FOUND HERE'),
+      h('div', { class: 'row locsub' },
+        h('span', { class: 'k' }, 'FOLDER INSIDE EACH'),
+        h('b', { class: 'm', title: 'Inside the sync client\'s own folder: only that folder is uploaded' }, view.syncFolder || 'QLX'),
+        view.syncFolderFromEnv ? h('span', { class: 'dim m' }, 'QLX_SYNC_FOLDER') : null,
+        h('button', { type: 'button', onclick: () => act(async () => {
+          const v = await Q.prompt(`FOLDER INSIDE EACH SYNC FOLDER (BLANK: ${view.syncFolderDefault || 'QLX'}). NAMES SEPARATED BY \\ OR /:`, view.syncFolder || '');
+          if (v == null) return;
+          const r = await api.edit({ op: 'syncFolder', syncFolder: v }); Q.actionResult('SYNC FOLDERS', r); Q.toast(r.message || (r.ok ? 'SAVED' : 'NOT SAVED'), !r.ok);
+        }) }, 'CHANGE…')),
       h('table', { class: 't' }, (view.detected || []).length ? view.detected.map(s => {
         const x = syncShown.find(i => i.id === s.id);
         return h('tr', {}, h('td', { class: 'rowname' }, U(s.label)), h('td', { class: 'dim m locwhere' }, s.path), h('td', {}, view.detect ? statusOf(x) : h('span', { class: 'dim m' }, 'HIDDEN')));

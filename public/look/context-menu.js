@@ -22,12 +22,16 @@
     swallowClick = false;
     e.stopPropagation(); e.preventDefault();
   }, true);
-  const openMenu = (el, items) => {
+  // Where the pointer was: right-click and long press open the menu there, not at the far edge of a wide row (AC,
+  // Dec 13: a right-click by BIND opened the menu at the row's right end). An event at 0,0 (some keyboard menu keys)
+  // has no point: the menu opens by the element as before.
+  const pointAt = e => (Number.isFinite(e?.clientX) && Number.isFinite(e?.clientY) && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : null);
+  const openMenu = (el, items, at = null) => {
     // Read the place first: building the list may redraw the page (a pick that selects) and detach el.
     const rect = el.getBoundingClientRect();
     const list = (typeof items === 'function' ? items() : items)?.filter(Boolean) || [];
     if (!list.length) return false;
-    Q.menu({ getBoundingClientRect: () => rect }, list);
+    Q.menu({ getBoundingClientRect: () => rect, at }, list);
     const menu = [...document.querySelectorAll('.rowmenu')].pop();
     // Up/Down/Home/End move through the items; Escape (in Q.menu) closes.
     menu?.addEventListener('keydown', e => {
@@ -46,7 +50,7 @@
       oncontextmenu: e => {
         if (off() || typing(e.target)) return;
         if (swallowClick) { e.preventDefault(); return; } // the long press already opened it
-        if (openMenu(e.currentTarget, items)) { e.preventDefault(); e.stopPropagation(); }
+        if (openMenu(e.currentTarget, items, pointAt(e))) { e.preventDefault(); e.stopPropagation(); }
       },
       onpointerdown: e => {
         stop();
@@ -54,7 +58,7 @@
         if (off() || e.pointerType === 'mouse' || !e.isPrimary || typing(e.target)) return;
         x = e.clientX; y = e.clientY;
         const el = e.currentTarget;
-        timer = setTimeout(() => { timer = null; if (openMenu(el, items)) swallowClick = true; }, LONG_PRESS_MS);
+        timer = setTimeout(() => { timer = null; if (openMenu(el, items, { x, y })) swallowClick = true; }, LONG_PRESS_MS);
       },
       onpointermove: e => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > SLOP) stop(); },
       onpointerup: stop, onpointercancel: stop, onpointerleave: stop,
@@ -74,7 +78,7 @@
     if (e.defaultPrevented || off() || typing(e.target)) return;
     if (swallowClick) { e.preventDefault(); return; }
     const m = rowMenu(e.target);
-    if (m && openMenu(m.row, m.items)) e.preventDefault();
+    if (m && openMenu(m.row, m.items, pointAt(e))) e.preventDefault();
   });
   let rowTimer = null, rx = 0, ry = 0;
   const rowStop = () => { clearTimeout(rowTimer); rowTimer = null; };
@@ -83,10 +87,11 @@
     if (e.qlxMenu || off() || e.pointerType === 'mouse' || !e.isPrimary || typing(e.target)) return;
     const m = rowMenu(e.target); if (!m) return;
     rx = e.clientX; ry = e.clientY;
-    rowTimer = setTimeout(() => { rowTimer = null; if (openMenu(m.row, m.items)) swallowClick = true; }, LONG_PRESS_MS);
+    rowTimer = setTimeout(() => { rowTimer = null; if (openMenu(m.row, m.items, { x: rx, y: ry })) swallowClick = true; }, LONG_PRESS_MS);
   });
   document.addEventListener('pointermove', e => { if (rowTimer && Math.hypot(e.clientX - rx, e.clientY - ry) > SLOP) rowStop(); });
   for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, rowStop);
   Q.contextMenu.open = openMenu;
+  Q.contextMenu.pointAt = pointAt;
   Q.contextMenu.LONG_PRESS_MS = LONG_PRESS_MS;
 })();
