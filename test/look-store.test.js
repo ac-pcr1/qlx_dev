@@ -1,5 +1,5 @@
-// QLX store (src/look/store.js): the --data folder kept in an S3 bucket (a Launch store). SigV4 against AWS's own
-// example, the Launch variables, and a look server against an in-process S3 stand-in that checks every signature:
+// QLX store (src/look/store.js): the --data folder kept in an S3 bucket (a hosted deploy's remote store). SigV4 against AWS's own
+// example, host-supplied variables, and a look server against an in-process S3 stand-in that checks every signature:
 // restore before the show loads, save on change, an empty bucket, a removed file, access denied, missing variables.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,16 +20,16 @@ test('SigV4: AWS example (GET object with Range)', () => {
   assert.equal(h.authorization, 'AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41');
 });
 
-test('config: Launch variables by suffix; overrides; URL fallback; missing bucket', () => {
+test('config: host variables by suffix; overrides; URL fallback; missing bucket', () => {
   assert.equal(storeConfig({}), null, 'no QLX_STORE: no store');
-  const c = storeConfig({ QLX_STORE: 'qlxproduction', AWS_REGION: 'us-west-2', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_PREFIX: '/env/prod/', STUDIOSHARE_STORE_QLXPRODUCTION_URL: 's3://b1/env/prod', STUDIOSHARE_STORE_QLXSANDBOX_BUCKET_NAME: 'other' });
+  const c = storeConfig({ QLX_STORE: 'prod', AWS_REGION: 'us-west-2', STUDIOSHARE_STORE_PROD_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_PROD_BUCKET_PREFIX: '/env/prod/', STUDIOSHARE_STORE_PROD_URL: 's3://b1/env/prod', STUDIOSHARE_STORE_SANDBOX_BUCKET_NAME: 'other' });
   assert.equal(c.bucket, 'b1'); assert.equal(c.prefix, 'env/prod'); assert.equal(c.region, 'us-west-2'); assert.equal(c.pathStyle, false);
-  assert.deepEqual(c.vars, ['STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_NAME', 'STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_PREFIX', 'STUDIOSHARE_STORE_QLXPRODUCTION_URL']);
-  const u = storeConfig({ QLX_STORE: 'qlxsandbox', STUDIOSHARE_STORE_QLXSANDBOX_URL: 'https://sb-bucket.s3.us-east-2.amazonaws.com/qlx' });
+  assert.deepEqual(c.vars, ['STUDIOSHARE_STORE_PROD_BUCKET_NAME', 'STUDIOSHARE_STORE_PROD_BUCKET_PREFIX', 'STUDIOSHARE_STORE_PROD_URL']);
+  const u = storeConfig({ QLX_STORE: 'sandbox', STUDIOSHARE_STORE_SANDBOX_URL: 'https://sb-bucket.s3.us-east-2.amazonaws.com/qlx' });
   assert.equal(u.bucket, 'sb-bucket'); assert.equal(u.prefix, 'qlx'); assert.equal(u.region, 'us-east-2');
   const o = storeConfig({ QLX_STORE: 'x', QLX_STORE_BUCKET: 'mine', QLX_STORE_ENDPOINT: 'http://127.0.0.1:9000/' });
   assert.equal(o.endpoint, 'http://127.0.0.1:9000'); assert.equal(o.pathStyle, true); assert.equal(o.prefix, '');
-  assert.match(storeConfig({ QLX_STORE: 'qlxproduction' }).problem, /no bucket/);
+  assert.match(storeConfig({ QLX_STORE: 'prod' }).problem, /no bucket/);
 });
 
 // An S3 stand-in: path-style, ListObjectsV2 / GET / PUT / DELETE, every request's signature checked.
@@ -67,7 +67,7 @@ async function fakeS3({ bucket = 'qlx-bucket', deny = false } = {}) {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const endpoint = `http://127.0.0.1:${server.address().port}`;
   return { objects, calls, endpoint, bucket, failNextPuts: n => { failPuts = n; }, close: () => new Promise(r => server.close(r)),
-    env: (extra = {}) => ({ QLX_STORE: 'qlxsandbox', STUDIOSHARE_STORE_QLXSANDBOX_BUCKET: bucket, STUDIOSHARE_STORE_QLXSANDBOX_PREFIX: 'qlx', QLX_STORE_ENDPOINT: endpoint, QLX_STORE_REGION: 'us-east-1', AWS_ACCESS_KEY_ID: KEY.accessKeyId, AWS_SECRET_ACCESS_KEY: KEY.secretAccessKey, AWS_EC2_METADATA_DISABLED: 'true', ...extra }) };
+    env: (extra = {}) => ({ QLX_STORE: 'sandbox', STUDIOSHARE_STORE_SANDBOX_BUCKET: bucket, STUDIOSHARE_STORE_SANDBOX_PREFIX: 'qlx', QLX_STORE_ENDPOINT: endpoint, QLX_STORE_REGION: 'us-east-1', AWS_ACCESS_KEY_ID: KEY.accessKeyId, AWS_SECRET_ACCESS_KEY: KEY.secretAccessKey, AWS_EC2_METADATA_DISABLED: 'true', ...extra }) };
 }
 
 const serve = (data, store) => startLookServer({ data, station: 'kgo', store, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, https: false, viewer: false, updateCheck: false, quiet: true });
@@ -138,7 +138,7 @@ test('access denied: one line, local-only, the server runs and nothing is upload
 
 test('missing variables: local-only, never a crash; no QLX_STORE: no store at all', async () => {
   const dir = path.join(tmp('novars'), 'kgo'), warns = [];
-  const store = storeFromEnv({ QLX_STORE: 'qlxproduction' }, dir, { log: () => {}, warn: m => warns.push(m) });
+  const store = storeFromEnv({ QLX_STORE: 'prod' }, dir, { log: () => {}, warn: m => warns.push(m) });
   assert.equal(store.status().mode, 'local-only'); assert.match(warns.join(), /no bucket/);
   const s = await serve(dir, store);
   await s.close();

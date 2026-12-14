@@ -1,4 +1,4 @@
-// Demo shows: the show files in examples/, offered by OPEN DEMO… (SETUP > SHOW), on a first start with no show, and
+// Demo shows: the show files in examples/, offered by OPEN DEMO… (TOOLS > SHOW FILE), on a first start with no show, and
 // by --show=demo:<name>. Opening one always works on a copy; the file in examples/ is never written.
 //
 // The list is read at run time: examples/demos.json if present ([{ file, name?, description? }], in that order),
@@ -70,7 +70,7 @@ export function readDemo(id, dir = EXAMPLES) {
 // What a show without fixtures and looks is: nothing in it to lose.
 export const isEmptyShow = doc => !count(doc?.fixtures) && !count(doc?.looks);
 
-// Show kinds offered on SETUP > SHOW and the show wizard (ids match demos where possible).
+// Show kinds offered on SETUP > SHOW INFO and the show wizard (ids match demos where possible).
 export const SHOW_KINDS = [
   { id: 'tv-studio', label: 'TV studio', blurb: 'Broadcast studio: dayparts, hits, talent looks.', demoId: 'studio',
     spaces: [{ name: 'Studio 1', from: 1, to: 3 }, { name: 'Flash 1', from: 8, to: 8 }] },
@@ -122,7 +122,7 @@ export function emptyShow({ showName = 'New show', spaceName = '', firstStart = 
   const kind = String(showKind || '').trim();
   if (kind) doc.showKind = kind;
   if (location != null && location !== '') doc.location = typeof location === 'string' ? location : { ...location };
-  if (firstStart) { doc._firstStart = true; doc._about = 'Made on first start. Open a demo, or start a new show, from SETUP > SHOW.'; }
+  if (firstStart) { doc._firstStart = true; doc._about = 'Made on first start. Open a demo, or start a new show, from TOOLS > SHOW FILE.'; }
   if (Array.isArray(spaces) && spaces.length) {
     for (const row of spaces) {
       const name = String(row.name || '').trim();

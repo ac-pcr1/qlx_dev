@@ -38,14 +38,14 @@ test('names: show name to file name', () => {
   assert.equal(showFileName(''), null);
 });
 
-test('config: file + QLX_LOCATIONS, env: secrets, bad entries reported; the Launch store is not a location', () => {
+test('config: file + QLX_LOCATIONS, env: secrets, bad entries reported; the remote store is not a location', () => {
   const dir = tmp('cfg');
   fs.writeFileSync(path.join(dir, 'locations.json'), JSON.stringify({ detect: false, locations: [
     { id: 'Share', kind: 'folder', path: '/mnt/share' },
     { id: 'gd', kind: 'gdrive', clientId: 'cid', clientSecret: 'env:GD_SECRET' },
     { id: 'bad id!', kind: 'folder' }, { id: 'x', kind: 'ftp' }, { id: 'share', kind: 'folder', path: '/dup' }] }));
   const env = { GD_SECRET: 's3cret', QLX_LOCATIONS: JSON.stringify([{ id: 'dbx', kind: 'dropbox', appKey: 'k' }]),
-    QLX_STORE: 'qlxproduction', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_QLXPRODUCTION_BUCKET_PREFIX: 'env/prod', QLX_STORE_LABEL: 'Studio share' };
+    QLX_STORE: 'prod', STUDIOSHARE_STORE_PROD_BUCKET_NAME: 'b1', STUDIOSHARE_STORE_PROD_BUCKET_PREFIX: 'env/prod', QLX_STORE_LABEL: 'Show store' };
   const c = locationsConfig({ env, dir });
   assert.deepEqual(c.locations.map(l => l.id), ['share', 'gd', 'dbx'], 'the shows folder already lives in the store');
   assert.deepEqual([...c.fromEnv], ['dbx']);
@@ -77,13 +77,16 @@ test('detect: sync folders on Windows and macOS', () => {
   assert.deepEqual(detectSyncFolders({ platform: 'linux', home: '/home/a', env: {}, exists: () => false, readdir: () => [], readFile: () => { throw new Error(); } }), []);
 });
 
-test('folder: sync folder made on first save; EXISTS without replace; probe hides an unreachable location', async () => {
+test('folder: sync folder made on first save; EXISTS without replace; a location whose probe fails is absent', async () => {
   const root = tmp('sync'), share = tmp('share');
   const loc = new Locations({ env: { QLX_LOCATIONS: JSON.stringify([{ id: 'share', kind: 'folder', path: share }, { id: 'gone', kind: 'folder', path: path.join(share, 'nope') },
     { id: 'net', kind: 'folder', path: share, probe: 'tcp://127.0.0.1:1' }]) }, dir: tmp('d'), ...quiet,
   detect: () => [{ id: 'gdrive-sync', kind: 'folder', sync: 'gdrive', label: 'GOOGLE DRIVE', root, path: path.join(root, 'QLX') }] });
   const items = await loc.list();
-  assert.deepEqual(items.map(i => [i.id, i.available, i.reason]), [['share', true, null], ['gone', false, 'NOT FOUND'], ['net', false, 'UNREACHABLE'], ['gdrive-sync', true, null]]);
+  assert.deepEqual(items.map(i => [i.id, i.available, i.reason]), [['share', true, null], ['gone', false, 'NOT FOUND'], ['gdrive-sync', true, null]], 'probe not answering: not listed at all');
+  assert.ok(!JSON.stringify(items).includes('UNREACHABLE'));
+  const cfg = await loc.configViewShown();
+  assert.ok(!cfg.fromEnv.some(x => x.id === 'net') && !cfg.locations.some(x => x.id === 'net'), 'not in SETUP > LOCATIONS either');
   assert.deepEqual(await loc.files('gdrive-sync'), [], 'no QLX folder yet: empty, not an error');
   const r = await loc.save('gdrive-sync', 'Morning', SHOW);
   assert.equal(r.file, 'Morning.qlx.json');
@@ -94,7 +97,7 @@ test('folder: sync folder made on first save; EXISTS without replace; probe hide
   fs.writeFileSync(path.join(root, 'QLX', 'notes.txt'), 'x');
   assert.deepEqual((await loc.files('gdrive-sync')).map(f => f.name), ['Morning.qlx.json']);
   await assert.rejects(loc.open('gdrive-sync', '../x.qlx.json'), { code: 'NO SUCH FILE' });
-  await assert.rejects(loc.files('net'), { code: 'UNREACHABLE' });
+  await assert.rejects(loc.files('net'), { code: 'NO SUCH LOCATION' }, 'same answer as a location that does not exist');
 });
 
 test('probe: tcp, http (any status), dns', async () => {

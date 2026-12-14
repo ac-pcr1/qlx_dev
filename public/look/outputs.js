@@ -1,6 +1,6 @@
 // SETUP > OUTPUTS: named output targets (src/look/outputs.js). Each row is one target bound to one adapter of this
 // machine (or the OS route), sending all universes or a list, by sACN or Art-Net. Names come from the show type
-// (SETUP > SHOW): TV studio = ETC + PCR, plus an optional third network. REMAP changes the adapter, never the name.
+// (SETUP > SHOW > SHOW INFO): TV studio = ETC + PCR, plus an optional third network. REMAP changes the adapter, never the name.
 // RDM switch only on RDM-capable protocols (Art-Net); sACN has none. LIVE shows the last frame sent to one target.
 // Machine settings (outputs.json), never the show file. Status polls every 2 s and patches cells in place.
 // PRIORITY: per universe (the show's, both pair copies), per target (this machine), the other console (e.g. EOS 90)

@@ -16,7 +16,7 @@ const fakeEl = () => {
   return { dataset: {}, props, style: { setProperty: (k, v) => { props[k] = v; } } };
 };
 
-test('three presets, evenly spaced: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2', () => {
+test('three presets, evenly spaced: SMALL 1, NORMAL 1.5, LARGE (CONTROL ROOM) 2', () => {
   const D = load();
   assert.deepEqual([...D.ORDER], ['compact', 'standard', 'control-room']);
   assert.equal(D.KEY, 'qlx.ui.density');
@@ -24,7 +24,8 @@ test('three presets, evenly spaced: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2', ()
   assert.equal(D.PRESETS.compact.scale, 1);
   assert.equal(D.PRESETS.standard.scale, 1.5);
   assert.equal(D.PRESETS['control-room'].scale, 2);
-  assert.deepEqual([...D.ORDER.map(id => D.PRESETS[id].label)], ['COMPACT', 'STANDARD', 'CONTROL ROOM']);
+  assert.deepEqual([...D.ORDER.map(id => D.PRESETS[id].label)], ['SMALL', 'NORMAL', 'LARGE']);
+  assert.equal(D.PRESETS['control-room'].name, 'LARGE · CONTROL ROOM');
 });
 
 test('default is STANDARD in the desktop shell and COMPACT in a browser; a stored pick wins', () => {
@@ -85,4 +86,19 @@ test('look.css: one --ui-scale drives chrome and PLAYBACK; COMPACT keeps the old
   // COMPACT is scale 1 with the pre-density heights; its TAKE row keeps its natural height.
   assert.match(css, /:root\{--ui-scale:1;/);
   assert.match(css, /html\[data-density="compact"\]\{--take-h:0px\}/);
+});
+
+test('size scales the command bar and the small action pills with the chrome', () => {
+  const css = read('public/look/look.css');
+  assert.match(css, /--cmd-h:calc\(86px \* var\(--ui-scale\)\)/);
+  for (const rule of [/#cmd\{height:var\(--cmd-h\)\}/, /#cmd button\{height:3\.1429rem/, /#cmd \.cmdrow button\.cmdsub\{height:2\.2857rem/,
+    /#cmd input\{height:2\.8571rem/, /#cmd #cmdspace\{height:2\.2857rem/, /#cmdac button\{min-height:1\.8571rem/, /\.rowmenu button\{padding:\.6429rem/,
+    /\.board \.bh \.tag\{font-size:calc\(10px \* var\(--ui-scale,1\)\)/]) assert.match(css, rule);
+});
+
+test('SIZE row: buttons show their scale and mark LARGE as CONTROL ROOM', () => {
+  const js = read('public/look/settings.js');
+  assert.match(js, /h\('b', \{\}, 'SIZE'\)/);
+  assert.match(js, /×\$\{D\.PRESETS\[id\]\.scale\}/);
+  assert.match(js, /id === 'control-room' \? h\('span', \{ class: 'dnote' \}, 'CONTROL ROOM'\)/);
 });

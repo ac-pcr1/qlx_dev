@@ -37,7 +37,7 @@ export const PROTOCOLS = Object.freeze({
   sacn: Object.freeze({ id: 'sacn', label: 'sACN', kind: 'net', rdmCapable: false, priority: true }),
   artnet: Object.freeze({ id: 'artnet', label: 'ART-NET', kind: 'net', rdmCapable: true, priority: false }),
 });
-// Default names by show type (SETUP > SHOW, src/look/demos.js SHOW_KINDS). Renameable afterwards.
+// Default names by show type (SETUP > SHOW INFO, src/look/demos.js SHOW_KINDS). Renameable afterwards.
 // optionalNet: the profile offers a third named network slot.
 export const PROFILES = Object.freeze({
   'tv-studio': Object.freeze({ plant: 'ETC', control: 'PCR', optionalNet: true }),

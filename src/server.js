@@ -81,7 +81,7 @@ const badPins = new Map(); // addr -> [times]: five wrong PINs in a minute locks
 const pinTries = addr => { const now = Date.now(), t = (badPins.get(addr) || []).filter(x => now - x < 60000); badPins.set(addr, t); return t; };
 const sim = !!args.sim;
 // No --host: Node listens on [::] dual-stack (IPv6 + IPv4), or 0.0.0.0 where IPv6 is off.
-// Launch probes http://localhost:8080/, which resolves to [::1]; an IPv4-only socket never passes it.
+// A hosted deploy's health check probes http://localhost:8080/, which resolves to [::1]; an IPv4-only socket never passes it.
 const bindHost = args.host || undefined;
 
 // ---------- engine ----------

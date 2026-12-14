@@ -26,7 +26,7 @@ test('phase 4: PLAYBACK minimum 1024×600, banner text names the fix', () => {
   assert.equal(D.undersize(1920, 599), true);
   assert.equal(D.undersizeText(1920, 1080), '');
   assert.equal(D.undersizeText(900, 560), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / FULL SCREEN');
-  assert.equal(D.undersizeText(900, 560, { full: true, density: 'control-room' }), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / LOWER DENSITY');
+  assert.equal(D.undersizeText(900, 560, { full: true, density: 'control-room' }), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / SMALLER SIZE');
 });
 
 test('phase 4: banner only on RUN > PLAYBACK, takes no clicks; page scrolls instead of squeezing', () => {
@@ -60,8 +60,8 @@ test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
     '#panelclock{font-size:.7143rem}']) {
     assert.ok(css.includes(rule), rule);
   }
-  // The LINK chip tucks into VIEWS at a wider bar when the chrome is larger.
-  assert.match(app, /LINK_BAR_HIDE_TOP \* k/);
+  // The top bar measures itself at each size: tabs fold, then the right-hand buttons shrink, then fold into MENU.
+  assert.match(app, /const FITS = \['full', 'tight', 'fold'\]/);
 });
 
 test('phase 6: focus outline on PLAYBACK controls, high-contrast LIVE / PGM, no layout change', () => {

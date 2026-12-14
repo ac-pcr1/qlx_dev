@@ -592,7 +592,7 @@ it would touch, nothing changed) and `POST /api/setup/<space>/reset`.
 
 ## Docker
 
-The default `Dockerfile` (what Launch deploys) runs the **look engine** and its panel (`src/look/server.js --data=/data/<station>`). The first start imports `stations/<LX_STATION>/station.json` into `/data/<station>/show.qlx.json`; the show, live state, trigger log and Setup PIN hash stay in the `/data` volume, so a redeploy keeps them (delete `show.qlx.json` there to import again). `QLX_SETUP_PIN` fixes the Setup PIN; unset, the first unlock sets it.
+The default `Dockerfile` (what a hosted deploy runs) runs the **look engine** and its panel (`src/look/server.js --data=/data/<station>`). The first start imports `stations/<LX_STATION>/station.json` into `/data/<station>/show.qlx.json`; the show, live state, trigger log and Setup PIN hash stay in the `/data` volume, so a redeploy keeps them (delete `show.qlx.json` there to import again). `QLX_SETUP_PIN` fixes the Setup PIN; unset, the first unlock sets it.
 
 The Dec 5 cue-list controller is `Dockerfile.dec5` (Rust, a static binary) and `Dockerfile.node` (Node): `docker build -f Dockerfile.dec5 -t qlx:dec5 .`. Its saved looks, rig edits, state and log also go in `/data/<station>`.
 
@@ -606,11 +606,11 @@ docker run --rm -p 8080:8080 -e LX_ARGS=--no-sacn qlx   # try the look panel (Do
 - **Options:** `LX_STATION` picks the station, `LX_PORT` the HTTP port, `QLX_SETUP_PIN` the Setup PIN, and `LX_ARGS` passes any other server option (look engine: `--no-sacn`, `--unicast=`, `--setup-timeout=`; Dec 5 images: `--sim`, `--node=B --peer=http://A:8080`, `--programmer-pin=...`).
 - **Two copies (Dec 5 images):** run one container on each controller with `LX_ARGS="--node=A --peer=http://<B>:8080"` and the reverse.
 
-### Launch / S3 store
+### Remote S3 store
 
-Launch has no lasting disk, so the data folder (`/data/<station>`) is kept in the environment's S3 store. Set `QLX_STORE` to the store's name (`qlxproduction`, `qlxsandbox`); unset, nothing changes (desktop, Tauri, local Docker).
+A host with no lasting disk can keep the data folder (`/data/<station>`) in an S3 store. Set `QLX_STORE` to a name for the store; unset, nothing changes (desktop, Tauri, local Docker). Notes for a particular hosted deploy are kept in its private deploy copy, not here.
 
-- **Variables:** `STUDIOSHARE_STORE_<NAME>_*` (bucket, prefix, URL; matched by suffix, logged by name at start). `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style) override them. Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in SETUP > SHOW (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name. Any S3 bucket works outside Launch with `QLX_STORE_BUCKET`/`_PREFIX`/`_REGION`.
+- **Variables:** `QLX_STORE_BUCKET`, `QLX_STORE_PREFIX`, `QLX_STORE_REGION` and `QLX_STORE_ENDPOINT` (S3-compatible endpoint, path-style); a host may also supply the bucket, prefix and URL under its own variable names (see `storeConfig` in `src/look/store.js`). Region: `AWS_REGION`. `QLX_STORE_LABEL` names the store in TOOLS > SHOW FILE (SAVE AS, OPEN SHOW, AUTOSAVE); default: the `QLX_STORE` name.
 - **Credentials:** the default AWS chain: `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `~/.aws` shared files (`AWS_PROFILE`; static keys or `credential_process`), web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`), container credentials, EC2 instance metadata. No keys in the image or the repo.
 - **Keys:** `<prefix>/<station>/…`, a mirror of the data folder: show, `.settings.json`, `.history/`, `.access.json` (Setup PIN hash), `.state.json`, `.rev.json`, `.pair.json`, trigger log. Not stored: `*.tmp`, `tls/`, `locations.json`, `.locations/`.
 - **Start:** the bucket's files are written into the data folder before the show loads. Empty bucket: the station imports as usual and is uploaded.
@@ -626,10 +626,10 @@ provider in [docs/LOCATIONS.md](docs/LOCATIONS.md).
 
 - **Config:** `<data folder>/locations.json` (or the show's folder), `QLX_LOCATIONS_FILE`, `QLX_LOCATIONS` (JSON). `"env:NAME"` reads a value from the environment. Never committed (`.gitignore`).
 - **Sync folders:** found on this computer (`detect`, default on): Google Drive for desktop, OneDrive, Dropbox. QLX writes to a `QLX` subfolder; the sync client uploads.
-- **Launch store:** not a location: with `QLX_STORE` the shows folder (SETUP > SHOW) is already in the store. Add an `s3` location for another bucket.
-- **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (a company network check without naming it in code).
+- **Remote store:** not a location: with `QLX_STORE` the shows folder (TOOLS > SHOW FILE) is already in the store. Add an `s3` location for another bucket.
+- **Probe:** `"probe": "tcp://host:port" | "dns:host" | "https://…"`: the location is offered only while it answers (the location is absent everywhere otherwise).
 - **Sign-in:** Google Drive and OneDrive by device code; Dropbox by a pasted code (PKCE). Tokens in `<data>/.locations/<id>.json` (mode 600) or `QLX_LOCATION_<ID>_REFRESH_TOKEN`.
-- **Panel:** OPEN SHOW and SAVE AS list every location; ones whose probe isn't answering are left out, ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
+- **Panel:** OPEN SHOW and SAVE AS list every location; one whose probe isn't answering is absent everywhere (lists, SETUP > LOCATIONS, API) with nothing naming it; ones not ready (sign-in, missing ID) are shown greyed with the reason. ADD LOCATION… in both, and SETUP > LOCATIONS (Setup PIN) to add, edit, test, connect, disconnect and remove. Secrets are typed there, written to `locations.json` only, and never sent back to the panel (blank on EDIT keeps the saved one).
 - **API:** `GET /api/locations`, `GET /api/locations/files?loc=`, `POST /api/locations/save` `{loc, name, replace}` (no PIN), `POST /api/locations/open` `{loc, file}`, `/connect`, `/finish` `{loc, code}`, `/disconnect`, `/reload`, `GET`/`POST /api/locations/config` `{op: add|edit|remove|detect, loc, id}`, `POST /api/locations/test` `{loc, id}` (Setup PIN). `POST /api/show/open/read` also takes `{loc, file}` (preview, then take, as the shows folder). Panel calls: `Q.locations` (`public/look/locations.js`).
 
 ## Files
@@ -673,7 +673,7 @@ looks and triggers the map file names. The same show's USITT ASCII export (`--as
 fixture type's DMX layout and CCT range, and the effect steps the map's hits become chase FX from. Keep the
 exports out of git (`*.csv` and `*.asc` are ignored).
 
-In the panel, SETUP > SHOW > NEW SHOW FROM EOS takes the `.csv` and the `.asc` picked together, with no map
+In the panel, TOOLS > SHOW FILE > NEW SHOW FROM EOS takes the `.csv` and the `.asc` picked together, with no map
 file: macros that recall palettes ("Group 1 Color_Palette 1 Intensity_Palette 2 Time 3") and labelled presets are
 offered as looks, ticked on the review. MACRO LOOKS KEEP THE MACRO'S GROUP limits a macro look to its group, as
 the console does; off, the look holds every channel in its palettes. With the studio viewer installed, the same
@@ -705,9 +705,15 @@ change and restored at start; every trigger goes to `<show>.log.jsonl`. SIGHUP r
 
 ## Look engine web UI (milestone 4)
 
-The look engine's own server and panel. RUN (playback boards with preview before TAKE, a stage map, the trigger
-log), EDIT (programmer, looks, overlays, FX, groups, palettes and the home palette) and SETUP behind the shared
-PIN (config, triggers, TSL, patch). One command bar on every page checks each line as it is typed with the same
+The look engine's own server and panel. RUN holds only ways to operate the show: PLAYBACK (boards with preview
+before TAKE), and STAGE for now; clicking RUN always opens PLAYBACK. EDIT builds (programmer, looks, overlays, FX,
+groups, palettes and the home palette). SETTINGS (shown as SETTINGS; the mode id and older text say SETUP) is the
+one settings place, in three scopes: SHOW (saved in the show file: show info, config, triggers, TSL, patch, kiosks, decks) and
+SYSTEM (this machine: outputs, pair, locations, PIN, ports, HTTPS, tablet defaults), both behind the shared PIN,
+and USER (this browser's preferences, no PIN). TOOLS holds actions only: SHOW FILE (open, import, export, save as,
+wizard, history), SAVE, LABS (test tweaks that may go), LOCK. Map: `docs/SETTINGS.md`. The top bar: RUN / EDIT / SETTINGS and the show on the left, status in the
+middle (never shrinks), menus and actions on the right, which get smaller and then fold into one MENU on narrow
+screens. One command bar on every page checks each line as it is typed with the same
 parser as the server; F1 opens the help. Design and choices: `docs/design/2026-12-06-look-engine-m4.md`.
 
 ```
@@ -716,15 +722,15 @@ npm run look -- --show=examples/sample-show.qlx.json --setup-pin=1234   # panel 
 
 `/status` is a read-only status page, `/help` the printable cheat sheet, `/api/companion` Companion's variables.
 
-### Stream Decks (SETUP > DECKS, RUN > DECK)
+### Stream Decks (SETUP > DECKS)
 
 - **SETUP > DECKS**: NEW DECK lays a deck out from a space (its looks, overlays and FX, with ALL OFF, ON AIR and
   BLACKOUT at the end; more pages when it doesn't fit). Pick the model (Studio 2 × 16 + 2 dials, XL, MK.2, +, Neo,
   Mini), click any key on the drawing to set what it does (look, overlay or FX on/off, ALL OFF, ON AIR, BLACKOUT, SAFE,
   go to page, any command line), its label and colour; add pages; point the dials at a space. SAVE, then
   **COMPANION MAP** downloads the build sheet: per key, the GET Companion sends and the variable that lights it.
-- **RUN > DECK** draws the saved deck live: keys light from what is up, whoever fired it (switcher, panel, kiosk), and
-  a tap presses the key as Companion does. Dials: ◀ ▶ walk the space's looks, PUSH takes the one shown.
+- The live RUN > DECK view is gone (AC, Dec 13): the deck is the physical Stream Deck. Old links to it open
+  SETUP > DECKS.
 - Companion: each key is `GET /api/deck/press?deck=<id>&page=<n>&key=<n>`; dials `GET /api/deck/dial?deck=&dial=&step=±1`
   and `&push=1`; feedback polls `/api/companion` (`look_<id>`, `overlay_<id>`, `fx_<id>`, `<space>_onair` …).
 - **EXPORT COMPANION** (deck editor) downloads a Companion 5.x page import file for the page on screen
@@ -734,7 +740,7 @@ npm run look -- --show=examples/sample-show.qlx.json --setup-pin=1234   # panel 
   `$(custom:qlx)`. Create the custom variable `qlx` (empty) in Companion, and import **COMPANION TALLY TRIGGER** (⋯ menu,
   a trigger list) once: it fills `qlx` from `/api/companion` every second; each key also re-reads it on release.
   Studio keys sit at columns 1-16 with the dials at columns 0 and 17; Stream Deck + dials on row 4.
-  Behind Launch: the WITH KEY HEADER versions send `x-qlx-companion-key: $(custom:qlx_key)`; put the key in that
+  Behind a sign-in proxy: the WITH KEY HEADER versions send `x-qlx-companion-key: $(custom:qlx_key)`; put the key in that
   Companion custom variable, never in the show or the repo.
 - **EXPORT COMPANION · ALL PAGES** downloads one Companion `full` file with every page of the deck (pages 1..N,
   or from `start=`), the tally trigger and the custom variable `qlx` (plus `qlx_key` with the key-header variant). In
@@ -759,7 +765,7 @@ looks, overlays and FX it lists (and optionally ALL OFF), nothing else. No menus
   them away. Kiosk fires are ordinary playback (as PLAYBACK's buttons), logged as `kiosk <id>`.
 - For a dedicated screen, run the browser in its own kiosk mode (Chrome `--kiosk <link>`, iPad Guided Access).
 
-### Show files: export, import, history (SETUP > SHOW)
+### Show files: export, import, history (TOOLS > SHOW FILE)
 
 - **Export**: DOWNLOAD SHOW saves the whole show as a QLX show file (`.qlx.json`), everything but the Setup PIN.
 - **Import** (Setup PIN): one review for every format. Nothing changes until APPLY, and a copy of the show is kept first.
@@ -776,8 +782,20 @@ looks, overlays and FX it lists (and optionally ALL OFF), nothing else. No menus
   ids are show-wide channel numbers), and the show checker's errors; APPLY stays off until the show would load.
   MERGE adds and updates; UPDATE SPACE also removes from the imported space what the file no longer has (re-importing an
   updated Eos show); REPLACE SHOW is for whole QLX shows and station files.
-- **History**: a copy before edits (at most one a minute) and before every import and restore, newest 100 kept in
-  `<show>.history/`. RESTORE puts one back and keeps a copy of what it replaced.
+- **SAVE AS**: WHERE is the shows folder, THIS COMPUTER or any location. The FILE line follows the choice and shows the
+  full destination (folder and file name; `s3://bucket/prefix/name.qlx.json` for an S3 location). THIS COMPUTER: FOLDER
+  (type any folder; only when the browser is on the QLX machine), BROWSE… (the browser's save dialog) or DOWNLOADS.
+- **Paths** (SETUP > SYSTEM > PATHS): every file QLX writes, with its full path, size and whether it exists. COPY PATH on
+  each; OPEN FOLDER only when the browser runs on the QLX machine with a desktop (not Docker or a hosted install). Four
+  can move (Setup PIN): the state file, the trigger log, the show history folder and the shows folder; the move is kept
+  in `<show>.paths.json`. Moving the state file writes the running state to the new file first, so nothing drops. The
+  rest stay beside the show (the show file finds them by name) or are set by a start option, which wins and locks the row.
+- **History**: copies at points worth going back to: SAVE / SAVE AS, QLX start (once a session), and before OPEN,
+  IMPORT, RESTORE, NEW SHOW, a pair copy and a big delete (10+ items). No copy when the show is the same as the newest
+  copy; repeated SAVEs within 5 s keep one. Edit-by-edit steps are UNDO's (50 steps, in memory until restart). Newest
+  100 kept in `<show>.history/`; `index.json` there records which show each copy was of (name, shows-folder name, show
+  file). Each row shows its file name and full path; ALL / THIS SHOW filters the list. RESTORE puts one back and keeps a
+  copy of what it replaced.
 
 `tools/eos-import.js` (the command line, station file + map) and the panel's IMPORT share one reader, `src/eos-ascii.js`.
 OSC on UDP 8000 (`/qlx/cmd "TAKE LOOK day"`), RossTalk `CMD <line>` on 7788.

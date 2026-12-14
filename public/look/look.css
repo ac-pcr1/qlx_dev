@@ -9,17 +9,33 @@ button:active{transform:none}
 #top .appmark{font:700 15px var(--mono);letter-spacing:.12em;color:var(--sel)}
 /* One font for the whole panel: the console mono. Buttons, links and fields take it too. */
 body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:tabular-nums}
-/* Chrome: one slim row shared by every page: mark, show, RUN/EDIT/SETUP, the mode's views (once), status, tools. */
+/* Top bar: one row on every page. Left: mark, RUN / EDIT / SETTINGS, show, scope switch; then the page tabs.
+   Centre: status only, never shrinks. Right: DIAGNOSTICS, SAVE, VIEWER, VIEWS, TOOLS (or MENU), one size and style.
+   The two 1fr gaps either side of the status zone keep it in the middle of the free space. */
 :root{--chrome-top:40px;--cmd-h:86px;--chrome-h:var(--chrome-top)}
 #chrome{display:flex;flex-direction:column;flex:none;background:#07090b;border-bottom:1px solid var(--ln)}
-#chrome #top{border-bottom:0;height:var(--chrome-top);display:flex;align-items:center;gap:6px;padding:0 8px 0 10px}
+#chrome #top{border-bottom:0;height:var(--chrome-top);display:grid;align-items:center;column-gap:6px;padding:0 8px 0 10px;overflow:hidden;
+  grid-template-columns:max-content minmax(0,max-content) minmax(6px,1fr) max-content minmax(6px,1fr) max-content;grid-template-areas:"left nav . status . actions"}
+#top .tb-left{grid-area:left;display:flex;align-items:center;gap:6px;min-width:0}
+#chrome #top #nav.view-links{grid-area:nav}
+#top .tb-status{grid-area:status;display:flex;align-items:center;gap:4px;white-space:nowrap}
+#top .topbanner[hidden],#top #nolink[hidden],#morebtn[hidden],#viewbtn[hidden]{display:none !important}
+#top .tb-actions{grid-area:actions;display:flex;align-items:center;gap:4px}
+/* Right-hand buttons share one face: the chrome-tool box. DIAGNOSTICS keeps its link dot. */
+#top .tb-actions > :is(button,a){display:inline-flex;align-items:center;text-decoration:none;min-height:var(--tool-h);padding:0 .5714rem;border:1px solid var(--ln);border-radius:4px;background:var(--p1);color:var(--tx);font:700 .7857rem var(--mono);letter-spacing:.06em;white-space:nowrap}
+#top .tb-actions > :is(button,a):hover{border-color:var(--ln2)}
+/* Narrower: smaller buttons, labels kept. Narrowest: everything but MENU folds into it. */
+#top[data-fit=tight] .tb-actions > :is(button,a){padding:0 .3571rem;font-size:.7143rem;letter-spacing:.03em}
+#top[data-fit=tight] .tb-actions{gap:3px}
+#top[data-fit=fold] .tb-actions > :not(#morebtn){display:none !important}
+#top[data-fit=fold] .showchip{max-width:16ch}
 #chrome #top #nav.view-links{flex:1 1 0%;min-width:0;align-self:stretch}
 #chrome #top .modes{flex:none}
 #chrome #top .modes button{min-height:26px;padding:0 10px;font:700 11px var(--mono);letter-spacing:.08em}
 #chrome #top #nav.view-links button{flex:0 0 auto;align-self:stretch;display:inline-flex;align-items:center;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:0 8px;color:var(--mut);white-space:nowrap}
 #chrome #top #nav.view-links button.sel{color:var(--tx);border-bottom-color:currentColor}
 #chrome #top #nav.view-links button:hover{color:var(--tx)}
-#chrome #top #stat{display:flex;align-items:center;gap:3px;flex:0 0 auto;width:max-content;max-width:min(40vw,100%);min-width:0;overflow:visible}
+#chrome #top #stat{display:flex;align-items:center;gap:3px;flex:0 0 auto;width:max-content;min-width:0;overflow:visible}
 #chrome #top #stat .stat-slot.ghost{display:none}
 #chrome #top #stat .stat-slot.progchip{flex:0 0 auto;width:max-content;max-width:none;padding:0}
 .modes button{background:#1c2229;color:#8b97a3;border-color:transparent}
@@ -36,10 +52,6 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 #chrome #top #nav.view-links button{overflow:visible;text-overflow:clip}
 .stat-slot .pc,.stat-slot .px{background:none;border:0;color:inherit;font:inherit;padding:1px 5px;cursor:pointer;min-height:0}
 .stat-slot .px{padding:1px 4px;opacity:.8}
-#top .decksel{display:flex;align-items:center;gap:4px;min-width:0;flex:none}
-#top .decksel[hidden]{display:none !important}
-#top .decksel .k{font:700 10px var(--mono);letter-spacing:.08em;color:var(--dim)}
-#top .decksel .seg{flex:none;max-width:min(360px,30vw);overflow:auto}
 #top .view-tools{display:flex;gap:3px;flex:none}
 .chrome-tool{min-height:28px;padding:0 8px;border:1px solid var(--ln);border-radius:4px;background:var(--p1);color:var(--tx);font:700 11px var(--mono);letter-spacing:.06em;white-space:nowrap;cursor:pointer}
 .chrome-tool[aria-expanded=true]{border-color:#7c6347;color:var(--warn)}
@@ -52,8 +64,6 @@ body,button,input,select,textarea{font-family:var(--mono);font-variant-numeric:t
 .showchip .ver{color:var(--dim);font:600 11px var(--mono);display:inline-block;width:9ch;text-align:right;overflow:hidden}
 .showchip .pend{color:var(--warn);background:none;border:0;padding:0;font:700 11px var(--mono);display:inline-block;width:3.2ch;text-align:right}
 .showchip .pend:empty{visibility:hidden}
-.viewicon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:6px;color:var(--dim);border:1px solid var(--ln);border-radius:5px}
-.viewicon[hidden]{display:none}
 #stat .m{display:inline-block;width:8ch;text-align:right}
 #nav button .n{display:inline-block;width:3ch;margin-left:6px;text-align:right}
 #nav button .n:empty{visibility:hidden}
@@ -156,7 +166,7 @@ html[data-cmdchips=off] #cmdac{display:none!important}
 #cmdac button:hover,#cmdac button[aria-selected=true]{background:#12263d;color:#cfe4ff}
 #cmdac button:last-child{border-bottom:0}
 #cmdac .ac-prefix{opacity:var(--cmdac-prefix);font-weight:500;text-transform:uppercase}
-/* Popups share one opacity (TOOLS > SETTINGS > POPUP OPACITY, --pop): command chips, dialogs, menus and toasts. */
+/* Panels share one opacity (SETUP > USER > PANEL OPACITY, --pop): command chips, dialogs, menus and toasts. */
 :root{--pop:100%}
 dialog{background:color-mix(in srgb,var(--p2) var(--pop),transparent);backdrop-filter:blur(6px)}
 .toast{background:color-mix(in srgb,var(--p3) var(--pop),transparent);backdrop-filter:blur(6px)}
@@ -769,6 +779,15 @@ dialog.show-io .iopick{gap:8px;margin-top:10px;flex-wrap:wrap}
 .impgo button{height:36px;padding:0 18px;font:700 11px var(--mono);letter-spacing:.08em}
 .histlist{max-height:calc(100vh - 420px);overflow:auto;margin-top:8px}
 .histlist td{font-size:11px;padding:4px 6px}
+.showhist .histfilter{margin-left:auto;display:inline-flex;gap:0}
+.showhist .histpath{word-break:break-all;margin-top:2px}
+.histlist th{font-size:10px;padding:2px 6px;text-align:left;color:var(--dim);font-weight:normal}
+.histlist td.hfile{max-width:46ch;word-break:break-all}
+.histlist td.hfile .sel{user-select:all}
+.histlist td.hshow.other{color:var(--dim)}
+.histlist .tag.k-autosave{color:var(--dim)}
+.histlist .tag.k-save{color:#cfe4ff;border-color:var(--sel)}
+.histlist .tag.k-version{color:#cfe4ff;border-color:var(--sel);background:#12263d}
 @media (max-width:1100px){.showpage-grid{grid-template-columns:1fr}}
 /* SETUP > KIOSKS: list and preview (left), editor (right) */
 .kioskpage{display:grid;grid-template-columns:minmax(360px,520px) minmax(0,1fr);gap:12px;align-items:start}
@@ -1163,7 +1182,6 @@ dialog.dsheet pre{max-height:60vh;overflow:auto;white-space:pre;font:500 11px/1.
 .thisshow .savedline{font:700 14px var(--mono);letter-spacing:.05em;margin:2px 0 10px}
 .thisshow .savedline.ok{color:var(--ok,#2ecc71)} .thisshow .savedline.bad{color:var(--bad,#ff5a5a)}
 .thisshow .kv b{word-break:break-all}
-#top #savebtn{height:26px;padding:0 10px;font:700 11px var(--mono);letter-spacing:.08em;margin-left:6px}
 .histlist tr.named td{background:#12263d55}
 /* OPEN DEMO / first start */
 dialog.demos{width:min(680px,94vw)}
@@ -1383,17 +1401,23 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 .olive-grid{display:grid;grid-template-columns:repeat(32,10px);grid-auto-rows:10px;gap:1px}
 .olive-grid i{display:block;background:var(--live,#3ddc84);opacity:.04}
 
-/* ---------- UI density (density.js, TOOLS > SETTINGS > DENSITY) ----------
-   --ui-scale on <html>: COMPACT 1, STANDARD 1.5, CONTROL ROOM 2. Scales the chrome and the PLAYBACK boards;
-   other pages keep compact sizes. Every size below is its COMPACT size times --ui-scale, so COMPACT reproduces the
-   pre-density sizes and the larger steps scale keys, tiles, tabs and the TAKE row by the same factor. */
-:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
+/* ---------- UI size (density.js, SETUP > USER > PREFERENCES > SIZE) ----------
+   --ui-scale on <html>: SMALL 1, NORMAL 1.5, LARGE (CONTROL ROOM) 2. Scales the chrome, the command bar and the
+   PLAYBACK boards, small action buttons included; other pages keep compact sizes. Every size below is its SMALL size
+   times --ui-scale, so SMALL reproduces the pre-density sizes and the larger steps scale keys, tiles, tabs, pills
+   and the TAKE row by the same factor. */
+:root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--cmd-h:calc(86px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}
 html[data-density="compact"]{--take-h:0px}
 html{font-size:calc(14px * var(--ui-scale,1))}
 /* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
    the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
 #top .appmark{font-size:1.0714rem}
 #chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+/* SETUP scope switch (SHOW / SYSTEM / USER) beside the mode buttons: the settings place's top level. */
+#chrome #top .scopes{flex:none;display:flex;gap:2px;padding-left:6px;border-left:1px solid var(--ln)}
+#chrome #top .scopes button{min-height:var(--mode-h);padding:0 .5714rem;font:700 .7857rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:4px}
+#chrome #top .scopes button.sel{color:var(--tx);border-color:var(--ln2,#3a4450);background:#1c2229}
+#chrome #top .scopes button:hover{color:var(--tx)}
 #nav button,#nav .navlink,#nav .lock{font-size:.8571rem}
 html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 .5714rem}
 .stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}
@@ -1403,6 +1427,30 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 #linkchip{min-height:var(--tool-h);font-size:.7143rem}
 #linkchip::before{width:.5rem;height:.5rem}
 #panelclock{font-size:.7143rem}
+#prog{font-size:.7857rem;padding:.2143rem .5714rem}
+.crumbs{font-size:.7857rem}
+.chipm{font-size:.7143rem}
+/* command bar (and its chips, tally and details panel) follows the chrome: rem = the SMALL px size / 14. Its ENTER,
+   CLEAR LINE, ? and space picker grow with the field, so no small action button is left behind. */
+#cmd{height:var(--cmd-h)}
+html[data-cmdpanel=on] #cmd .cmdwrap{font-size:1.0714rem}
+#cmd input{height:2.8571rem;padding:0 .8571rem;font-size:1.0714rem}
+#cmd button{height:3.1429rem;padding:0 .8571rem;font-size:.7857rem}
+#cmd .cmdrow button.cmdsub{height:2.2857rem;padding:0 .7143rem;font-size:.7857rem}
+#cmd .cmdrow #cmdhelp{width:2.2857rem;font-size:1rem}
+#cmd .cmdrow #cmdmore{width:1.4286rem;height:2.8571rem;font-size:1.4286rem}
+#cmd select{height:2.8571rem;font-size:.7857rem}
+#cmd #cmdspace{height:2.2857rem;max-width:11.4286rem;font-size:.7857rem}
+#cmd .cmdinfo{height:1.2857rem;font-size:.7857rem}
+#cmd .tag{font-size:.7143rem;padding:.1429rem .4286rem}
+html[data-cmdpanel=on] #cmdpanel{grid-auto-rows:1.5714rem;font-size:.7857rem}
+#cmdpanel .cplbl{font-size:.7143rem}
+#cmdpanel .cprun{height:1.5714rem;font-size:.7143rem}
+#cmdac button{min-height:1.8571rem;font-size:.7857rem}
+#cmdcompact{font-size:.7857rem}
+.rowmenu{min-width:14.2857rem}
+.rowmenu button{padding:.6429rem .8571rem;font-size:.7857rem}
+.toast{font-size:.8571rem}
 /* PLAYBACK space filter row (PLAYBACK · spaces · FULL SCREEN) */
 .playpage #pfilter{font-size:1rem}
 .playpage #pfilter .hd{font-size:.7857rem}
@@ -1411,6 +1459,7 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 /* PLAYBACK zone A: space and tally */
 .board .bh{font-size:calc(13px * var(--ui-scale,1))}
 .board .airbtn,.board .safebtn{font-size:calc(10px * var(--ui-scale,1));padding:calc(4px * var(--ui-scale,1)) calc(9px * var(--ui-scale,1))}
+.board .bh .tag{font-size:calc(10px * var(--ui-scale,1));padding:calc(2px * var(--ui-scale,1)) calc(6px * var(--ui-scale,1))}
 /* zone B: PROGRAM / NEXT */
 .shot-status{font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.3cqi * var(--ui-scale,1)),calc(18px * var(--ui-scale,1)))}
 /* zone C: looks + TAKE / BACK / RELEASE */
@@ -1490,7 +1539,7 @@ body.playback .playpage{min-width:1024px;box-sizing:border-box}
   padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
   color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 body.full #undersize{top:calc(var(--state-h, 0px) + 6px)}
-/* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
+/* When a board's looks run past the bottom of the window (many looks, or a large SIZE), the TAKE / BACK / RELEASE row
    stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
 body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;background:var(--p1)}
 body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
@@ -1532,10 +1581,27 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
 .locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
 .locpage label input{vertical-align:middle}
+/* SETUP > USER > SIZE: each button shows its scale; LARGE also reads CONTROL ROOM. */
+.density-seg button{display:inline-flex;align-items:baseline;gap:6px}
+.density-seg .dscale{font-size:.85em;color:var(--dim)}
+.density-seg .dnote{font-size:.8em;letter-spacing:.06em;color:var(--dim)}
+.density-seg button.sel .dscale,.density-seg button.sel .dnote{color:inherit;opacity:.8}
+
+/* SETUP > SYSTEM > PATHS */
+.setpanel.wide{grid-column:1/-1}
+.pathtab td{vertical-align:top}
+.pathtab td.ppath{word-break:break-all;max-width:70ch}
+.pathtab td.ppath .sel{user-select:all}
+.pathtab td.pacts{white-space:nowrap}
+.pathtab td.pacts button+button{margin-left:4px}
+.saveas .saveas-dest{word-break:break-all;margin:2px 0 6px}
+.saveas .saveas-dest .sel{user-select:all}
+.saveas .saveas-where{flex-wrap:wrap}
+.saveas input+.seg,.saveas .seg+input{margin-top:6px}
 
 /* ---------- output state bar (app.js renderStateBar, src/look/output-state.js) ----------
    Full time, every page and FULL SCREEN, one row under the chrome. Tally colours: LIVE program red, STANDBY preview
-   green, OUTPUT OFF amber across the whole row. Static: no animation. Scales with DENSITY (rem and --ui-scale). */
+   green, OUTPUT OFF amber across the whole row. Static: no animation. Scales with SIZE (rem and --ui-scale). */
 :root{--state-h:calc(22px * var(--ui-scale,1))}
 #statebar{display:flex;align-items:center;gap:.5714rem;height:var(--state-h);box-sizing:border-box;padding:0 .7143rem;overflow:hidden;white-space:nowrap;
   background:var(--bar);border-bottom:1px solid var(--ln);color:var(--tx2);font:700 .7143rem/1 var(--mono);letter-spacing:.04em;cursor:pointer}

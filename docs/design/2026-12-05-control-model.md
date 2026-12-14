@@ -116,7 +116,7 @@ A **show** is the station folder: profile, patch, groups, palettes, looks, subs,
   point. BACKUP pushes to a remote (GitLab or any git server) per change or on a schedule, status in the header; a
   controller can pull from it if its copy is damaged. Pure-JS git library in Node, no git install needed. Look
   versions stay for quick per-look rollback.
-  Remote is optional, set per station at install (checklist step 10): URL (e.g. Disney GitLab), deploy token or SSH
+  Remote is optional, set per station at install (checklist step 10): URL (e.g. a private GitLab), deploy token or SSH
   key, branch (default = station id, so stations can share a repo), TEST. Credentials stay on the controller, never in
   exports or history. No remote = local history only.
 

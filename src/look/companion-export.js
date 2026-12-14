@@ -26,7 +26,7 @@
 // The trigger creates the variables it needs, and keeps qlx_a_url / qlx_b_url if they are already set (edit them
 // there when Companion reaches a copy by another address).
 //
-// Launch (MyID behind OPA): `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
+// Behind a sign-in proxy: `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
 // itself goes in that Companion custom variable on the Companion machine, never in a show file or this repo.
 
 import { MODELS, keyLabel } from './deck.js';
@@ -326,7 +326,7 @@ function pairCustomVariables(pair) {
 export const companionSetup = (base, pair = null) => [
   `Connection "${CONNECTION}" (${HTTP_MODULE}): Base URL ${base}`,
   `Custom variable "${STATE_VAR}" (empty): holds /api/companion for key feedback`,
-  `Custom variable "${KEY_VAR}": only where the controller asks for ${KEY_HEADER} (Launch)`,
+  `Custom variable "${KEY_VAR}": only where the server asks for ${KEY_HEADER}`,
   ...(pair ? [`Custom variables "${PAIR_VARS.A.url}" = ${pair.A}, "${PAIR_VARS.B.url}" = ${pair.B}; trigger QLX TALLY POLL picks "${URL_VAR}"`] : []),
 ];
 

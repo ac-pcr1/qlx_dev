@@ -1,9 +1,9 @@
-// QLX store: the --data folder mirrored to an S3 bucket, so a redeploy keeps the show. Built for Launch "stores"
-// (one bucket per environment), but any S3 endpoint works. Node built-ins only (no AWS SDK), so the Docker image
+// QLX store: the --data folder mirrored to an S3 bucket, so a redeploy keeps the show. Built for a hosted
+// deploy's remote store (one bucket per environment), but any S3 endpoint works. Node built-ins only (no AWS SDK), so the Docker image
 // and the single-file build need no npm packages.
 //
-// Off unless QLX_STORE names a store. Launch gives each store STUDIOSHARE_STORE_<NAME>_* variables (bucket, prefix,
-// URL); QLX_STORE=qlxproduction reads STUDIOSHARE_STORE_QLXPRODUCTION_*. QLX_STORE_BUCKET, _PREFIX, _REGION and
+// Off unless QLX_STORE names a store. The host may supply the store's bucket, prefix and URL as variables named
+// by the store (see storeConfig). QLX_STORE_BUCKET, _PREFIX, _REGION and
 // _ENDPOINT override them (an endpoint, such as MinIO, means path-style addressing).
 //
 //   start:   every object under <prefix>/<data folder name>/ is written into the data folder (newer copies only),
@@ -56,7 +56,7 @@ export function storeConfig(env = process.env) {
   }
   const endpoint = (env.QLX_STORE_ENDPOINT || '').replace(/\/+$/, '');
   const pathStyle = env.QLX_STORE_PATH_STYLE ? env.QLX_STORE_PATH_STYLE !== '0' : !!endpoint || bucket.includes('.');
-  const problem = !bucket ? `no bucket: no STUDIOSHARE_STORE_${head.slice(18, -1)}_BUCKET (or QLX_STORE_BUCKET)` : null;
+  const problem = !bucket ? `no bucket for store ${name}: set QLX_STORE_BUCKET` : null;
   // title: how the UI names this place (SAVE AS, OPEN SHOW, AUTOSAVE): QLX_STORE_LABEL, else the store name.
   const title = String(env.QLX_STORE_LABEL || '').trim().slice(0, 40) || name;
   return { name, title, bucket, prefix: String(prefix || '').replace(/^\/+|\/+$/g, ''), region: region || 'us-east-1', endpoint, pathStyle, vars, url, problem };
@@ -212,7 +212,7 @@ export class S3Store {
 
 // ---- the data folder, mirrored ----
 
-// Never stored: temp files mid-write, the HTTPS certificates (Launch serves HTTPS itself; a key stays on the box), and
+// Never stored: temp files mid-write, the HTTPS certificates (a hosted deploy serves HTTPS itself; a key stays on the box), and
 // the remote locations' config and sign-in tokens (locations.json, .locations/: src/look/locations.js).
 const SKIP = rel => /\.tmp$/.test(rel) || /(^|\/)(tls|\.locations)(\/|$)/.test(rel) || /(^|\/)locations\.json$/.test(rel);
 
