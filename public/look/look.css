@@ -734,7 +734,7 @@ dialog.show-io .ioexp td{padding:4px 8px}
 dialog.show-io .ioimp-prev{margin:8px 0;padding:8px 10px;border:1px solid var(--ln);border-radius:6px;background:var(--bg)}
 dialog.show-io .iopick{gap:8px;margin-top:10px;flex-wrap:wrap}
 .showpage .panel p{margin:4px 0 0;font-size:11px;line-height:1.5}
-.showpage a.btn{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:600 11px var(--mono);letter-spacing:.08em;text-decoration:none;background:var(--p2)}
+.showpage a.btn,dialog.show-io a.btn{display:inline-flex;align-items:center;height:34px;padding:0 14px;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:600 11px var(--mono);letter-spacing:.08em;text-decoration:none;background:var(--p2)}
 .showmeta textarea.showabout{width:100%;min-height:52px;resize:vertical;font:12px/1.4 var(--mono);padding:8px 10px}
 .showkinds{display:flex;flex-wrap:wrap;gap:6px}
 .showpage .showkinds .chip,.showpage .showpreset-kinds .chip{height:30px;padding:0 10px;border:1px solid var(--ln);border-radius:6px;background:var(--p2);color:var(--dim);font:700 10px var(--mono);letter-spacing:.06em}

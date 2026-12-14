@@ -10,6 +10,9 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 - Locations: `syncFolder` (or `QLX_SYNC_FOLDER`, or SETUP > LOCATIONS > CHANGE…) names the folder QLX uses inside each
   sync folder found, default `QLX`; it stays inside the sync client's folder.
 - Google Drive: a service account location (`keyFile` + `folderId` of a Shared Drive folder), no sign-in. docs/LOCATIONS.md.
+- FX bus recipes with no targets (the six starters a new show gets) no longer log "touches no fixtures" at load.
+  Starting one answers BUS <NAME> ON · NO TARGETS. A recipe given targets that land on no fixture still warns, as
+  does any show FX.
 - Pair: a peer address that reaches this copy is refused in SETUP > PAIR (SAVE and TEST: PEER IS THIS COPY). A copy
   already paired with itself, or with a copy that has the same letter, no longer waits on it in SYNC: it leads after
   the startup grace and shows the error. Before, every command was reported SENT TO LEADER and never ran, so CLEAR and
