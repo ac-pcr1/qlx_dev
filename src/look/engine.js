@@ -603,7 +603,7 @@ export class LookEngine {
     };
     if (old?.rate) inst.rate = old.rate;
     rt.bus.push(inst);
-    return { ok: true, message: `BUS ${up(R.name)} ON` };
+    return { ok: true, message: `BUS ${up(R.name)} ON${R.fixtures?.length ? '' : ' · NO TARGETS'}` };
   }
   _busOff(cmd, now) {
     const spaces = cmd.recipe === 'all' ? this._spaces(cmd.space) : [recipesOf(this.show)[cmd.recipe].space];
