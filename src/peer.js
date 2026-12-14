@@ -33,6 +33,7 @@ export class PeerNode {
     this.station = opts.station || opts.engine?.station?.id || 'default'; // both copies must run the same station file
     this.persisted = opts.persisted || null; // last state this copy saved, for a restart with no peer
     this.onRole = opts.onRole || (() => {});
+    this.onSelf = opts.onSelf || null; // called once when a sync answer comes back from this copy
     this.keyOf = opts.keyOf || inputKey; // how a broadcast input is matched between copies
     // Which running copy this is. A sync that comes back with our own id went to this copy (the peer address is this
     // machine and port): it is no peer, so this copy must not wait on it.
@@ -134,6 +135,7 @@ export class PeerNode {
     // kept both ends in syncing for good (neither leads, every command waits on a leader that never comes).
     if (resp.instance && resp.instance === this.instance) {
       Object.assign(this.peer, { node: resp.node, rank: resp.rank, role: null, term: null, ok: false, rttMs: rtt, error: 'The peer address is this copy. Point --peer at the other machine.' });
+      if (this.onSelf && !this.selfSeen) { this.selfSeen = true; this.onSelf(); }
       return;
     }
     if (resp.rank === this.rank) {

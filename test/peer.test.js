@@ -295,6 +295,15 @@ test('a copy whose peer address is itself leads after the startup grace and says
   assert.match(A.peer.error, /this copy/);
 });
 
+test('onSelf is called once when a sync comes back from this copy', async () => {
+  const engine = new Engine(structuredClone(config), { now: () => 1, onLog: () => {} });
+  let calls = 0, n;
+  n = new PeerNode({ node: 'A', engine, onSelf: () => { calls++; }, transport: { sync: async b => structuredClone(n.handleSync(structuredClone(b))) } });
+  await n.poll(); await n.poll();
+  assert.equal(calls, 1);
+  assert.match(n.peer.error, /this copy/);
+});
+
 test('two copies both set as node A do not hold each other in syncing', async () => {
   const r = misconfigured(false);
   const A1 = r.make(), A2 = r.make();

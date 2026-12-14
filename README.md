@@ -298,6 +298,10 @@ show file, and take effect at once (no restart; a running copy keeps its output 
 - Each copy keeps its own Setup PIN; fades and FX timing assume both clocks are in step (NTP).
 - `--node=A|B --peer=host[:port] --pair-key=…` (or `QLX_PAIR_KEY`) start a copy paired from the command line
   (headless, Docker); SETUP > PAIR is then read-only.
+- A peer that is this copy (its own address and port, or its own instance id) is refused. A pair file pointing at
+  this copy is ignored at start; the top bar shows PAIR IGNORED.
+- To test failover without a second copy: SETUP > PAIR > SIMULATE FAILOVER. It runs an in-memory pair of this show
+  and state, stops the leader and checks the backup takes over with the same output. Nothing live changes.
 
 ## Control room: tally, key feedback, status and the trigger log
 

@@ -1304,7 +1304,10 @@
       ? h('button', { class: 'stat-slot pairchip' + (pr.role === 'leader' && pr.peer?.ok ? ' on' : ' warn'), title: `PAIR · ${pr.peerUrl || ''}`,
         onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } },
         `${pr.node} ${pr.role === 'leader' ? 'LEAD' : pr.role === 'follower' ? 'FOLLOW' : 'SYNC'} · ${pr.peer?.node || 'PEER'} ${pr.peer?.ok ? 'OK' : 'DOWN'}`)
-      : null;
+      : pr?.ignored
+        ? h('button', { class: 'stat-slot pairchip warn', title: `${pr.ignored}. SETUP > PAIR.`,
+          onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }, 'PAIR IGNORED · PEER IS THIS COPY')
+        : null;
     el.replaceChildren(...[pairSlot, airSlot, workSlot, parkSlot, progSlot, manSlot, saveSlot].filter(Boolean));
     paintLinkDiagnostics();
     const clock = $('#panelclock');
