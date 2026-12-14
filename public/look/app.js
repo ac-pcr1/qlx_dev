@@ -311,7 +311,8 @@
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
-    setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
+    // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays.
+    setup: [['showinfo', 'SHOW INFO'], ['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
       ['machine', 'SETUP'], ['outputs', 'OUTPUTS'], ['pair', 'FAILOVER'], ['locations', 'STORAGE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
@@ -320,7 +321,7 @@
   // <show>.access.json). USER: this browser (localStorage). TOOLS holds actions only (SHOW FILE, LABS, LOCK).
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
-    ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
+    ['show', 'SHOW', ['showinfo', 'show', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
     // SYSTEM order and names (AC, Dec 14): SETUP (page id 'machine') first, the one-time config, then OUTPUTS, FAILOVER
     // (page id 'pair'), STORAGE (page id 'locations'), PATHS.
     ['system', 'SYSTEM', ['machine', 'outputs', 'pair', 'locations', 'paths']],
@@ -939,7 +940,8 @@
   Q.go = id => {
     if (MOVED[id]) id = MOVED[id];
     // A SETUP page asked for from RUN or EDIT (TOOLS > SETTINGS, the PAIR chip, older links): switch mode first.
-    if (Q.mode !== 'setup' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
+    // SHOW FILE from TOOLS stays a side trip in RUN and EDIT, as before.
+    if (Q.mode !== 'setup' && id !== 'show' && !isModePage(Q.mode, id) && NAV.setup.some(([p]) => p === id)) {
       return Q.setMode('setup').then(ok => { if (ok) Q.go(id); });
     }
     const changed = Q.page !== id;
@@ -1540,7 +1542,7 @@
     const crumb = $('#viewcrumb');
     if (crumb) {
       const scope = Q.mode === 'setup' ? Q.SETUP_SCOPES.find(([id]) => id === scopeOf(Q.page))?.[1] : null;
-      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : ['redundancy', 'show', 'labs'].includes(Q.page) ? 'TOOLS'
+      const loc = Q.page === 'diagnostics' ? 'DIAGNOSTICS' : ['redundancy', 'labs'].includes(Q.page) || (Q.page === 'show' && !scope) ? 'TOOLS'
         : `${modeLabel[Q.mode] || Q.mode.toUpperCase()}${scope ? ` / ${scope}` : ''}`;
       const view = Q.page === 'diagnostics' ? (Q.pages.diagnostics?.tabLabel?.() || 'OVERVIEW')
         : SIDE_LABEL[Q.page] || (NAV[Q.mode]?.find(([id]) => id === Q.page)?.[1] || String(Q.page).toUpperCase());
