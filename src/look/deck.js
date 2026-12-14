@@ -3,10 +3,11 @@
 // three never disagree. Pure JavaScript, no Node imports (served to the panel).
 //
 // Show file: "decks": { "<id>": { "name", "model", "pages": [{ "name", "keys": { "<index>": <key> } }] } }
-//   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line",
+//   key: { "do": "look" | "overlay" | "fx" | "fxstop" | "release" | "onair" | "blackout" | "safe" | "page" | "line"
+//          | "handover" (pair: HAND OVER, press twice) | "pair" (pair status, no command),
 //          "space", "id" (look/overlay/fx), "page" (index, for "page"), "line" (a command line), "label", "color" }
 // Keys count left to right, top to bottom, from 0. Dials (Studio, Plus) are listed by model; they step through a
-// space's looks (turn) and take the one shown (push), as on the Dec 5 deck.
+// space's looks (turn) and take the one shown (push), as on the Dec 5 deck. ARCHIVED looks are skipped.
 
 export const MODELS = {
   studio: { name: 'Stream Deck Studio', cols: 16, rows: 2, dials: 2 },
@@ -16,7 +17,8 @@ export const MODELS = {
   neo: { name: 'Stream Deck Neo', cols: 4, rows: 2, dials: 0 },
   mini: { name: 'Stream Deck Mini', cols: 3, rows: 2, dials: 0 },
 };
-export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE' };
+export const ACTIONS = { look: 'TAKE LOOK', overlay: 'OVERLAY ON/OFF', fx: 'FX ON/OFF', fxstop: 'STOP ALL FX', release: 'ALL OFF (HOME)', onair: 'ON AIR ON/OFF', blackout: 'BLACKOUT ON/OFF', safe: 'SAFE ON/OFF', page: 'GO TO PAGE', line: 'COMMAND LINE', handover: 'HAND OVER (PAIR)', pair: 'PAIR STATUS' };
+export const PAIR_KEYS = new Set(['handover', 'pair']); // keys about the primary/backup pair: no space, no command
 const SECT = { look: 'looks', overlay: 'overlays', fx: 'fx' };
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 export const keyCount = model => (MODELS[model] ? MODELS[model].cols * MODELS[model].rows : 0);
@@ -60,10 +62,12 @@ export function keyLabel(show, key) {
   if (SECT[key.do]) return show[SECT[key.do]]?.[key.id]?.name || key.id || '';
   if (key.do === 'page') return `PAGE ${Number(key.page) + 1}`;
   if (key.do === 'line') return key.line;
+  if (key.do === 'handover') return 'HAND OVER';
+  if (key.do === 'pair') return 'PAIR';
   const sp = show.spaces[key.space]?.name || key.space || '';
   return { fxstop: 'STOP ALL FX', release: `${sp} OFF`, onair: 'ON AIR', blackout: 'BLACKOUT', safe: 'SAFE' }[key.do] || '';
 }
-export const keySub = (show, key) => (!key ? '' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
+export const keySub = (show, key) => (!key ? '' : PAIR_KEYS.has(key.do) ? 'PAIR' : key.do === 'line' ? 'COMMAND' : key.do === 'page' ? 'PAGE' : key.do === 'look' ? 'LOOK' : key.do === 'overlay' ? 'OVERLAY' : key.do === 'fx' ? 'FX' : String(show.spaces[key.space]?.name || key.space || '').toUpperCase());
 
 // Lit: from what is live on the controller (whoever fired it), so a look from the switcher lights its key too.
 // status: engine.status() (per space: look, overlays [{overlay}], fx [{fx}], onAir, blackout, safe).
@@ -105,7 +109,7 @@ export function keyCommand(show, status, key) {
 export function autoFill(show, space, model) {
   const M = MODELS[model]; if (!M) return [];
   const n = M.cols * M.rows;
-  const of = (sect, kind) => Object.entries(show[sect] || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: kind, id }));
+  const of = (sect, kind) => Object.entries(show[sect] || {}).filter(([, o]) => o.space === space && !(kind === 'look' && o.archived)).map(([id]) => ({ do: kind, id }));
   const items = [...of('looks', 'look'), ...of('overlays', 'overlay'), ...of('fx', 'fx')];
   const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
   const split = paging => {
@@ -144,7 +148,7 @@ export function autoFill(show, space, model) {
 export function autoFillOne(show, space, model) {
   const M = MODELS[model]; if (!M) return { page: null, left: 0 };
   const n = M.cols * M.rows;
-  const looks = Object.entries(show.looks || {}).filter(([, o]) => o.space === space).map(([id]) => ({ do: 'look', id }));
+  const looks = Object.entries(show.looks || {}).filter(([, o]) => o.space === space && !o.archived).map(([id]) => ({ do: 'look', id }));
   const fixed = [{ do: 'release', space }, { do: 'onair', space }, { do: 'blackout', space }].slice(0, n >= 8 ? 3 : 1);
   const room = n - fixed.length, keys = {};
   looks.slice(0, room).forEach((k, i) => (keys[i] = k));
@@ -197,16 +201,18 @@ export const DECK_MAX_PAGES = 30;
 export const DECK_TEMPLATES = { spaces: { name: 'MAIN + SPACES' } };
 const byNumber = (a, b) => (a[1].number ?? Infinity) - (b[1].number ?? Infinity);
 const isMain = o => Array.isArray(o?.tags) && o.tags.some(t => String(t).toLowerCase() === 'main');
+// ARCHIVED looks (AC, Dec 13) get no auto fill key. A key already on a deck still fires them.
+const playable = (sect, o) => !(sect === 'looks' && o?.archived);
 export function rankSpaces(show) {
   const ids = Object.keys(show.spaces || {}).filter(id => !id.startsWith('_'));
-  const count = (sect, id) => Object.values(show[sect] || {}).filter(o => o?.space === id).length;
+  const count = (sect, id) => Object.values(show[sect] || {}).filter(o => o?.space === id && playable(sect, o)).length;
   const score = id => [count('fixtures', id), count('looks', id) + count('overlays', id) + count('fx', id)];
   const first = ids.map((id, i) => ({ id, i, s: score(id) })).sort((a, b) => b.s[0] - a.s[0] || b.s[1] - a.s[1] || a.i - b.i)[0]?.id;
   return first ? [first, ...ids.filter(id => id !== first)] : []; // the largest, then the rest in show order
 }
 // A space's items in deck order; `top` marks the ones for the top rows (looks, overlays tagged "main").
 function spaceItems(show, space, inc) {
-  const of = (sect, kind, pick = () => true) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space && pick(o)).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
+  const of = (sect, kind, pick = () => true) => (inc[kind] ? Object.entries(show[sect] || {}).filter(([, o]) => o?.space === space && playable(sect, o) && pick(o)).sort(byNumber).map(([id]) => ({ do: kind, id })) : []);
   return [...of('looks', 'look').map(k => ({ ...k, top: true })), ...of('overlays', 'overlay', isMain).map(k => ({ ...k, top: true })),
     ...of('overlays', 'overlay', o => !isMain(o)), ...of('fx', 'fx')];
 }
@@ -333,7 +339,8 @@ export function companionSheet(show, id, d, base) {
       const key = p.keys?.[k]; if (!key) continue;
       const press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}\``;
       const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}`
-        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running` : '';
+        : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running`
+        : key.do === 'handover' ? 'pair_armed' : key.do === 'pair' ? 'pair_peer_ok' : '';
       L.push(`| ${Math.floor(k / M.cols) + 1} | ${(k % M.cols) + 1} | ${keyLabel(show, key).toUpperCase()} | ${press} | ${lit ? `\`$(generic:${lit})\` = 1` : ''} |`);
     }
     L.push('');

@@ -1,15 +1,16 @@
 // SETUP > PAIR: two QLX copies as primary and backup (src/look/pair.js). Behind the Setup PIN like the rest of
-// Setup. Status (live from the state feed), then a four-step setup: NODE, PEER (address, pair key, TEST),
-// TIMING, APPLY. Settings are this machine's own (<show>.pair.json), never the show file.
+// Setup. Top: primary address, secondary address, failover state, FORCE FAILOVER (confirm). The one-time setup
+// (node letter, peer address, pair key, timing, test, unpair) sits under ADVANCED, open only while not paired.
+// Settings are this machine's own (<show>.pair.json), never the show file.
 (() => {
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
-  const STEPS = [['node', 'NODE'], ['peer', 'PEER'], ['timing', 'TIMING'], ['apply', 'APPLY']];
-  let rootEl = null, statEl = null, info = null, draft = null, step = 0, test = null, busy = false;
+  let rootEl = null, statEl = null, info = null, draft = null, test = null, busy = false, advOpen = null;
 
-  const roleText = r => ({ leader: 'LEADING', follower: 'FOLLOWING', syncing: 'SYNCING' }[r] || '—');
-  const roleTone = r => (r === 'leader' ? 'on' : r === 'follower' ? '' : 'warn');
+  const roleText = r => ({ leader: 'PRIMARY', follower: 'SECONDARY', syncing: 'SYNCING' }[r] || '—');
   const ms = v => (v == null ? '—' : `${Math.round(v)} MS`);
+  const host = u => String(u || '').replace(/^https?:\/\//, '');
+  const span = list => { const v = [...new Set(list || [])].sort((a, b) => a - b); return !v.length ? '—' : v[0] === v[v.length - 1] ? String(v[0]) : `${v[0]}-${v[v.length - 1]}`; };
 
   async function load() {
     info = await Q.call('GET', '/api/pair?reveal=1');
@@ -17,40 +18,58 @@
     draft = { node: c.node || 'A', peer: c.peer ? c.peer.replace(/^http:\/\//, '').replace(/:8080$/, '') : '', key: c.key || '',
       failoverMs: c.failoverMs, pollMs: c.pollMs, priorityOffset: c.priorityOffset };
     test = null;
+    if (advOpen == null) advOpen = !info.paired;
   }
 
-  // ---------- status ----------
+  // ---------- status: primary, secondary, failover state, FORCE FAILOVER ----------
   function status() {
     const p = Q.state?.pair || info || {};
+    const o = Q.state?.output || info?.output || {};
+    const plan = info?.plan || {};
+    const live = span((plan.rows || []).flatMap(r => r.live)), standby = span((plan.rows || []).flatMap(r => r.standby || []));
+    const other = o.other || null;
+    const rows = [];
+    let failover, tone = '';
     if (!p.paired) {
-      return h('div', { class: 'pairstat' },
-        h('div', { class: 'row' }, h('span', { class: 'hd' }, 'THIS COPY'), h('b', { class: 'm' }, 'SINGLE'), h('span', { class: 'dim m' }, info?.config?.enabled ? 'PAIR SAVED · NOT RUNNING' : 'NOT PAIRED')));
+      rows.push(['PRIMARY', `QLX · THIS COPY${info?.selfUrl ? ` · ${host(info.selfUrl)}` : ''} · sACN ${live}`, '']);
+      rows.push(['SECONDARY', other ? `${other.name} · sACN ${other.priority} (SETUP > OUTPUTS)` : 'NONE', other ? '' : 'dim']);
+      failover = other ? `NOT PAIRED · IF QLX STOPS, ${other.name} HOLDS THE RIG` : 'NOT PAIRED'; tone = 'dim';
+    } else {
+      const peer = p.peer || {};
+      const me = { node: p.node, url: info?.selfUrl, self: true, ok: true, role: p.role };
+      const them = { node: peer.node || (p.node === 'A' ? 'B' : 'A'), url: p.peerUrl, self: false, ok: !!peer.ok, role: peer.role };
+      const prim = p.role === 'leader' ? me : peer.role === 'leader' && peer.ok ? them : null;
+      const sec = prim === me ? them : me;
+      const line = (x, pri) => `${x.node} · ${host(x.url) || '—'}${x.self ? ' · THIS COPY' : x.ok ? ` · OK · ${ms(peer.rttMs)}` : ` · ${peer.error || 'NO ANSWER'}`} · sACN ${pri}`;
+      rows.push(['PRIMARY', prim ? line(prim, live) : 'NONE ANSWERING', prim ? '' : 'warn']);
+      rows.push(['SECONDARY', line(sec, sec.self || sec.ok ? standby : '—'), sec.self || sec.ok ? '' : 'warn']);
+      if (p.role === 'syncing') { failover = 'SYNCING · OUTPUT HELD'; tone = 'warn'; }
+      else if (o.kill) { failover = `KILLED · BOTH COPIES SILENT UNTIL RELEASE (SETUP > OUTPUTS)`; tone = 'warn'; }
+      else if (!peer.ok) { failover = p.role === 'leader' ? `NO BACKUP · ${them.node} DOWN` : `TAKING OVER · ${them.node} NOT ANSWERING`; tone = 'warn'; }
+      else failover = `ARMED · ${sec.node} TAKES PRIMARY ${p.failoverMs} MS AFTER ${prim?.node || '?'} STOPS ANSWERING`;
+      if (other) rows.push(['OTHER', `${other.name} · sACN ${other.priority}`, '']);
     }
-    const peer = p.peer || {};
-    const peerLine = peer.ok
-      ? `${peer.node || '?'} · ${roleText(peer.role)} · ${ms(peer.rttMs)}`
-      : `${peer.node || 'PEER'} · ${peer.error || 'NO ANSWER'}${peer.lastOkMsAgo != null ? ` · ${(peer.lastOkMsAgo / 1000).toFixed(1)} S` : ''}`;
+    rows.push(['FAILOVER', failover, tone]);
+    rows.push(['OUTPUT', `${o.label || '—'}${o.reason && o.state !== 'live' ? ` · ${o.reason}` : ''} · U ${o.universes || '—'}${o.control ? ` · RIG ${o.control.text}` : ''}`, o.state === 'off' ? 'warn' : '']);
+    const warns = (o.warnings || []);
+    const peerOk = !!p.peer?.ok;
+    const target = p.paired ? (p.role === 'leader' ? p.peer?.node || 'PEER' : p.node) : null;
     return h('div', { class: 'pairstat' },
-      h('table', { class: 't' },
-        h('tr', {}, h('th', {}, 'THIS COPY'), h('td', { class: 'm' }, h('b', {}, p.node), ' · ', h('span', { class: roleTone(p.role) }, roleText(p.role))),
-          h('th', {}, 'PEER'), h('td', { class: 'm' + (peer.ok ? '' : ' warn') }, peerLine)),
-        h('tr', {}, h('th', {}, 'ADDRESS'), h('td', { class: 'm' }, p.peerUrl || '—'), h('th', {}, 'sACN'), h('td', { class: 'm' },
-          p.role === 'leader' ? 'SHOW PRIORITY' : p.role === 'follower' ? `SHOW PRIORITY −${p.priorityOffset}` : 'HELD')),
-        h('tr', {}, h('th', {}, 'FAILOVER'), h('td', { class: 'm' }, `${p.failoverMs} MS · POLL ${p.pollMs} MS`), h('th', {}, 'TERM'), h('td', { class: 'm' }, `${p.term} · TAKEOVERS ${p.takeovers} · PENDING ${p.pending}`)),
-        p.copyError ? h('tr', {}, h('th', {}, 'SHOW COPY'), h('td', { class: 'm warn', colspan: 3 }, U(p.copyError))) : null),
-      h('div', { class: 'row', style: { gap: '8px', marginTop: '8px' } },
-        h('button', { class: 'on', disabled: busy || !peer.ok, onclick: handover }, p.role === 'leader' ? `HAND OVER TO ${peer.node || 'PEER'}` : `TAKE LEAD FROM ${peer.node || 'PEER'}`),
-        h('button', { class: 'danger', disabled: busy || info?.fromCli, onclick: unpair }, 'UNPAIR'),
-        info?.fromCli ? h('span', { class: 'dim m' }, 'SET BY --peer') : null));
+      h('table', { class: 't' }, rows.map(([k, v, c]) => h('tr', {}, h('th', {}, k), h('td', { class: 'm ' + c }, v)))),
+      warns.length ? h('div', { style: { marginTop: '6px' } }, warns.map(w => h('div', { class: 'warn m' }, w))) : null,
+      p.copyError ? h('div', { class: 'warn m' }, `SHOW COPY: ${U(p.copyError)}`) : null,
+      p.paired ? h('div', { class: 'row', style: { gap: '8px', marginTop: '10px', alignItems: 'center' } },
+        h('button', { class: 'danger', disabled: busy || !peerOk || p.role === 'syncing', onclick: force }, `FORCE FAILOVER → ${target}`),
+        h('span', { class: 'dim m' }, peerOk ? `${target} BECOMES PRIMARY` : 'PEER NOT ANSWERING')) : null);
   }
 
-  async function handover() {
+  async function force() {
     const p = Q.state?.pair || {};
-    const to = p.role === 'leader' ? p.peer?.node : p.node;
-    if (!await Q.confirm(`HAND OVER: ${to} LEADS. CONTINUE?`, 'HAND OVER', true)) return;
+    const to = p.role === 'leader' ? p.peer?.node : p.node, from = p.role === 'leader' ? p.node : p.peer?.node;
+    if (!await Q.confirm(`FORCE FAILOVER: ${to} BECOMES PRIMARY, ${from} GOES TO STANDBY (−${p.priorityOffset}). CONTINUE?`, 'FORCE FAILOVER', true)) return;
     busy = true; draw();
     const r = await Q.call('POST', '/api/pair/handover', {});
-    busy = false; Q.toast(r.message || (r.ok ? 'HANDED OVER' : 'REFUSED'), !r.ok); draw();
+    busy = false; Q.toast(r.message || (r.ok ? 'FAILED OVER' : 'REFUSED'), !r.ok); draw();
   }
 
   async function unpair() {
@@ -62,8 +81,8 @@
     if (r.ok) { await load(); draw(); }
   }
 
-  // ---------- setup steps ----------
-  const field = (label, input, note) => h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '6px 0' } },
+  // ---------- ADVANCED: one-time setup ----------
+  const field = (label, input, note) => h('div', { class: 'row', style: { gap: '8px', alignItems: 'center', margin: '6px 0', flexWrap: 'wrap' } },
     h('span', { class: 'hd', style: { minWidth: '14ch' } }, label), input, note ? h('span', { class: 'dim m' }, note) : null);
   const numIn = (k, lim) => {
     const i = h('input', { class: 'm', type: 'number', min: lim?.[0], max: lim?.[1], value: draft[k] ?? '', style: { width: '9ch' } });
@@ -72,18 +91,11 @@
     return i;
   };
 
-  function stepNode() {
-    return [
-      h('div', { class: 'seg' }, [['A', 'A · PRIMARY'], ['B', 'B · BACKUP']].map(([v, l]) =>
-        h('button', { class: draft.node === v ? 'sel' : '', onclick: () => { draft.node = v; draw(); } }, l))),
-      h('p', { class: 'dim m' }, 'A LEADS WHEN BOTH START. OTHER COPY: THE OTHER LETTER.'),
-    ];
-  }
-
-  function stepPeer() {
-    const peer = h('input', { class: 'm', value: draft.peer, placeholder: 'HOST[:PORT]', style: { width: '28ch' } });
+  function advanced() {
+    const L = info?.limits || {}, c = info?.config || {};
+    const peer = h('input', { class: 'm', value: draft.peer, placeholder: 'HOST[:PORT]', style: { width: '24ch' } });
     peer.oninput = () => { draft.peer = peer.value.trim(); test = null; };
-    const key = h('input', { class: 'm', value: draft.key, placeholder: 'PAIR KEY', autocomplete: 'off', spellcheck: false, style: { width: '30ch' } });
+    const key = h('input', { class: 'm', value: draft.key, placeholder: 'PASTE FROM THE OTHER COPY', autocomplete: 'off', spellcheck: false, style: { width: '30ch' } });
     key.oninput = () => { draft.key = key.value.trim(); test = null; };
     const newKey = async () => {
       if (draft.key && !await Q.confirm('REPLACE PAIR KEY? THE OTHER COPY NEEDS THE NEW ONE.', 'NEW KEY', true)) return;
@@ -96,37 +108,6 @@
       test = await Q.call('POST', '/api/pair/test', { peer: draft.peer, key: draft.key, node: draft.node });
       busy = false; draw();
     };
-    const res = !test ? null : test.pending ? h('span', { class: 'dim m' }, 'TESTING…')
-      : h('div', { class: 'm', style: { marginTop: '6px' } },
-        h('div', { class: test.ok ? 'on' : 'warn' }, test.ok ? `OK · ${test.node} · ${roleText(test.role)} · ${ms(test.rttMs)} · v${test.version}` : U(test.message || 'FAILED')),
-        (test.notes || []).map(n => h('div', { class: 'warn' }, n)),
-        test.ok && test.peer ? h('div', { class: 'dim' }, `${test.node} POINTS AT ${test.peer}`) : null);
-    return [
-      field('PEER ADDRESS', peer, `PORT ${8080} IF BLANK`),
-      field('PAIR KEY', key, null),
-      h('div', { class: 'row', style: { gap: '8px' } },
-        h('button', { onclick: newKey }, 'NEW KEY'),
-        h('button', { disabled: !draft.key, onclick: copy }, 'COPY KEY'),
-        h('button', { class: 'on', disabled: busy || !draft.peer || !draft.key, onclick: run }, 'TEST LINK')),
-      res,
-      h('p', { class: 'dim m' }, 'SAME KEY ON BOTH COPIES. TEST PASSES ONCE THE OTHER COPY IS SAVED.'),
-    ];
-  }
-
-  function stepTiming() {
-    const L = info?.limits || {};
-    return [
-      field('FAILOVER', numIn('failoverMs', L.failoverMs), `MS · ${L.failoverMs?.join('–') || ''} · DEFAULT ${info?.defaults?.failoverMs}`),
-      field('POLL', numIn('pollMs', L.pollMs), `MS · UNDER ⅓ FAILOVER · DEFAULT ${info?.defaults?.pollMs}`),
-      field('BACKUP sACN', numIn('priorityOffset', L.priorityOffset), `PRIORITY BELOW SHOW · DEFAULT ${info?.defaults?.priorityOffset}`),
-    ];
-  }
-
-  function stepApply() {
-    const other = draft.node === 'A' ? 'B' : 'A';
-    const rows = [['THIS COPY', draft.node], ['PEER', `${other} · ${draft.peer || '—'}`], ['PAIR KEY', draft.key ? `…${draft.key.slice(-4)}` : '—'],
-      ['FAILOVER', `${draft.failoverMs} MS`], ['POLL', `${draft.pollMs} MS`], ['BACKUP sACN', `−${draft.priorityOffset}`],
-      ['TEST', test?.ok ? 'OK' : test ? U(test.message || 'FAILED') : 'NOT RUN']];
     const save = async () => {
       if (!test?.ok && !await Q.confirm('LINK NOT TESTED OK. SAVE ANYWAY?', 'SAVE', true)) return;
       busy = true; draw();
@@ -134,31 +115,43 @@
         failoverMs: draft.failoverMs, pollMs: draft.pollMs, priorityOffset: draft.priorityOffset } });
       busy = false;
       Q.toast(r.message || (r.ok ? 'SAVED' : 'REFUSED'), !r.ok);
-      if (r.ok) { await load(); step = 0; }
+      if (r.ok) { await load(); advOpen = false; }
       draw();
     };
-    return [
-      h('table', { class: 't' }, rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', { class: 'm' }, v)))),
-      h('p', { class: 'dim m' }, 'A FOLLOWER TAKES THE LEADER’S SHOW. ITS OWN SHOW GOES TO HISTORY.'),
-      h('button', { class: 'on', disabled: busy || info?.fromCli || !draft.peer || !draft.key, onclick: save }, 'SAVE · START PAIR'),
-    ];
+    const res = !test ? null : test.pending ? h('span', { class: 'dim m' }, 'TESTING…')
+      : h('span', { class: 'm ' + (test.ok ? 'on' : 'warn') }, test.ok ? `OK · ${test.node} · ${ms(test.rttMs)} · v${test.version}${test.peer ? ` · POINTS AT ${host(test.peer)}` : ''}` : U(test.message || 'FAILED'));
+    const maxOff = info?.plan?.maxOffset;
+    const ro = !!info?.fromCli;
+    const d = h('details', { open: advOpen, style: { marginTop: '16px' } },
+      h('summary', { class: 'hd' }, `ADVANCED · PAIR SETUP${c.keySet ? '' : ' · KEY NOT SET'}`),
+      ro ? h('p', { class: 'warn m' }, 'SET BY --node / --peer ON THE COMMAND LINE: READ ONLY') : null,
+      field('THIS COPY', h('div', { class: 'seg' }, [['A', 'A · STARTS PRIMARY'], ['B', 'B · STARTS SECONDARY']].map(([v, l]) =>
+        h('button', { class: draft.node === v ? 'sel' : '', onclick: () => { draft.node = v; draw(); } }, l)))),
+      field('PEER ADDRESS', peer, 'PORT 8080 IF BLANK'),
+      field('PAIR KEY', key, c.keySet ? `SET …${(c.key || '').slice(-4)}` : 'ONE TIME: NEW KEY ON A, PASTE ON B'),
+      h('div', { class: 'row', style: { gap: '8px', margin: '4px 0 8px' } },
+        h('button', { onclick: newKey }, 'NEW KEY'),
+        h('button', { disabled: !draft.key, onclick: copy }, 'COPY KEY')),
+      field('FAILOVER', numIn('failoverMs', L.failoverMs), `MS · DEFAULT ${info?.defaults?.failoverMs}`),
+      field('POLL', numIn('pollMs', L.pollMs), `MS · UNDER ⅓ FAILOVER · DEFAULT ${info?.defaults?.pollMs}`),
+      field('STANDBY sACN', numIn('priorityOffset', L.priorityOffset), `BELOW SHOW · DEFAULT ${info?.defaults?.priorityOffset}${maxOff != null ? ` · MAX ${maxOff} TO STAY ABOVE ${info?.output?.other?.name || 'OTHER'}` : ''}`),
+      h('div', { class: 'row', style: { gap: '8px', marginTop: '10px', alignItems: 'center', flexWrap: 'wrap' } },
+        h('button', { disabled: busy || !draft.peer || !draft.key, onclick: run }, 'TEST LINK'),
+        h('button', { class: 'on', disabled: busy || ro || !draft.peer || !draft.key, onclick: save }, info?.paired ? 'SAVE · RESTART PAIR' : 'SAVE · START PAIR'),
+        info?.config?.enabled ? h('button', { class: 'danger', disabled: busy || ro, onclick: unpair }, 'UNPAIR') : null,
+        res),
+      h('p', { class: 'dim m' }, 'SAME KEY ON BOTH COPIES. A SECONDARY TAKES THE PRIMARY’S SHOW; ITS OWN GOES TO HISTORY.'));
+    d.ontoggle = () => { advOpen = d.open; };
+    return d;
   }
 
   function draw() {
     if (!rootEl || !draft) return;
     statEl = h('div', {}, status());
-    const body = [stepNode, stepPeer, stepTiming, stepApply][step]();
     rootEl.replaceChildren(h('div', { class: 'pad' },
-      h('div', { class: 'hd', style: { marginBottom: '6px' } }, 'PAIR STATUS'),
+      h('div', { class: 'hd', style: { marginBottom: '6px' } }, 'PAIR'),
       statEl,
-      h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'PAIR SETUP'),
-      info?.fromCli ? h('p', { class: 'warn m' }, 'SET BY --node / --peer ON THE COMMAND LINE: READ ONLY') : null,
-      h('ol', { class: 'rd-steps', style: { gridTemplateColumns: `repeat(${STEPS.length},minmax(0,1fr))` } }, STEPS.map(([, l], i) =>
-        h('li', {}, h('button', { type: 'button', 'aria-current': i === step ? 'step' : null, onclick: () => { step = i; draw(); } }, h('b', {}, String(i + 1)), h('span', {}, l))))),
-      h('div', { class: 'pairstep' }, body),
-      h('div', { class: 'row', style: { gap: '8px', marginTop: '12px' } },
-        h('button', { disabled: step === 0, onclick: () => { step--; draw(); } }, 'BACK'),
-        step < STEPS.length - 1 ? h('button', { class: 'on', onclick: () => { step++; draw(); } }, 'NEXT') : null)));
+      advanced()));
   }
 
   Q.addPage('pair', {

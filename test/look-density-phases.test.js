@@ -41,6 +41,18 @@ test('TAKE / BACK / RELEASE stay on screen when the looks run past the window', 
   assert.match(css, /body\.playback:not\(\.full\) \.board \.go\{position:sticky;bottom:0;/);
 });
 
+test('TAKE / BACK / RELEASE: one framed action group, TAKE outlined, nothing animated', () => {
+  const run = read('public/look/run.js');
+  assert.match(run, /h\('div', \{ class: 'go', role: 'group', 'aria-label': 'TAKE BACK RELEASE' \}/);
+  assert.match(css, /\.board \.go\{box-sizing:border-box;margin-top:var\(--play-gap\);padding:var\(--play-gap\);border:1px solid var\(--ln\)/);
+  assert.match(css, /\.board \.go \.take\{box-shadow:inset 0 0 0 calc\(2px \* var\(--ui-scale,1\)\) var\(--play-accent\)/);
+  assert.match(css, /\.board \.go \.danger\{margin-left:/);
+  // No animation, transition, pulse or glow on any TAKE / BACK / RELEASE rule (AC: static only).
+  const goRules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter(r => /\.board \.go/.test(r));
+  assert.ok(goRules.length > 5);
+  for (const r of goRules) assert.doesNotMatch(r, /animation|transition|@keyframes|blur\(/, r);
+});
+
 test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
   for (const rule of ['#top .appmark{font-size:1.0714rem}', '#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}',
     '#nav button,#nav .navlink,#nav .lock{font-size:.8571rem}', '.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}',

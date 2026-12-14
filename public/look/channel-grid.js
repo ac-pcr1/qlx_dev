@@ -56,7 +56,8 @@
     node.replaceChildren(amount, ...(unitText ? [h('span', { class: 'ch-unit' }, unitText)] : []));
   };
 
-  Q.channelGrid = ({ title, note }) => {
+  // menu: optional id => [{ label, run }] for a tile's right-click / long press (context-menu.js).
+  Q.channelGrid = ({ title, note, menu = null }) => {
     let model, page = 0, pageSize = 32, columns = 8, cursor, edit, inspection, previousQuery = '';
     const tiles = new Map();
     const search = h('input', { type: 'search', class: 'm', placeholder: 'Channel, name, group, type…', title: 'Channel number or range (1-20), name, group, fixture type, tag, talent position (chair 1 key) or patch (2/41)', 'aria-label': `Find ${title.toLowerCase()}`, oninput: () => draw() });
@@ -148,7 +149,8 @@
       const label = h('div', { class: 'ch-name' });
       const attr = h('div', { class: 'ch-attr' });
       const more = h('span', { class: 'ch-more', 'aria-hidden': 'true' });
-      const node = h('article', { class: 'ch', 'data-id': id, onclick: e => { if (!e.target.closest('.ch-val, input')) select(e, id); } },
+      const node = h('article', { class: 'ch', 'data-id': id, onclick: e => { if (!e.target.closest('.ch-val, input')) select(e, id); },
+        ...(menu ? Q.contextMenu(() => menu(id)) : {}) },
         pick, level, label, h('div', { class: 'ch-attributes' }, attr, more));
       return { node, pick, number, state, level, label, attr, more };
     }

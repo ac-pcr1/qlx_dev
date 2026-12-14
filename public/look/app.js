@@ -1384,13 +1384,52 @@
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'morebtn', hidden: topFit !== 'fold', 'aria-haspopup': 'menu', title: 'Diagnostics, Save, Viewer, Views and Tools', onclick: e => openMoreMenu(e.currentTarget) }, 'MENU ▾')))),
+      h('div', { id: 'statebar', role: 'status', 'aria-live': 'polite', 'data-state': 'off', title: 'SETUP > PAIR',
+        onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }),
       h('div', { id: 'page' }),
       ...(Q.phone && Q.mode === 'run' ? [] : [cmdBar()]),
       compactFeedback());
     built = true;
     watchNavLayout();
   }
+  // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.
+  // LIVE / STANDBY / OUTPUT OFF, which copy is primary and secondary (or the console that backs QLX up), the sACN
+  // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: SETUP > PAIR.
+  function renderStateBar() {
+    const el = $('#statebar'); if (!el) return;
+    const o = Q.state?.output;
+    if (!o) { el.dataset.state = 'off'; el.replaceChildren(h('b', { class: 'sb-state' }, 'OUTPUT —')); return; }
+    const host = u => (u ? ` ${u}` : '');
+    let who;
+    if (o.paired) {
+      const p = o.primary, s = o.secondary;
+      who = [
+        h('span', { class: 'sb-who' }, p ? `PRIMARY ${p.node}${p.self ? ' (THIS)' : ''}${host(p.url)}` : 'NO PRIMARY'),
+        s ? h('span', { class: 'sb-who' + (s.self || s.ok ? '' : ' sb-bad') }, `SECONDARY ${s.node}${s.self ? ' (THIS)' : ''}${host(s.url)}${s.self ? '' : s.ok ? ' OK' : ' DOWN'}`) : null,
+      ];
+    } else {
+      who = [h('span', { class: 'sb-who' }, 'PRIMARY QLX (THIS) · UNPAIRED'),
+        o.backup ? h('span', { class: 'sb-who' }, `BACKUP ${o.backup.name} ${o.backup.priority}`) : null];
+    }
+    const key = JSON.stringify([o.state, o.reason, o.primary, o.secondary, o.backup, o.priority, o.artnet, o.universes, o.control, o.warnings]);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.dataset.state = o.state;
+    const ctl = o.control && o.control.kind !== 'none' ? h('span', { class: 'sb-ctl' + (o.control.kind === 'self' || (o.control.kind === 'peer' && o.role === 'follower') ? '' : ' sb-bad') }, `RIG ${o.control.text}`) : null;
+    const warn = (o.warnings || []).filter(w => !w.startsWith('RIG:'));
+    el.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
+    el.replaceChildren(
+      h('b', { class: 'sb-state' }, o.label),
+      o.reason && o.state !== 'live' ? h('span', { class: 'sb-reason' }, o.reason) : null,
+      ...who.filter(Boolean),
+      h('span', { class: 'sb-pri' }, `sACN ${o.priority ?? '—'}${o.artnet ? ' + ART-NET' : ''}`),
+      h('span', { class: 'sb-u' }, `U ${o.universes || '—'}`),
+      ctl,
+      warn.length ? h('span', { class: 'sb-warn' }, `⚠ ${warn[0]}${warn.length > 1 ? ` (+${warn.length - 1})` : ''}`) : null);
+  }
+  Q.renderStateBar = renderStateBar;
   function renderStat() {
+    renderStateBar();
     const el = $('#stat'); if (!el) return;
     const st = Q.state?.spaces || {};
     const man = Object.values(st).reduce((n, s) => n + (s.manual || 0), 0);

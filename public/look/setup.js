@@ -258,7 +258,10 @@
         };
         if (line) check();
         // New-input rows always show; saved ones carry their name and line for FIND.
-        const tr = h('tr', { class: 'trow', ...(isNew ? {} : { 'data-q': `${kind} ${key} ${line || ''} ${openLine || ''}`.toLowerCase() }) }, h('td', {}, keyIn), h('td', {}, lineIn, openIn, echo),
+        const tr = h('tr', { class: 'trow', ...(isNew ? {} : { 'data-q': `${kind} ${key} ${line || ''} ${openLine || ''}`.toLowerCase() }),
+          ...Q.contextMenu(() => [{ label: 'SAVE', run: () => guard.save() },
+            ...(isNew ? [] : [{ label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`Delete ${U(kind)} ${U(key)}?`, 'DELETE', true)) save('triggers', [kind, key], null); } }])]) },
+          h('td', {}, keyIn), h('td', {}, lineIn, openIn, echo),
           h('td', { class: 'acts' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE'),
             isNew ? null : Q.more(`${kind} ${key}`, [{ label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`Delete ${U(kind)} ${U(key)}?`, 'DELETE', true)) save('triggers', [kind, key], null); } }])));
         const guard = Q.watchForm({ id: `trigger:${kind}:${isNew ? '+new' : key}`, label: `${U(kind)} ${isNew ? 'NEW INPUT' : U(key)}`, scope: tr, bar: tr, compact: true, save: go });
