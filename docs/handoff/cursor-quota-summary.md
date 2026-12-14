@@ -18,8 +18,8 @@
 
 | Machine | Role |
 | --- | --- |
-| **TEdev0** | QLX worker (`C:\repos\QLX`) |
-| **OW-CASF-HAYA1** (office) | kgo-3d workers |
+| **PC-1** | QLX worker (`C:\repos\QLX`) |
+| **PC-2** (office) | kgo-3d workers |
 
 Use these for studio network, GitLab, USB/serial access — not to bypass quota.
 

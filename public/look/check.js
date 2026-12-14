@@ -303,7 +303,7 @@ document.addEventListener('keydown', e => {
   if (e.defaultPrevented) return;
   const t = e.target;
   const inField = t && t.closest?.('input, textarea, select, [contenteditable], dialog');
-  // Ctrl+Alt+F FULL SCREEN, Ctrl+Alt+= / Ctrl+Alt+- DENSITY up / down, Ctrl+Alt+0 DENSITY DEFAULT (HELP > KEYS).
+  // Ctrl+Alt+F FULL SCREEN, Ctrl+Alt+= / Ctrl+Alt+- SIZE larger / smaller, Ctrl+Alt+0 SIZE DEFAULT (HELP > KEYS).
   // Matched on e.code so the keyboard layout does not matter.
   if (e.ctrlKey && e.altKey && !e.metaKey && !inField) {
     const c = e.code;

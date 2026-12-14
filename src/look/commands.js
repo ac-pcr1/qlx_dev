@@ -29,6 +29,7 @@
 //   { op: 'record', space, kind: 'safe', mode, replace?, targets? }   the programmer as the space's work lights
 //   { op: 'delete', kind, id }   { op: 'copy', kind, id, to }   { op: 'label', kind, id, name }
 //   { op: 'fields', kind: 'look'|'overlay'|'fx', id, set: { ... } }
+//   { op: 'convert', kind: 'look'|'overlay', id, to: 'overlay'|'look' }   LOOK n AS OVERLAY / OVERLAY n AS LOOK (program.js)
 //   { op: 'lookchannel', kind: 'look'|'overlay', id, space, fixture, level }  level 0..100, or null removes the channel
 //   The stored editor uses the same op with changes: [{ fixture, level }] for one atomic re-record.
 //   { op: 'lookchannels', kind: 'look'|'overlay', id, space, fixtures, level }  one intensity edit to programmed channels
@@ -49,7 +50,7 @@ import { libraryNumberOk, LIBRARY_SECTIONS } from './library-numbers.js';
 
 export const PLAYBACK_OPS = new Set(['fire', 'overlay', 'release', 'back', 'fx', 'fxrate', 'bus', 'fxgm', 'buskill', 'panic', 'gm', 'blackout', 'onair', 'talent']);
 export const LAYER_OPS = new Set(['set', 'clear']);
-export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'recipe', 'undo', 'redo']);
+export const EDIT_OPS = new Set(['record', 'delete', 'copy', 'move', 'label', 'fields', 'convert', 'lookchannel', 'lookchannels', 'config', 'home', 'palvalue', 'place', 'recipe', 'undo', 'redo']);
 export const MAX_RECIPE_JSON = 200_000;
 export const MAX_PLACE_FIXTURES = 5000;
 export const ALL_OPS = new Set([...PLAYBACK_OPS, ...LAYER_OPS, ...EDIT_OPS]);
@@ -210,6 +211,12 @@ export function checkCommand(show, cmd) {
       if (cmd.op === 'copy' && cmd.number != null && !numberOk(cmd)) return 'number must be above 0';
       if (cmd.op === 'label' && !(typeof cmd.name === 'string' && cmd.name.trim())) return 'label needs a name';
       if (cmd.op === 'fields' && !isObj(cmd.set)) return 'fields needs set: { ... }';
+      if (cmd.op === 'fields' && cmd.set.archived !== undefined && (cmd.kind !== 'look' || typeof cmd.set.archived !== 'boolean')) return 'archived is a look field: true or false';
+      return null;
+    }
+    case 'convert': {
+      if (!['look', 'overlay'].includes(cmd.kind) || !['look', 'overlay'].includes(cmd.to)) return 'convert is look <-> overlay';
+      if (!show[SECTION[cmd.kind]][cmd.id]) return `no ${cmd.kind} "${cmd.id}"`;
       return null;
     }
     // The home palette (AC, Dec 6): a measured setpoint per fixture type, with per-fixture tweaks. A user setting,

@@ -56,7 +56,7 @@ One Look panel: **SETUP → OUTPUTS**. Not implemented in product code.
 
 | Item | Fact | Tag |
 | --- | --- | --- |
-| Self-hosted workers | Already exist: **QLX on TEdev0**, **kgo-3d on OW-CASF-HAYA1** | researched-not-acted |
+| Self-hosted workers | Already exist: **QLX on PC-1**, **kgo-3d on PC-2** | researched-not-acted |
 | How to run | `agent login` → `cd` repo → `agent worker start` | researched-not-acted |
 | Inference | Tools local; **models stay Cursor cloud** — quota still applies | researched-not-acted |
 | Library / chat | Stay in this **cloud Project**; do not move to the PC | researched-not-acted |

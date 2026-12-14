@@ -1,6 +1,10 @@
 // QLX web UI: STAGE, the stage map. One space at a time, every fixture in its level and colour.
-//   LIVE: what goes out.  STAGE: with the programmer, even on air (where the blind work shows).
-//   NEXT: a look as it would be with TAKE (preview before take).
+// One page, one layout, in RUN and EDIT (AC, Dec 13). The corner label says which:
+//   RUN > STAGE   LIVE. A read-only monitor of what goes out: no selection, nothing typed into MANUAL, no TAKE,
+//                 no PLACE. Only the space and the layout (PLAN / GROUPS / TYPES) change, and those are views.
+//   EDIT > STAGE  EDITING. Select fixtures (the selection posts to the PROGRAMMER line) and flip the view:
+//     LIVE  what goes out.  PROG  with the programmer, even on air (where the blind work shows).
+//     NEXT  a look as it would be with TAKE (preview before take).
 // Three layouts:
 //   PLAN    fixtures where the show file's fixtures.<id>.map says ({ x, y } in % of the plan). With none placed they
 //           line up in rows; with some placed, the rest wait in a strip under the plan. EDIT > PLACE drags them on
@@ -11,13 +15,27 @@
 // from the last tap. ONE, ADD and THRU match those. A section's name selects the whole section.
 (() => {
   const Q = window.QLX, { h, $ } = Q;
-  // Every visit opens on STAGE: a remembered NEXT (an after-TAKE preview) reads as live levels that never move.
+  // Every EDIT visit opens on PROG: a remembered NEXT (an after-TAKE preview) reads as live levels that never move.
   let view = 'stage', look = null, timer = null, prev = null, pending = null, leaving = false;
   let layoutPick = ['plan', 'groups', 'types'].includes(Q.store.get('qlx.stage.layout')) ? Q.store.get('qlx.stage.layout') : null;
-  let placing = false, viewerPack = null;
+  let placing = false, viewerPack = null, roomEd = false;
+  // ROOM opens the room builder in one named window, shared with the viewer's ROOM EDITOR link: a second click brings
+  // it forward (no reload, unsaved plan edits kept).
+  function openWin(href, name) {
+    const w = window.open('', name);
+    if (!w) { location.href = href; return; }
+    let blank = true;
+    try { blank = w.location.href === 'about:blank'; } catch { blank = false; }
+    if (blank) w.location.href = href;
+    w.focus();
+  }
   const folded = new Set((() => { try { return JSON.parse(Q.store.get('qlx.stage.fold') || '[]'); } catch { return []; } })());
   const previewKey = S => JSON.stringify([S?.id, look, Q.show?.seq]);
   const up = s => String(s ?? '').toUpperCase();
+  // RUN holds only ways to operate the show, so RUN > STAGE never changes output (AC, Dec 13).
+  const monitor = () => Q.mode !== 'edit';
+  const viewNow = () => (monitor() ? 'live' : view);
+  const uiScale = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
 
   const DENSE_FIXTURES = 100;          // above this, with nothing placed, a space opens on GROUPS
   const BROAD_GROUP_SHARE = 0.5;       // a group holding more than this share of the space ("All set") is no section
@@ -181,10 +199,11 @@
       const distance = Math.hypot(e.clientX - (a.left + a.width / 2), e.clientY - (a.top + b.bottom) / 2);
       if (distance < bestDistance) { bestDistance = distance; bestId = id; }
     }
-    return bestDistance <= PICK_RADIUS_PX ? bestId : fallbackId;
+    return bestDistance <= PICK_RADIUS_PX * uiScale() ? bestId : fallbackId;
   }
   function selectedIds() {
     const out = new Set();
+    if (monitor()) return out;
     for (const t of Q.bar?.targets || []) {
       const minus = t.startsWith('-'), body = t.replace(/^-/, '');
       const [kind, ref] = body.split(/:(.*)/s);
@@ -200,8 +219,9 @@
   // ---- drawing ----
   function paint() {
     const S = Q.spaceOf(); if (!S || !$('#smap')) return;
-    const sw = view === 'next' ? (prev?.key === previewKey(S) ? prev.frame : null) : Q.levels[S.id];
-    const before = view === 'next' ? sw?.program : Q.priorLevels[S.id], sel = selectedIds();
+    const v = viewNow();
+    const sw = v === 'next' ? (prev?.key === previewKey(S) ? prev.frame : null) : Q.levels[S.id];
+    const before = v === 'next' ? sw?.program : Q.priorLevels[S.id], sel = selectedIds();
     const index = new Map(S.fixtures.map((id, k) => [id, k]));
     for (const [id, el] of els) {
       const k = index.get(id); if (k == null) continue;
@@ -223,7 +243,7 @@
   function tile(id, order) {
     const el = h('button', { class: 'stile', title: titleOf(id),
       onpointerdown: e => startDrag(e, id),
-      onclick: e => { if (!placing) Q.pick(e, id, order); } }, h('b', {}, Q.chNo(id)), h('em'));
+      onclick: e => { if (!placing && !monitor()) Q.pick(e, id, order); } }, h('b', {}, Q.chNo(id)), h('em'));
     els.set(id, el);
     return el;
   }
@@ -239,7 +259,7 @@
           Q.store.set('qlx.stage.fold', JSON.stringify([...folded]));
           build(S, true);
         } }, isFolded ? '▸' : '▾') : null,
-        sec.select ? h('button', { class: 'name', title: `Select ${sec.name}`, onclick: () => Q.select(sec.select) }, up(sec.name)) : h('span', { class: 'name' }, up(sec.name)),
+        sec.select && !monitor() ? h('button', { class: 'name', title: `Select ${sec.name}`, onclick: () => Q.select(sec.select) }, up(sec.name)) : h('span', { class: 'name' }, up(sec.name)),
         h('span', { class: 'n' }, String(sec.ids.length)), sum, hint ? h('span', { class: 'hint' }, hint) : null),
       isFolded ? null : h('div', { class: 'tiles', style: { gridTemplateColumns: wide ? 'repeat(auto-fill, var(--tile-w))' : `repeat(${Math.min(sec.ids.length, SMALL_SECTION_COLS)}, var(--tile-w))` } },
         sec.ids.map(id => tile(id, order))));
@@ -247,7 +267,7 @@
   function planLayout(S, ids) {
     const n = ids.length, cols = Math.max(4, Math.ceil(Math.sqrt(n * 1.8))), rows = Math.ceil(n / cols);
     // A dot is never wider than its column, so neighbours can't overlap and take each other's clicks.
-    const width = `min(${FIXTURE_WIDTH_PX}px, ${(88 / cols).toFixed(3)}%)`;
+    const width = `min(calc(${FIXTURE_WIDTH_PX}px * var(--ui-scale, 1)), ${(88 / cols).toFixed(3)}%)`;
     return Object.fromEntries(ids.map((id, k) => {
       const r = Math.floor(k / cols), c = k % cols;
       return [id, { x: 6 + (88 * (c + 0.5)) / cols, y: 8 + (84 * (r + 0.5)) / Math.max(rows, 1), width }];
@@ -255,7 +275,7 @@
   }
   function build(S, force = false) {
     const root = $('#stagebody'), layout = layoutOf(S);
-    const sig = `${S.id}:${Q.show.seq}:${layout}:${placing}`;
+    const sig = `${S.id}:${Q.show.seq}:${layout}:${placing}:${Q.mode}`;
     if (!force && root.dataset.sig === sig) return;
     root.dataset.sig = sig;
     els = new Map(); planEls = new Map(); sections = [];
@@ -279,7 +299,7 @@
       const F = Q.show.fixtures[id], p = pos[id];
       const el = h('button', { class: 'fx', style: { left: `${p.x}%`, top: `${p.y}%`, ...(p.width ? { width: p.width } : {}) }, title: titleOf(id),
         onpointerdown: e => startDrag(e, id),
-        onclick: e => { if (!placing) Q.pick(e, nearestFixture(e, id), order); } }, h('i'), h('b', {}, Q.chNo(id)), h('span', {}, F.label), h('em'));
+        onclick: e => { if (!placing && !monitor()) Q.pick(e, nearestFixture(e, id), order); } }, h('i'), h('b', {}, Q.chNo(id)), h('span', {}, F.label), h('em'));
       els.set(id, el); planEls.set(id, el);
       return el;
     }));
@@ -289,7 +309,7 @@
       { foldable: false, hint: placing ? 'DRAG ONTO THE PLAN · DRAG BACK HERE TO TAKE OFF' : null })] : []));
   }
   async function fetchNext() {
-    const S = Q.spaceOf(); if (view !== 'next' || !S) return;
+    const S = Q.spaceOf(); if (viewNow() !== 'next' || !S) return;
     const key = previewKey(S);
     if (pending?.key === key) return;
     const request = { key };
@@ -297,7 +317,7 @@
     const r = await Q.call('GET', `/api/preview?space=${encodeURIComponent(S.id)}&look=${encodeURIComponent(look || '')}`).catch(() => null);
     if (pending !== request) return;
     pending = null;
-    if (Q.page !== 'stage' || view !== 'next' || previewKey(Q.spaceOf()) !== key) return;
+    if (Q.page !== 'stage' || viewNow() !== 'next' || previewKey(Q.spaceOf()) !== key) return;
     prev = r?.ok ? { key, frame: r } : null;
     paint();
   }
@@ -308,7 +328,12 @@
         h('div', { id: 'stagebody' }, h('div', { class: 'smap', id: 'smap' }), h('div', { class: 'stiles', id: 'stiles' }))));
       leaving = false;
       clearInterval(timer); timer = setInterval(fetchNext, 400);
-      Q.call('GET', '/api/viewer').then(r => { const pack = r?.ok && r.pack?.fixtures && !r.pack.problems?.length ? r.pack : null; if (pack?.name !== viewerPack?.name) { viewerPack = pack; Q.render(); } }).catch(() => {});
+      Q.call('GET', '/api/viewer').then(r => {
+        const pack = r?.ok && r.pack?.fixtures && !r.pack.problems?.length ? r.pack : null;
+        // ROOM: the room builder ships with the viewer add-on only (never in -core, where /api/viewer is VIEWER OFF).
+        const ed = !!(r?.ok && r.room && !r.glbOnly);
+        if (pack?.name !== viewerPack?.name || ed !== roomEd) { viewerPack = pack; roomEd = ed; Q.render(); }
+      }).catch(() => {});
     },
     // A forced re-render calls leave() and mount() in one go; only a real page change goes back to STAGE.
     leave() {
@@ -318,14 +343,16 @@
     },
     render() {
       const S = Q.spaceOf(); if (!S) return;
-      if (placing && Q.mode !== 'edit') placing = false;
-      Q.wantLevels(view === 'next' ? [] : [S.id], view === 'stage');
+      if (placing && monitor()) placing = false;
+      const v = viewNow(), ro = monitor();
+      $('.stage')?.classList.toggle('ro', ro);
+      Q.wantLevels(v === 'next' ? [] : [S.id], v === 'stage');
       const looks = Object.entries(Q.show.looks).filter(([, L]) => L.space === S.id);
       if (look && Q.show.looks[look]?.space !== S.id) look = null;
-      if (view === 'next' && prev?.key !== previewKey(S)) fetchNext();
+      if (v === 'next' && prev?.key !== previewKey(S)) fetchNext();
       const layout = layoutOf(S), placedCount = placedIn(S).length;
       // Only rebuild the bar when what it shows changes, never on a level tick (it holds two dropdowns).
-      const bar = $('#sbar'), sig = `${S.id}|${view}|${look}|${Q.show.seq}|${Q.selMode}|${layout}|${placing}|${Q.mode}|${placedCount}|${viewerPack?.name ?? ''}`;
+      const bar = $('#sbar'), sig = `${S.id}|${v}|${look}|${Q.show.seq}|${Q.selMode}|${layout}|${placing}|${Q.mode}|${placedCount}|${viewerPack?.name ?? ''}|${roomEd}`;
       if (bar.dataset.sig !== sig) {
         bar.dataset.sig = sig;
         const seg = (items, current, onPick) => h('div', { class: 'seg' }, items.map(([id, l, t]) =>
@@ -334,15 +361,15 @@
         bar.replaceChildren(...[
           h('span', { class: 'hd' }, 'STAGE'),
           h('select', { onchange: e => Q.setSpace(e.target.value) }, Q.show.spaces.map(x => h('option', { value: x.id, selected: x.id === S.id }, x.name.toUpperCase()))),
-          seg([['live', 'PROGRAM', 'What is on program'], ['stage', 'STAGE', 'Program plus programmer'], ['next', 'NEXT', 'Look preview after TAKE']], view, (id, l) => {
+          ro ? null : seg([['live', 'LIVE', 'Output'], ['stage', 'PROG', 'Output plus programmer, also when held off stage on air'], ['next', 'NEXT', 'Look preview after TAKE']], v, (id, l) => {
             view = id; pending = prev = null;
             Q.feedback(`STAGE VIEW · ${l}`); Q.render();
           }),
-          view === 'next' ? h('select', { onchange: e => {
+          v === 'next' ? h('select', { onchange: e => {
             look = e.target.value || null; Q.feedback(`STAGE PREVIEW · ${Q.name('look', look)}`); paint(); Q.render();
           } },
             h('option', { value: '' }, 'HOME'), looks.map(([id, L]) => h('option', { value: id, selected: id === look }, L.name.toUpperCase()))) : null,
-          view === 'next' ? h('button', { class: look ? 'on' : '', disabled: !look, onclick: () => look && Q.send({ op: 'fire', look }) }, 'TAKE') : null,
+          v === 'next' ? h('button', { class: look ? 'on' : '', disabled: !look, onclick: () => look && Q.send({ op: 'fire', look }) }, 'TAKE') : null,
           // The plan tools hang off the layout switch, sized like it: they change the plan, they are not a fourth layout.
           h('span', { class: 'slayout' },
             seg([['plan', 'PLAN', 'Fixtures where the plan puts them'], ['groups', 'GROUPS', 'Tiles in sections, one per group'], ['types', 'TYPES', 'Tiles in sections, one per fixture type']], layout, (id, l) => {
@@ -353,9 +380,12 @@
               placing = !placing; Q.feedback(placing ? 'STAGE · PLACE FIXTURES' : 'STAGE · PLACING DONE'); Q.render();
             } }, placing ? 'DONE' : 'PLACE') : null,
             placing && viewerPack ? h('button', { class: 'plantool', title: 'Place fixtures where the viewer pack hangs them, seen from above', onclick: () => placeFromViewer(S) }, 'FROM VIEWER') : null,
-            placing && placedCount ? h('button', { class: 'plantool', title: 'Take every fixture in this space off the plan', onclick: () => clearPlan(S) }, 'CLEAR PLAN') : null),
-          Q.selModes(),
-          h('span', { class: 'dim m fixn' }, layout === 'plan' && (placedCount || placing) ? `${placedCount}/${S.fixtures.length} PLACED` : `${S.fixtures.length} FIXTURES`)].filter(Boolean));
+            placing && placedCount ? h('button', { class: 'plantool', title: 'Take every fixture in this space off the plan', onclick: () => clearPlan(S) }, 'CLEAR PLAN') : null,
+            Q.mode === 'edit' && roomEd ? h('a', { class: 'btn plantool', id: 'roomed', href: '/viewer/room/editor/', target: 'qlx-room', title: 'Room builder (viewer add-on). SAVE TO QLX needs the Setup PIN', onclick: e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); openWin('/viewer/room/editor/', 'qlx-room'); } }, 'ROOM') : null),
+          ro ? null : Q.selModes(),
+          h('span', { class: 'dim m fixn' }, layout === 'plan' && (placedCount || placing) ? `${placedCount}/${S.fixtures.length} PLACED` : `${S.fixtures.length} FIXTURES`),
+          // Static corner label: which STAGE this is. Never blinks, never moves.
+          h('span', { class: `smode ${ro ? 'live' : 'editing'}`, title: ro ? 'RUN: read-only monitor of output' : 'EDIT: selection goes to the programmer' }, ro ? 'LIVE' : 'EDITING')].filter(Boolean));
       }
       build(S);
       paint();

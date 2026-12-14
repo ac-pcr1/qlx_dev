@@ -19,7 +19,7 @@ ENV NODE_ENV=production \
     LX_STATION=kgo \
     LX_ARGS=""
 
-# HTTP + panels only. Launch builds its compose from EXPOSE and takes the HTTP port from it, so list 8080 alone.
+# HTTP + panels only. The hosted deploy builds its compose from EXPOSE and takes the HTTP port from it, so list 8080 alone.
 # RossTalk TCP 7788, contact closures UDP 7789 and sACN UDP 5568 need --network host (see docker-compose.yml).
 EXPOSE 8080
 

@@ -165,5 +165,12 @@
   {"line":"TAKE Q day","echo":"TAKE LOOK day","commands":[{"op":"fire","space":"interview","look":"day"}]},
   {"line":"= FIX fill","ctx":{"selection":["group:keys"]},"echo":"GROUP keys + FIX fill","commands":[],"selection":["group:keys","fix:fill"]},
   {"line":"GROUP keys XY 0.4476 0.4074","echo":"GROUP keys XY 0.4476 0.4074","commands":[{"op":"set","space":"interview","layer":"programmer","targets":["group:keys"],"values":{"x":0.4476,"y":0.4074}}],"selection":["group:keys"]},
-  {"line":"GROUP bg AT 50 XY 0.15 0.06","echo":"GROUP bg AT 50 XY 0.15 0.06","commands":[{"op":"set","space":"interview","layer":"programmer","targets":["group:bg"],"values":{"intensity":50,"x":0.15,"y":0.06}}],"selection":["group:bg"]}
+  {"line":"GROUP bg AT 50 XY 0.15 0.06","echo":"GROUP bg AT 50 XY 0.15 0.06","commands":[{"op":"set","space":"interview","layer":"programmer","targets":["group:bg"],"values":{"intensity":50,"x":0.15,"y":0.06}}],"selection":["group:bg"]},
+  {"line":"FIX key-l PLACE 40 60","echo":"FIX key-l PLACE 40 60","commands":[{"op":"place","positions":{"key-l":{"x":40,"y":60}}}],"selection":["fix:key-l"]},
+  {"line":"fix key-l + fix fill place off","echo":"FIX key-l + FIX fill PLACE OFF","commands":[{"op":"place","positions":{"key-l":null,"fill":null}}],"selection":["fix:key-l","fix:fill"]},
+  {"line":"PLACE 50 50","ctx":{"selection":["fix:fill"]},"echo":"FIX fill PLACE 50 50","commands":[{"op":"place","positions":{"fill":{"x":50,"y":50}}}]},
+  {"line":"GROUP keys PLACE 10 10","error":"PLACE X Y TAKES ONE FIXTURE"},
+  {"line":"FIX key-l PLACE 140 5","error":"BAD PLACE 140 · 0 TO 100"},
+  {"line":"PLACE OFF","error":"NOTHING SELECTED"},
+  {"line":"FIX key-l PLACE 4 5","ctx":{"mode":"run"},"error":"PLACE IS EDIT ONLY"}
 ]
