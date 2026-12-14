@@ -30,7 +30,17 @@ test('zone D switches in place: panes share one grid cell, hidden ones are inert
   assert.doesNotMatch(run.slice(run.indexOf('function showLayer'), run.indexOf('async function setBlackout')), /Q\.render\(/, 'no rebuild on tab click');
   assert.match(css, /\.layer-panes>\.layer-pane\{grid-area:1\/1;/);
   assert.match(css, /\.layer-panes>\.layer-pane\.off\{visibility:hidden\}/);
+});
+
+test('zone D tabs: folder-tab outline follows the selection; the live dot stays on hidden tabs only', () => {
+  assert.match(css, /\.layer-tab\.sel,\.layer-tab\.sel:hover\{color:var\(--layer-color\);border-color:var\(--layer-color\)/, 'selected tab outlined');
+  assert.match(css, /\.play-layers\[data-tab="fx"\]\{--layer-color:#c5aafb\}/);
+  assert.match(css, /\.play-layers\[data-tab\] \.layer-tabs\{border-bottom-color:var\(--layer-color\)\}/, 'the line under the tabs follows the selected tab');
+  assert.match(run, /zone\.dataset\.tab = kind/);
   assert.match(css, /\.layer-tab\.live:not\(\.sel\)::after\{visibility:visible\}/, 'live layers on a hidden tab are marked');
+  assert.doesNotMatch(css.slice(css.indexOf('.layer-tab.sel,')).split('}')[0], /::after/, 'the dot is not the selection mark');
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter(r => /layer-tab/.test(r));
+  for (const r of rules) assert.doesNotMatch(r, /animation|transition/, r);
 });
 
 test('overlay / FX tiles: container-query grid, 2 / 3 / auto columns', () => {

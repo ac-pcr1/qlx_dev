@@ -98,7 +98,7 @@
     h('button', { onclick: () => ask('Record stage output as look. Name:', v => `RECORD LOOK ${v} STAGE`) }, 'RECORD STAGE…'),
     h('button', { onclick: () => ask('Record programmer as overlay. Name:', v => `RECORD OVERLAY ${v}`) }, 'RECORD OVERLAY…'),
     h('button', { title: 'Update the open look from the programmer', onclick: () => Q.line('UPDATE') }, 'UPDATE'),
-    h('button', { class: 'danger', title: 'Empty the programmer (CLEAR)', onclick: () => Q.line('CLEAR') }, 'CLEAR PROG'),
+    h('button', { class: 'danger', title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
     h('button', { class: 'danger', title: 'Drop manual levels (CLEAR MANUAL)', onclick: () => Q.line('CLEAR MANUAL') }, 'CLEAR MANUAL'));
   // What the programmer holds, on the page itself (the PROG chip in the status rail says the same).
   const PINPROG_SHOWN = 12;
@@ -106,7 +106,10 @@
   function inProgrammer(st, prog) {
     const box = $('#pinprog'); if (!box) return;
     const ids = [...prog], F = Q.show.fixtures;
-    const sig = [ids.join(','), !!st.onStage, !!st.onAir].join('|');
+    // Programmer channels in other spaces (a line puts each channel in its own space): CLEAR here leaves them.
+    const elsewhere = Object.entries(Q.state?.spaces || {}).filter(([id, s]) => id !== Q.spaceOf()?.id && s.programmerFixtures)
+      .map(([id, s]) => `${s.programmerFixtures} ${U(Q.show.spaces.find(S => S.id === id)?.name || id)}`);
+    const sig = [ids.join(','), !!st.onStage, !!st.onAir, elsewhere.join(',')].join('|');
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.classList.toggle('empty', !ids.length);
@@ -121,7 +124,9 @@
         : h('div', { class: 'dim m' }, 'SELECT, THEN AT 70 OR A PALETTE'),
       h('div', { class: 'row' },
         h('button', { class: 'mini', disabled: !ids.length, title: 'Select every fixture in the programmer', onclick: () => Q.select(ids.map(fixWord).join(' + ')) }, 'SELECT THESE'),
-        h('button', { class: 'mini danger', disabled: !ids.length, title: 'Empty the programmer (CLEAR)', onclick: () => Q.line('CLEAR') }, 'CLEAR PROG')));
+        h('button', { class: 'mini danger', disabled: !ids.length, title: 'Empty the programmer in this space (CLEAR PROGRAMMER)', onclick: () => Q.line('CLEAR PROGRAMMER') }, 'CLEAR PROG'),
+        elsewhere.length ? h('button', { class: 'mini danger', title: `Also in: ${elsewhere.join(', ')} (CLEAR PROGRAMMER ALL)`, onclick: () => Q.line('CLEAR PROGRAMMER ALL') }, 'CLEAR ALL SPACES') : null),
+      elsewhere.length ? h('div', { class: 'dim m' }, `ALSO IN ${elsewhere.join(' · ')}`) : null);
   }
   // Level wheel, as on the Dec 5 panel: press anywhere on it and drag left/right (or up/down), or scroll. Each click
   // is the step (FINE 1% / COARSE 5%); moves are sent as AT +n / AT -n on the selection, a few times a second.
@@ -228,7 +233,17 @@
   }
   Q.addPage('programmer', {
     mount(root) {
-      programmerGrid = Q.channelGrid({ title: 'CHANNELS', note: 'P Programmer · M Manual (separate) · Untouched values from preview' });
+      // Right-click / long press on a channel: command lines (CH n, CH n AT FULL, CH n AT OUT), all typeable on the bar.
+      const chMenu = id => {
+        const n = Q.chNo(id);
+        return [
+          { label: 'SELECT', run: () => Q.line(`CH ${n}`) },
+          { label: 'AT FULL', run: () => Q.line(`CH ${n} AT FULL`) },
+          { label: 'AT 50', run: () => Q.line(`CH ${n} AT 50`) },
+          { label: 'AT OUT', run: () => Q.line(`CH ${n} AT OUT`) },
+        ];
+      };
+      programmerGrid = Q.channelGrid({ title: 'CHANNELS', note: 'P Programmer · M Manual (separate) · Untouched values from preview', menu: chMenu });
       root.append(h('div', { class: 'prog2' },
         h('div', { class: 'pstrips', id: 'pstrips' }),
         h('div', { class: 'col chcol' },
@@ -365,6 +380,7 @@
       : factRows([
         ['TIME', sayTiming(raw.timing)],
         ['TAGS', (raw.tags || []).map(U).join(' · ')],
+        ['PLAYBACK', kind === 'look' && raw.archived ? 'ARCHIVED' : null],
         ['NUMBER', raw.number != null ? String(raw.number) : null],
         ['PRIORITY', raw.priority != null ? String(raw.priority) : null],
         ['MERGE', raw.merge ? U(raw.merge) : null],
@@ -377,6 +393,26 @@
 
   // ---------- LIBRARY: looks, overlays, FX ----------
   let tab = Q.store.get('qlx.lib.tab') || 'look', open = null;
+  // ARCHIVED looks (AC, Dec 13): kept in the show, off PLAYBACK buttons. The list hides them until SHOW ARCHIVED.
+  let showArchived = Q.store.get('qlx.lib.archived') === 'on';
+  // EDIT from a PLAYBACK menu: this page, on that look / overlay / FX, open in its space.
+  Q.openLibrary = async (kind, id) => {
+    const o = Q.show[KIND[kind]?.[0]]?.[id]; if (!o) return;
+    if (Q.mode !== 'edit' && !await Q.setMode('edit')) return;
+    if (Q.space !== o.space) Q.setSpace(o.space);
+    tab = kind; open = id; Q.store.set('qlx.lib.tab', kind);
+    Q.go('library');
+  };
+  Q.openLook = id => Q.openLibrary('look', id);
+  // LOOK n AS OVERLAY / OVERLAY n AS LOOK (AC, Dec 13): same id, name and levels; EDIT follows it to its new tab.
+  const TYPE_TIP = 'LOOK: absolute, channels it leaves out go home. OVERLAY: on top, moves only its channels. Triggers, deck keys and kiosk items follow. Not while up or in.';
+  Q.convertLibrary = async (kind, id) => {
+    const to = kind === 'look' ? 'overlay' : 'look';
+    const r = await Q.send({ op: 'convert', kind, id, to });
+    if (r.ok && Q.page === 'library') { tab = to; open = id; Q.store.set('qlx.lib.tab', to); Q.render(); }
+    return r;
+  };
+  const ARCHIVED_TIP = 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers.';
   const KIND = { look: ['looks', 'LOOK'], overlay: ['overlays', 'OVERLAY'], fx: ['fx', 'FX'] };
   const FIELD_HINT = {
     look: 'TIME 3/5 · DELAY 1 · TAG day 2shot · LABEL Day two shot',
@@ -522,8 +558,10 @@
       const tabs = h('div', { class: 'seg', id: 'libtabs' }, Object.entries(KIND).map(([k, [, w]]) => h('button', { 'data-k': k, onclick: () => { tab = k; open = null; Q.store.set('qlx.lib.tab', k); Q.render(); } }, `${w}S`.replace('FXS', 'FX'))));
       root.append(h('div', { class: 'pad' },
         h('div', { class: 'pstrips lib-strips', id: 'libstrips' }),
-        Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount',
-          h('button', { class: 'act', title: 'Record programmer as new item', onclick: () => { const w = KIND[tab][1]; ask(`Record programmer as ${w.toLowerCase()}. Name:`, v => `RECORD ${w} ${v}`); } }, 'RECORD…'), tabs),
+        Q.toolbar('libtitle', Q.findBox('libq', 'FIND: NUMBER, NAME, ID OR TAG'), 'libqcount', [
+          h('button', { id: 'libarch', 'aria-pressed': String(showArchived), class: showArchived ? 'sel' : '', title: `Show archived looks in this list. ${ARCHIVED_TIP}`,
+            onclick: () => { showArchived = !showArchived; Q.store.set('qlx.lib.archived', showArchived ? 'on' : 'off'); Q.render(); } }, 'SHOW ARCHIVED'),
+          h('button', { class: 'act', title: 'Record programmer as new item', onclick: () => { const w = KIND[tab][1]; ask(`Record programmer as ${w.toLowerCase()}. Name:`, v => `RECORD ${w} ${v}`); } }, 'RECORD…')], tabs),
         h('div', { class: 'lib' }, h('div', { id: 'liblist' }), h('section', { id: 'libobj', class: 'panel', 'aria-label': 'Library item editor' }))));
     },
     async render() {
@@ -532,37 +570,52 @@
       const st = Q.spaceState(S.id);
       $('#libtitle').textContent = `EDIT PLAYBACK · ${U(S.name)}`;
       for (const b of document.querySelectorAll('#libtabs button')) b.classList.toggle('sel', b.dataset.k === tab);
-      const all = Object.entries(Q.show[sect]).filter(([, o]) => o.space === S.id);
+      const inSpace = Object.entries(Q.show[sect]).filter(([, o]) => o.space === S.id);
+      const archivedCount = tab === 'look' ? inSpace.filter(([, o]) => o.archived).length : 0;
+      const all = tab === 'look' && !showArchived ? inSpace.filter(([, o]) => !o.archived) : inSpace;
+      const arch = $('#libarch');
+      if (arch) {
+        arch.hidden = tab !== 'look';
+        arch.classList.toggle('sel', showArchived);
+        arch.setAttribute('aria-pressed', String(showArchived));
+        arch.textContent = archivedCount ? `SHOW ARCHIVED · ${archivedCount}` : 'SHOW ARCHIVED';
+      }
       const live = (id, state = st, kind = tab) => kind === 'look' ? state.look === id : kind === 'overlay' ? state.overlays?.some(o => o.overlay === id) : state.fx?.some(o => o.fx === id);
       const q = Q.findText('libq');
-      const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q))));
-      $('#libqcount').textContent = q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`;
+      const items = libSort.apply(all.filter(([id, o]) => !q || String(o.number ?? '').startsWith(q) || o.name.toLowerCase().includes(q) || id.toLowerCase().includes(q) || (o.tags || []).some(t => t.toLowerCase().includes(q)) || (o.archived && 'archived'.startsWith(q))));
+      $('#libqcount').textContent = (q ? `${items.length} OF ${all.length}` : `${all.length} ${word}${all.length === 1 || word === 'FX' ? '' : 'S'}`)
+        + (archivedCount && !showArchived ? ` · ${archivedCount} ARCHIVED` : '');
       const ref = o => `${word} ${libNumber(o.number)}`;
       const select = (id, o) => { open = id; Q.render(); Q.line(ref(o)); };
+      const archiveLine = o => `${ref(o)} ${o.archived ? 'UNARCHIVE' : 'ARCHIVE'}`;
       const menu = (id, o) => [
         { label: 'OPEN', run: () => select(id, o) },
         { label: 'UPDATE FROM PROGRAMMER', run: () => Q.line(`UPDATE ${ref(o)}`) },
+        ...(tab === 'look' ? [{ label: o.archived ? 'UNARCHIVE' : 'ARCHIVE', run: () => Q.line(archiveLine(o)) }] : []),
+        ...(tab === 'look' || tab === 'overlay' ? [{ label: tab === 'look' ? 'AS OVERLAY' : 'AS LOOK', title: TYPE_TIP, run: () => Q.convertLibrary(tab, id) }] : []),
         { label: 'COPY…', run: () => ask('Copy to (new ID or number):', v => `COPY ${ref(o)} TO ${v}`) },
         { label: 'LABEL…', run: () => ask(`Label for ${ref(o)}:`, v => `LABEL ${ref(o)} ${v}`, o.name) },
         { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${ref(o)} · ${U(o.name)}?`, 'DELETE', true)) { if (open === id) open = null; Q.line(`DELETE ${ref(o)}`); } } },
       ];
       const list = $('#liblist');
-      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
+      const listKey = JSON.stringify([Q.show.seq, tab, S.id, q, open, showArchived, Q.store.get('qlx.sort.library'), items.map(([id]) => !!live(id))]);
       if (list.dataset.key !== listKey) {
         list.dataset.key = listKey;
         list.replaceChildren(h('table', { class: 't' },
           h('tr', {}, libSort.head('num', '#', 'bignum'), libSort.head('name', 'NAME'), h('th', { 'aria-label': 'Actions' })),
-          items.map(([id, o]) => h('tr', { class: 'rowtap' + (open === id ? ' sel' : ''), onclick: () => select(id, o) },
+          items.map(([id, o]) => h('tr', { class: 'rowtap' + (open === id ? ' sel' : '') + (o.archived ? ' archived' : ''), onclick: () => select(id, o),
+            ...Q.contextMenu(() => menu(id, o)) },
             h('td', { class: 'bignum' }, libNumber(o.number)),
             h('td', {}, h('button', { class: 'lib-item', 'aria-current': open === id ? 'true' : null,
               onclick: e => { e.stopPropagation(); select(id, o); } },
             h('span', { class: 'rowname' }, U(o.name)),
             live(id) ? h('span', { class: 'tag ' + (tab === 'fx' ? 'hit' : tab === 'look' ? 'air' : 'live') }, tab === 'look' ? 'PROGRAM' : 'UP') : null,
+            o.archived ? h('span', { class: 'tag arch', title: ARCHIVED_TIP }, 'ARCHIVED') : null,
             h('small', { class: 'dim' }, id + (o.type ? ` · ${o.type}` : '') + (o.hit ? ' · hit' : '') + (o.tags?.length ? ` · ${o.tags.join(' ')}` : '')))),
             h('td', { class: 'acts', onclick: e => e.stopPropagation() },
               h('button', { class: 'take', onclick: () => Q.line(`${live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'} ${ref(o)}`) }, live(id) && tab !== 'look' ? 'RELEASE' : 'TAKE'),
               Q.more(o.name, () => menu(id, o))))),
-          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
+          items.length ? null : h('tr', {}, h('td', { colspan: 3, class: 'dim' }, q ? 'NOTHING MATCHES' : archivedCount ? `${archivedCount} ARCHIVED · SHOW ARCHIVED TO LIST` : `NO ${word === 'FX' ? word : `${word}S`} IN ${U(S.name)}`))));
       }
       const box = $('#libobj');
       const kind = tab, id = open, o = Q.show[sect][id];
@@ -631,6 +684,11 @@
         h('div', { class: 'lib-head' },
           h('div', {}, h('div', { class: 'k' }, `${itemRef} · ${id}`), h('h2', {}, o.name)),
           h('form', { class: 'lib-number', onsubmit: renumber }, h('label', { class: 'k' }, 'NUMBER', number), h('button', { type: 'submit' }, 'ASSIGN')),
+          kind === 'look' ? h('button', { type: 'button', class: 'lib-arch' + (o.archived ? ' sel' : ''), 'aria-pressed': String(!!o.archived), title: ARCHIVED_TIP,
+            onclick: () => Q.line(archiveLine(o)) }, 'ARCHIVED') : null,
+          kind === 'look' || kind === 'overlay' ? h('div', { class: 'seg lib-type', role: 'group', 'aria-label': 'Type', title: TYPE_TIP },
+            ['look', 'overlay'].map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', 'aria-pressed': String(k === kind),
+              onclick: () => { if (k !== kind) Q.convertLibrary(kind, id); } }, k.toUpperCase()))) : null,
           Q.more(o.name, actions)),
         h('p', { class: 'lib-live m', hidden: !live(id) }, 'UP · SAVING CHANGES CAN AFFECT OUTPUT'),
         libraryFacts(kind, raw),
@@ -678,15 +736,19 @@
       const hit = G => !gq || String(G.number ?? '').startsWith(gq) || G.name.toLowerCase().includes(gq)
         || G.members.some(f => f.toLowerCase() === gq || (gq.length > 2 && (Q.show.fixtures[f]?.label || '').toLowerCase().includes(gq)));
       const all = groupsOf(S), groups = gsort.apply(all.filter(([, G]) => hit(G)));
+      // One list for the row's ⋯ button and its right-click menu. SELECT is the row tap; the rest are ⋯ items.
+      const groupMenu = (id, G) => [
+        { label: 'SELECT', run: () => Q.line(groupRef(id)) },
+        { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
+        { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
+      ];
       $('#gqcount').textContent = gq ? `${groups.length} OF ${all.length}` : `${all.length} GROUPS`;
       $('#gtab').replaceChildren(h('tr', {}, gsort.head('num', '#', 'bignum'), gsort.head('name', 'NAME'), gsort.head('size', 'MEMBERS'), h('th', {})),
-        ...groups.map(([id, G]) => h('tr', { class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)) },
+        ...groups.map(([id, G]) => h('tr', { class: 'rowtap' + (pickedGroups.has(id) ? ' sel' : ''), title: 'Click selects. Ctrl toggles. Shift selects through.', onclick: e => Q.pick(e, id, groups.map(([gid]) => gid), groupRef, gid => pickedGroups.has(gid)),
+          ...Q.contextMenu(() => groupMenu(id, G)) },
           h('td', { class: 'bignum' }, G.number ?? ''), h('td', { class: 'rowname' }, U(G.name)), h('td', { class: 'dim' }, h('b', { class: 'count' }, G.members.length), ` ${G.members.map(f => `${Q.chNo(f)} ${Q.show.fixtures[f]?.label || ''}`.trim()).join(', ').slice(0, 160)}`),
-          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, [
-            { label: 'UPDATE FROM SELECTION', run: () => Q.line(`UPDATE ${groupRef(id)}`) },
-            { label: 'LABEL…', run: () => ask(`Label for ${groupRef(id)}:`, v => `LABEL ${groupRef(id)} ${v}`, G.name) },
-            { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE GROUP ${U(G.name)}?`, 'DELETE', true)) Q.line(`DELETE ${groupRef(id)}`); } },
-          ])))));
+          h('td', { class: 'acts', onclick: e => e.stopPropagation() }, Q.more(G.name, () => groupMenu(id, G))))));
       // Channel chips: rebuilt only when the space, show, selection or search changes.
       const q = ($('#gfind')?.value || '').trim().toLowerCase();
       const box = $('#gchips'), sig = `${S.id}|${Q.show.seq}|${[...sel].join(',')}|${q}`;
@@ -1012,6 +1074,12 @@
       if (rows.length && (!palPick || kindOf(Q.show.presets[palPick]) !== palKind)) palPick = rows[0][0];
       $('#palqcount').textContent = `${rows.length} ${PAL_KIND[palKind]}`;
       const P0 = !homeView && palPick && Q.show.presets[palPick], ref0 = P0 && palRef(palPick);
+      const palMenu = (id, P) => [
+        { label: 'APPLY TO SELECTION', run: () => Q.line(palRef(id)) },
+        { label: 'UPDATE', run: () => Q.line(`UPDATE ${palRef(id)}`) },
+        { label: 'LABEL…', run: () => ask(`Label for ${palLabel(id)}:`, v => `LABEL ${palRef(id)} ${v}`, P.name) },
+        { label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`DELETE ${palLabel(id)}?`, 'DELETE', true)) { Q.line(`DELETE ${palRef(id)}`); palPick = null; } } },
+      ];
       $('#palacts').replaceChildren(
         h('button', { class: homeView ? 'on' : '', title: 'Resting colour per fixture type for this space', onclick: () => { homeView = !homeView; Q.render(); } }, homeView ? '← ALL PALETTES' : 'HOME PALETTE…'),
         h('span', { class: 'dim m' }, P0 ? palLabel(palPick) : ''),
@@ -1025,7 +1093,8 @@
           return h('button', { class: `rowtap pk-${k} palcard` + (id === palPick ? ' sel' : ''),
             // Tap: open what's in it; with fixtures selected, also apply it to them (as before).
             onclick: () => { palPick = id; if (selectedFixtures().size) Q.line(palRef(id)); else Q.render(); },
-            oncontextmenu: e => { e.preventDefault(); palPick = id; Q.render(); } },
+            // Right-click / long press: the toolbar's actions for this palette (UPDATE, LABEL, DELETE stay on the bar).
+            ...Q.contextMenu(() => { palPick = id; Q.render(); return palMenu(id, P); }) },
             h('i', { class: 'psq', style: { background: P.colour || 'var(--p2)' } }),
             h('span', { class: 'pcopy' }, h('b', {}, P.number != null ? palLabel(id) : ''), h('span', {}, U(P.name)))); }),
         h('button', { class: 'palcard new', onclick: () => ask(`Record ${recKind[1]}`, v => `RECORD ${recKind[0]} ${v}`) }, '+ NEW'));

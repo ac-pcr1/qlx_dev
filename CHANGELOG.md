@@ -2,6 +2,33 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
+## Unreleased
+- Pair: a peer address that reaches this copy is refused in SETUP > PAIR (SAVE and TEST: PEER IS THIS COPY). A copy
+  already paired with itself, or with a copy that has the same letter, no longer waits on it in SYNC: it leads after
+  the startup grace and shows the error. Before, every command was reported SENT TO LEADER and never ran, so CLEAR and
+  RELEASE did nothing and the programmer came back after a restart.
+- Pair: with no leader answering, a command from this copy is refused (NO LEADER · NOT RUN) instead of SENT TO LEADER.
+- sACN out holds until the pair has started, so a copy that starts paired puts nothing on the wire while it syncs.
+- CLEAR [PROGRAMMER | MANUAL] ALL empties the layer in every space. CLEAR in one space names what is left in others.
+  The PROG chip x sends CLEAR PROGRAMMER ALL; the PROGRAMMER page's CLEAR PROG sends CLEAR PROGRAMMER in every mode and
+  offers CLEAR ALL SPACES when other spaces hold programmer channels. The PROG chip says LIVE only while this copy sends.
+- Pair (milestone 5): Companion exports from a paired copy reach whichever copy leads. The tally trigger polls A and B
+  once a second and sets `qlx_url` (leader that answers, else any copy that answers); key URLs are
+  `$(custom:qlx_url)/api/…`; addresses in `qlx_a_url` / `qlx_b_url`. `… · THIS COPY ONLY` (`&pair=0`) writes the
+  one-host export. Deck keys PAIR STATUS and HAND OVER (two presses within 3 s). `/api/companion` adds `pair_*`
+  variables. `/status` PAIR panel. Two-machine test: docs/PAIR.md.
+- Output banner on every page, under the top bar: LIVE / STANDBY / OUTPUT OFF from what the engine last sent,
+  PRIMARY and SECONDARY (or `PRIMARY QLX (THIS) · UNPAIRED` and the other console as BACKUP), sACN priority,
+  universes, RIG (who wins each universe on the wire) and the first warning. Static. `/status` OUTPUT panel;
+  `out_*` variables in `/api/companion`.
+- SETUP > PAIR: PRIMARY, SECONDARY, FAILOVER state and FORCE FAILOVER (confirm) on top; node, peer, key, timing,
+  TEST LINK and UNPAIR under ADVANCED · PAIR SETUP (open until paired).
+- SETUP > OUTPUTS > sACN PRIORITY: show priority per universe, per-target priority, OTHER CONSOLE (e.g. EOS 90),
+  LIVE and STANDBY per universe with warnings at or below the other console. KILL OUTPUT / RELEASE (Setup PIN,
+  confirm): stop sending or stream terminated; pair-wide, no takeover; kept over a restart. Eos-as-backup test:
+  docs/PAIR.md section 7.
+- RUN > PLAYBACK: TAKE / BACK / RELEASE framed as one action group, set apart from the looks; TAKE outlined.
+
 ## 0.5.7 (2026-12-13)
 - SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in
   `outputs.json` (data folder, or beside the show; `--outputs=file`). Default names from the show type: TV studio =

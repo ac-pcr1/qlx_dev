@@ -34,6 +34,9 @@ export class PeerNode {
     this.persisted = opts.persisted || null; // last state this copy saved, for a restart with no peer
     this.onRole = opts.onRole || (() => {});
     this.keyOf = opts.keyOf || inputKey; // how a broadcast input is matched between copies
+    // Which running copy this is. A sync that comes back with our own id went to this copy (the peer address is this
+    // machine and port): it is no peer, so this copy must not wait on it.
+    this.instance = opts.instance || `${this.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
     this.term = this.persisted?.term || 0;
     this.startedAt = this.now();
@@ -110,7 +113,7 @@ export class PeerNode {
     const t0 = this.now();
     let resp = null;
     try {
-      resp = await this.transport.sync({ station: this.station, node: this.node, rank: this.rank, term: this.term, role: this.role, looksTag: this.engine.looksTag, matched: report });
+      resp = await this.transport.sync({ station: this.station, node: this.node, rank: this.rank, term: this.term, role: this.role, looksTag: this.engine.looksTag, matched: report, instance: this.instance });
     } catch (e) {
       this.peer.ok = false; this.peer.error = e.message || String(e);
       this.toReport.unshift(...report);
@@ -127,9 +130,18 @@ export class PeerNode {
       Object.assign(this.peer, { ok: false, error: `The other copy runs the ${resp.station} station file, not ${this.station}. Check --peer.` });
       return;
     }
+    // The peer address reaches this copy, or a copy with the same letter. Neither is a peer: counting its answers
+    // kept both ends in syncing for good (neither leads, every command waits on a leader that never comes).
+    if (resp.instance && resp.instance === this.instance) {
+      Object.assign(this.peer, { node: resp.node, rank: resp.rank, role: null, term: null, ok: false, rttMs: rtt, error: 'The peer address is this copy. Point --peer at the other machine.' });
+      return;
+    }
+    if (resp.rank === this.rank) {
+      Object.assign(this.peer, { node: resp.node, rank: resp.rank, role: resp.role, term: resp.term, ok: false, rttMs: rtt, error: `Both copies are set as node ${this.node}; give them different --node letters.` });
+      return;
+    }
     Object.assign(this.peer, { node: resp.node, rank: resp.rank, role: resp.role, term: resp.term, ok: true, lastOk: now, rttMs: rtt, error: null });
     this.lastPeerOk = now;
-    if (resp.rank === this.rank) this.peer.error = `Both copies are set as node ${this.node}; give them different --node letters.`;
     switch (this.role) {
       case 'leader':
         if (resp.role === 'leader') this._resolveTwoLeaders(resp);
@@ -232,13 +244,17 @@ export class PeerNode {
   handleSync(body) {
     const now = this.now();
     if (body.station && body.station !== this.station) return { station: this.station, node: this.node, rank: this.rank, wrongStation: true };
+    // Our own poll, or a copy with our letter: answer who we are and nothing else (no state, no two-leader rule).
+    if ((body.instance && body.instance === this.instance) || (body.rank != null && body.rank === this.rank)) {
+      return { station: this.station, node: this.node, rank: this.rank, instance: this.instance, role: null };
+    }
     this.peer.lastSeen = now;
     if (body.node) Object.assign(this.peer, { node: body.node, rank: body.rank });
     if (this.role === 'leader') {
       for (const seq of body.matched || []) { const r = this.recent.find(x => x.seq === seq); if (r) r.claimed = true; }
       if (body.role === 'leader') this._resolveTwoLeaders(body);
     }
-    const out = { station: this.station, node: this.node, rank: this.rank, term: this.term, role: this.role };
+    const out = { station: this.station, node: this.node, rank: this.rank, term: this.term, role: this.role, instance: this.instance };
     if (this.role === 'leader') {
       this._pruneRecent(now);
       out.snapshot = this.engine.exportState({ withLooks: body.looksTag !== this.engine.looksTag });

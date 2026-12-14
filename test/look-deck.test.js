@@ -395,3 +395,15 @@ test('AUTO FILL DECK: MAIN on every page of the other spaces, every model; MORE 
   assert.deepEqual(pg[8], { do: 'page', page: a.first + 1, label: 'MORE ▶' });
   assert.deepEqual(pg[10], { do: 'page', page: r.hub, label: 'SPACES' });
 });
+
+test('pair keys: HAND OVER and PAIR STATUS need no space and send no command', async () => {
+  const D = await import('../src/look/deck.js');
+  const show = { spaces: { a: { name: 'A' } }, looks: {}, overlays: {}, fx: {} };
+  const d = { name: 'PCR', model: 'mini', pages: [{ name: 'P', keys: { 0: { do: 'handover' }, 1: { do: 'pair' } } }] };
+  assert.deepEqual(D.deckProblems(show, 'pcr', d), []);
+  assert.equal(D.keyLabel(show, { do: 'handover' }), 'HAND OVER');
+  assert.equal(D.keyLabel(show, { do: 'pair' }), 'PAIR');
+  assert.equal(D.keySub(show, { do: 'pair' }), 'PAIR');
+  assert.equal(D.keyCommand(show, {}, { do: 'handover' }), null);
+  assert.match(D.companionSheet(show, 'pcr', d, 'http://x:8080'), /pair_armed/);
+});

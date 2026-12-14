@@ -69,12 +69,18 @@ export const TOPICS = [
   },
   {
     id: 'house', title: 'Clear, delete, copy, move, label', words: ['CLEAR', 'DELETE', 'COPY', 'MOVE', 'LABEL', 'TO'],
-    syntax: ['CLEAR [PROGRAMMER | MANUAL]', 'DELETE object', 'COPY object TO name | n [REPLACE]', 'MOVE object TO n [REPLACE]', 'LABEL object text', 'GROUP n LABEL text', 'LABEL text   (the selected group, or the open look)',
+    syntax: ['CLEAR [PROGRAMMER | MANUAL] [ALL]', 'DELETE object', 'COPY object TO name | n [REPLACE]', 'MOVE object TO n [REPLACE]', 'LABEL object text', 'GROUP n LABEL text', 'LABEL text   (the selected group, or the open look)',
       'DELETE CHANNEL ref   (from the open look or overlay, not patch)', 'LOOK or OVERLAY ref CHANNEL id AT level | REMOVE'],
-    examples: [['CLEAR', 'clear the layer you are typing into'], ['CLEAR MANUAL', 'drop MANUAL'], ['COPY LOOK day TO day2', 'copy a look'], ['C CP200 TO 210', 'copy CP 200 to CP 210'],
+    examples: [['CLEAR', 'clear the layer you are typing into, this space'], ['CLEAR MANUAL', 'drop MANUAL'], ['CLEAR PROGRAMMER ALL', 'empty the programmer in every space'], ['COPY LOOK day TO day2', 'copy a look'], ['C CP200 TO 210', 'copy CP 200 to CP 210'],
       ['MV CP200 TO 205', 'renumber CP 200 as CP 205'], ['MOVE G5 TO 6 REPLACE', 'renumber, overwriting group 6'], ['LABEL LOOK day Day interview', 'rename it'],
       ['GROUP 999 LABEL Test groups', 'name group 999'], ['G999 L Test groups', 'the same, Eos keypad style (L = LABEL)']],
     notes: 'LOOK, OVERLAY and FX accept a name or number; numbers are scoped to one kind and space. Quote a name with spaces. The LABEL text is the rest of the line, as typed. MOVE keeps the item ID; a taken number needs REPLACE.',
+  },
+  {
+    id: 'place', title: 'Place on the STAGE plan (EDIT)', words: ['PLACE'],
+    syntax: ['[selection] PLACE x y   (one fixture, x y 0-100 % of the plan)', '[selection] PLACE OFF   (off the plan)'],
+    examples: [['CH 101 PLACE 40 60', 'put channel 101 at 40 % across, 60 % down'], ['CH 101 THRU 110 PLACE OFF', 'take 101-110 off the plan'], ['CH 5 PLACE 50 50', 'channel 5 to the middle of the plan']],
+    notes: 'Same edit as STAGE > PLACE. 0 0 is the top left; the camera side is at the bottom. EDIT only.',
   },
   {
     id: 'undo', title: 'Undo and redo', words: ['UNDO', 'REDO'],
@@ -83,10 +89,11 @@ export const TOPICS = [
     notes: 'Show edits only: RECORD, UPDATE, DELETE, COPY, MOVE, LABEL, preset cells, patch, groups, palettes. Playback, SAFE and GM are not undone; BACK undoes a TAKE. 50 steps. Opening another show clears the history. A Setup edit needs the PIN to undo.',
   },
   {
-    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG'],
-    syntax: ['LOOK name TIME t | DELAY t | TAG word... | LABEL text', 't: 3, 3/5 (up/down), 3/, /5'],
-    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)']],
-    notes: '',
+    id: 'look', title: 'Look fields', words: ['FIELDS', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'AS'],
+    syntax: ['LOOK name TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text', 't: 3, 3/5 (up/down), 3/, /5', 'LOOK name AS OVERLAY   OVERLAY name AS LOOK'],
+    examples: [['LOOK day TIME 3/5', '3 s up, 5 s down'], ['LOOK day TAG news am', 'tag it'], ['LOOK day ARCHIVE', 'off PLAYBACK buttons'], ['LOOK day LABEL Day interview', 'rename it (LABEL goes last)'],
+      ['LOOK couch AS OVERLAY', 'same id, name and levels, now an overlay'], ['OVERLAY couch AS LOOK', 'back again']],
+    notes: 'ARCHIVED: off PLAYBACK look buttons, deck auto fill and dials. Still runs by command, deck key, Companion, RossTalk, closures and triggers. AS: triggers, deck keys and kiosk items follow it (TAKE <-> IN). Not while up or in. A trigger that takes the overlay OUT blocks AS LOOK. Fields of the other type are kept for the move back. A look plays absolute; an overlay moves only what it holds.',
   },
   {
     id: 'space', title: 'Spaces and layers', words: ['SPACE', 'PROGRAMMER', 'MANUAL'],
@@ -106,8 +113,8 @@ export const KEYS = [['F1 or ?', 'help (this panel)'], ['command ?  or  command 
   ['Shift+Backspace', 'clear the command line (same as Escape / CLEAR)'],
   ['Click / Ctrl+click / Shift+click', 'select one, toggle one, select the range'], ['ONE / ADD / THRU', 'the same three, for a touch screen'],
   ['Ctrl+Alt+F', 'FULL SCREEN playback on / off (Escape leaves)'],
-  ['Ctrl+Alt+= / Ctrl+Alt+-', 'DENSITY up / down: COMPACT, STANDARD, CONTROL ROOM (panel only, this browser)'],
-  ['Ctrl+Alt+0', 'DENSITY back to DEFAULT (STANDARD in the desktop app, COMPACT in a browser)'],
+  ['Ctrl+Alt+= / Ctrl+Alt+-', 'SIZE larger / smaller: SMALL, NORMAL, LARGE (CONTROL ROOM) (panel only, this browser)'],
+  ['Ctrl+Alt+0', 'SIZE back to DEFAULT (NORMAL in the desktop app, SMALL in a browser)'],
   ['Enter', 'run the line (an invalid line does not send)'], ['Enter on an empty line', 'recall the last line'], ['Any letter or number', 'typing from anywhere goes to the command line'],
   ...KEY_MAP];
 

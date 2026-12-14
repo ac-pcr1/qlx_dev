@@ -12,6 +12,10 @@
 //   POST /api/peer/apply      a command sent to the follower, run by the leader
 //   POST /api/peer/promote    the leader hands over on purpose
 //   POST /api/peer/handover   ask the leader to hand over (HAND OVER pressed on the follower)
+//   POST /api/peer/kill       KILL / RELEASE pressed on the follower: the leader sets it, the follower copies it back
+//
+// KILL (SETUP > OUTPUTS) is pair-wide: the leader's kill rides in every sync answer and in a handover, so a killed
+// leader keeps answering and its follower stays silent too. Neither copy takes the rig until RELEASE.
 import crypto from 'node:crypto';
 import { PeerNode } from '../peer.js';
 
@@ -93,6 +97,7 @@ export function linkError(e) {
   if (/answered 404/.test(s)) return 'NOT A QLX LOOK SERVER';
   if (/answered \d+/.test(s)) return s.toUpperCase();
   if (/Both copies are set as node/.test(s)) return 'BOTH COPIES ARE NODE ' + (s.match(/node (\w)/)?.[1] || '?');
+  if (/peer address is this copy/i.test(s)) return 'PEER IS THIS COPY';
   if (/station/.test(s)) return 'PEER IS IN ANOTHER PAIR';
   if (/abort|timeout|timed out/i.test(s)) return 'NO ANSWER';
   if (/ECONNREFUSED|fetch failed|ENOTFOUND|EHOSTUNREACH|ENETUNREACH/i.test(s)) return 'NO ANSWER';
@@ -100,7 +105,8 @@ export function linkError(e) {
 }
 
 // Ask a peer who it is (TEST). Never throws.
-export async function helloPeer(url, key, { from = null, fetchImpl = fetch, timeoutMs = 1500 } = {}) {
+// self: this copy's instance id; a peer that answers with it is this copy (its own address), not a peer.
+export async function helloPeer(url, key, { from = null, self = null, fetchImpl = fetch, timeoutMs = 1500 } = {}) {
   const t0 = Date.now();
   try {
     const r = await fetchImpl(`${url}/api/peer/hello`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-qlx-pair': key || '' }, body: JSON.stringify({ from }), signal: AbortSignal.timeout(timeoutMs) });
@@ -108,6 +114,7 @@ export async function helloPeer(url, key, { from = null, fetchImpl = fetch, time
     let body = null;
     try { body = await r.json(); } catch {}
     if (r.status === 404 || !body) return { ok: false, rttMs, message: 'NOT A QLX LOOK SERVER' };
+    if (self && body.instance === self) return { ok: false, reachable: true, self: true, rttMs, message: 'PEER IS THIS COPY' };
     if (r.status === 403) return { ok: false, reachable: true, rttMs, ...(body.version ? { version: body.version } : {}), message: body.paired === false ? 'PEER NOT PAIRED YET' : 'PAIR KEY MISMATCH' };
     if (!r.ok || body.ok === false) return { ok: false, rttMs, message: (body.message || `HTTP ${r.status}`).toUpperCase() };
     return { ok: true, rttMs, ...body };
@@ -124,6 +131,7 @@ export async function helloPeer(url, key, { from = null, fetchImpl = fetch, time
 //   beforeCopy(doc) keep this copy's show in history before the leader's replaces it
 //   onRole(role, prev, reason)
 //   startAs       'leader' when pairing a copy that is already running (keeps its output on)
+//   kill          { get(), adopt(k) }: OUTPUTS kill, copied from the leader
 export class LookPair {
   constructor(cfg, deps) {
     this.cfg = pairConfig({ ...cfg, enabled: true });
@@ -143,8 +151,9 @@ export class LookPair {
       log: (type, data = {}) => engine._log({ at: engine.now(), input: 'PAIR', by: 'pair', cmd: null, ok: type !== 'error' && type !== 'dropped',
         message: `${String(type).toUpperCase()}${data.reason ? `: ${data.reason}` : data.input ? `: ${data.input}` : data.message ? `: ${data.message}` : ''}`.toUpperCase().slice(0, 160) }),
       get looksTag() { return deps.tag.get(); },
-      exportState: ({ withLooks = false } = {}) => ({ runtime: engine.state(), tag: deps.tag.get(), ...(withLooks ? { looks: engine.doc } : {}) }),
+      exportState: ({ withLooks = false } = {}) => ({ runtime: engine.state(), tag: deps.tag.get(), ...(deps.kill ? { kill: deps.kill.get() ?? null } : {}), ...(withLooks ? { looks: engine.doc } : {}) }),
       importState: snap => {
+        if (snap && 'kill' in snap && deps.kill) { try { deps.kill.adopt(snap.kill); } catch {} }
         if (snap?.looks && snap.tag !== deps.tag.get()) {
           try { deps.beforeCopy?.(engine.doc); } catch {}
           const r = deps.rawReplaceDoc(snap.looks, 'PAIR COPY');
@@ -156,7 +165,7 @@ export class LookPair {
       persist: () => {},   // replaceDoc already saved the show file
     };
     this.node = new PeerNode({
-      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs,
+      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs, instance: deps.instance,
       exec: env => deps.rawExec(env.cmd, { input: env.input ?? null, by: env.by ?? null, setup: !!env.setup }),
       keyOf: env => env.key || `${env.cmd?.op}|${JSON.stringify(env.cmd)}`,
       settings: { pollMs: this.cfg.pollMs, failoverMs: this.cfg.failoverMs },
@@ -176,9 +185,16 @@ export class LookPair {
 
   // A command from this copy's panel, CLI, deck, kiosk or inputs. Leader: runs here. Otherwise: sent to the
   // leader (or, for a broadcast input both copies get, held until the leader is seen to run it). Synchronous.
+  // With no leader answering (still syncing, or the peer is down too) a command from here is refused, never
+  // reported as sent: it would wait for a leader that may never come (AC, Dec 13: CLEAR "SENT TO LEADER", not run).
   submit(cmd, o = {}, key = null) {
     const env = { cmd, input: o.input ?? null, by: o.by ?? null, setup: !!o.setup, ...(key ? { broadcast: true, key } : {}) };
     if (this.leading) return this.node.runLocal(env);
+    if (!key && !this.leaderLetter) {
+      const message = 'NO LEADER · NOT RUN';
+      this.deps.engine._log({ at: this.deps.engine.now(), input: o.input ?? `${cmd?.op ?? '?'}`, by: o.by ?? cmd?.by ?? 'api', cmd, ok: false, message });
+      return { ok: false, message };
+    }
     this.node.submit(env).catch(() => {});
     const to = this.leaderLetter || 'LEADER';
     const message = key ? `HELD FOR ${to}` : `SENT TO ${to}`;
@@ -199,6 +215,16 @@ export class LookPair {
     } catch (e) { return { ok: false, message: linkError(e.message) }; }
   }
 
+  // KILL or RELEASE pressed here while following: the leader sets it (and this copy copies it back on the next poll).
+  // { ok, forwarded } or { ok: false } when no leader answers (the caller then applies it here only).
+  async sendKill(kill) {
+    if (this.leading || !this.node.peer.ok || this.node.peer.role !== 'leader') return { ok: false, message: 'NO LEADER ANSWERING' };
+    try {
+      const r = await this.post('/api/peer/kill', { kill }, 2000);
+      return r?.ok ? { ok: true, forwarded: true, message: r.message } : { ok: false, message: linkError(r?.message) || 'REFUSED' };
+    } catch (e) { return { ok: false, message: linkError(e.message) }; }
+  }
+
   status() {
     const s = this.node.status();
     return {
@@ -211,3 +237,32 @@ export class LookPair {
 
   close() { for (const t of this.timers) clearInterval(t); this.timers = []; }
 }
+
+// The pair as one line (top bar, Companion PAIR key, status page): 'A LEAD · B OK', 'B FOLLOW · A DOWN', 'NO PAIR'.
+export function pairText(st) {
+  if (!st?.paired) return 'NO PAIR';
+  const role = { leader: 'LEAD', follower: 'FOLLOW', syncing: 'SYNC' }[st.role] || '—';
+  const other = st.peer?.node || (st.node === 'A' ? 'B' : 'A');
+  return `${st.node} ${role} · ${other} ${st.peer?.ok ? 'OK' : 'DOWN'}`;
+}
+
+// The pair's entries in /api/companion. pair_lead says this copy runs commands itself (leading, or not paired);
+// pair_n counts this copy's answers, so Companion can tell a fresh answer from a stale one.
+export function companionPairVars(st, n = 0, armed = false) {
+  const paired = !!st?.paired;
+  return {
+    pair_n: n,
+    pair_on: paired ? 1 : 0,
+    pair_node: st?.node || '',
+    pair_role: paired ? st.role || '' : 'single',
+    pair_lead: !paired || st.role === 'leader' ? 1 : 0,
+    pair_leader: paired ? st.leader || '' : st?.node || '',
+    pair_peer_ok: paired && st.peer?.ok ? 1 : 0,
+    pair_term: paired ? st.term ?? 0 : 0,
+    pair_armed: armed ? 1 : 0,
+    pair_text: pairText(st),
+  };
+}
+
+// HAND OVER from a deck key: the first press arms it, a second within armMs hands over.
+export const HANDOVER_ARM_MS = 3000;

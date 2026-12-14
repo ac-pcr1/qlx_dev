@@ -12,6 +12,22 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { typeFor, prepare, fcAt, rampRGB, STOPS } from './fc.js';
 
+// Hot links (ROOM EDITOR, SACN, STATUS, PANEL): one named window each. First click opens it; later clicks bring
+// that window forward, no reload and no second copy. Ctrl/middle click keeps the browser's own behaviour.
+function openWin(href, name) {
+  const w = window.open('', name);
+  if (!w) { location.href = href; return; }
+  let blank = true;
+  try { blank = w.location.href === 'about:blank'; } catch { blank = false; }
+  if (blank) w.location.href = href;
+  w.focus();
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[data-win]');
+  if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault(); openWin(a.getAttribute('href'), a.dataset.win);
+});
+
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -557,7 +573,7 @@ fcHud();
 async function start() {
   const [look, vw] = await Promise.all([fetch('/api/look').then(r => r.json()), fetch('/api/viewer').then(r => r.json()).catch(() => ({}))]);
   S.show = look.show; S.pack = vw.pack || null;
-  document.getElementById('editroom').hidden = !(vw.room && !vw.glbOnly);
+  document.getElementById('editroom').hidden = !(vw.room && !vw.glbOnly); // room builder installed, and this pack has a room to edit
   S.packOk = !!(S.pack && !(S.pack.problems || []).length);
   if (!S.packOk) S.mode = 'plain';
   else if (S.mode !== 'pack' && S.mode !== 'plain') S.mode = 'pack';

@@ -1,10 +1,10 @@
-// QLX app settings: the panel defaults every tablet shares (TOOLS > SETTINGS > APP). Kept beside the show as
+// QLX app settings: the panel defaults every tablet shares (SETUP > SYSTEM > MACHINE > TABLET DEFAULTS). Kept beside the show as
 // <show>.settings.json and changed only behind the Setup PIN. A tablet's own USER settings win over these.
 // Pure JavaScript, no Node imports.
 export const APP_SETTINGS = {
   cmdChips: { type: 'bool', default: true, label: 'COMMAND CHIPS' },
   chipPrefix: { type: 'int', min: 15, max: 100, default: 40, label: 'CHIP PREFIX FADE' },
-  popupOpacity: { type: 'int', min: 50, max: 100, default: 100, label: 'POPUP OPACITY' },
+  popupOpacity: { type: 'int', min: 50, max: 100, default: 100, label: 'PANEL OPACITY' },
   wheelFine: { type: 'bool', default: false, label: 'LEVEL WHEEL FINE' },
   cmdPanel: { type: 'bool', default: false, label: 'COMMAND DETAILS' },
 };
@@ -35,7 +35,7 @@ export function appSettingsFrom(raw) {
   return out;
 }
 
-// A change from SETTINGS > APP: { key: value } entries, null puts a key back to its default. All or nothing.
+// A change from TABLET DEFAULTS: { key: value } entries, null puts a key back to its default. All or nothing.
 export function appSettingsEdit(current, patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length) return { ok: false, message: 'NOTHING TO SET' };
   const next = { ...appSettingsFrom(current) };
@@ -48,5 +48,5 @@ export function appSettingsEdit(current, patch) {
     next[key] = r.value;
     changed.push(APP_SETTINGS[key].label);
   }
-  return { ok: true, settings: next, message: `APP SETTINGS · ${changed.join(', ')}` };
+  return { ok: true, settings: next, message: `TABLET DEFAULTS · ${changed.join(', ')}` };
 }

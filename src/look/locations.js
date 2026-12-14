@@ -5,8 +5,8 @@
 //   folder    a folder on this computer: a mapped network share (SMB/NFS path), or a desktop sync client's folder
 //             (Google Drive for desktop, OneDrive, Dropbox). The sync client does the upload, sign-in and offline
 //             copy; QLX only reads and writes files. Sync folders on this computer are found by detectSyncFolders().
-//   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). The Launch store (QLX_STORE) is not
-//             listed here: the station's shows folder already lives in it (SETUP > SHOW).
+//   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). The remote store (QLX_STORE) is not
+//             listed here: the station's shows folder already lives in it (TOOLS > SHOW FILE).
 //   gdrive    Google Drive API v3, scope drive.file (QLX sees only files it made), folder "QLX" in My Drive.
 //             Sign-in: OAuth device flow (code shown in SETUP, entered on any phone or computer).
 //   onedrive  Microsoft Graph, scope Files.ReadWrite.AppFolder (Apps/<app name>) or Files.ReadWrite + a folder.
@@ -24,8 +24,9 @@
 //       { "id": "gdrive", "kind": "gdrive", "clientId": "…", "clientSecret": "env:QLX_GDRIVE_SECRET" },
 //       { "id": "onedrive", "kind": "onedrive", "clientId": "…", "tenant": "common" },
 //       { "id": "dropbox", "kind": "dropbox", "appKey": "…" } ] }
-// probe: the location is offered only while that answers (tcp://host:port, dns:host, or an http(s) URL: any HTTP
-// status counts). For a network check, such as a company network, without naming it in code.
+// probe: the location exists only while that answers (tcp://host:port, dns:host, or an http(s) URL: any HTTP status
+// counts). While it doesn't answer the location is absent everywhere: SAVE AS, OPEN, SETUP > LOCATIONS, the API and
+// the log. Nothing in the app names what the probe is for.
 // Sign-in tokens: <data folder>/.locations/<id>.json (mode 600), or QLX_LOCATION_<ID>_REFRESH_TOKEN. The S3 mirror
 // skips locations.json and .locations/.
 import fs from 'node:fs';
@@ -488,7 +489,7 @@ export class Locations {
       if (L.kind === 'folder' && !L.path) throw new Error('no path');
       if (L.pollMs != null && backend.auth !== undefined) backend.pollMs = Number(L.pollMs);
       return { id: L.id, kind: L.kind, label: String(L.label || KIND_LABEL[L.kind]).toUpperCase().slice(0, 40), sync: L.sync || null, probe: L.probe || null, backend };
-    } catch (e) { this.warn(`locations: ${L.id}: ${e.message}`); return null; }
+    } catch (e) { if (!L.probe) this.warn(`locations: ${L.id}: ${e.message}`); return null; }
   }
   get(id) { return this.items.find(x => x.id === id) || null; }
   async reachable(x) {
@@ -500,18 +501,20 @@ export class Locations {
     return ok;
   }
   async info(x) {
-    const reach = await this.reachable(x);
-    const why = !reach ? 'UNREACHABLE' : x.backend.ready();
+    // Probe not answering: absent, not greyed out (AC, Dec 13).
+    if (!(await this.reachable(x))) return { id: x.id, hidden: true };
+    const why = x.backend.ready();
     const auth = x.backend.authInfo ? x.backend.authInfo() : null;
     return { id: x.id, kind: x.kind, label: x.label, sync: x.sync, where: x.backend.where(),
       available: !why, reason: why, signin: x.kind in BACKENDS ? (x.backend.missing() ? 'config' : 'oauth') : null, ...(auth ? { auth } : {}) };
   }
-  // Every location, hidden ones (probe not answering) included with available false.
-  async list() { return Promise.all(this.items.map(x => this.info(x))); }
+  // Every location that can be used or set up here. One whose probe isn't answering is left out.
+  async list() { return (await Promise.all(this.items.map(x => this.info(x)))).filter(i => !i.hidden); }
   async use(id) {
     const x = this.get(id);
     if (!x) throw err('NO SUCH LOCATION');
     const i = await this.info(x);
+    if (i.hidden) throw err('NO SUCH LOCATION');
     if (!i.available) throw err(i.reason);
     return x;
   }
@@ -561,6 +564,14 @@ export class Locations {
     this.load();
   }
   // What SETUP shows: config entries with secrets masked, the ones from QLX_LOCATIONS (read only), sync folders found.
+  // Entries whose probe isn't answering are left out (they stay in the file: edits rewrite it whole).
+  async configViewShown() {
+    const v = this.configView();
+    const shown = async L => !L.probe || await this.reachable(this.get(String(L.id || '').toLowerCase()) || { id: `_cfg:${L.id}`, probe: L.probe });
+    const keep = await Promise.all(v.locations.map(shown));
+    const env = await Promise.all(v.fromEnv.map(x => this.reachable(this.get(x.id) || x)));
+    return { ...v, locations: v.locations.filter((_, i) => keep[i]), fromEnv: v.fromEnv.filter((_, i) => env[i]) };
+  }
   configView() {
     const { file, j } = this.readConfig();
     const mask = L => Object.fromEntries(Object.entries(L).map(([k, v]) => (secretKeys(L.kind).includes(k) && !(typeof v === 'string' && v.startsWith('env:')) ? [k, ''] : [k, v])));
@@ -619,7 +630,7 @@ export class Locations {
     const x = this.make(t);
     if (!x) throw err('CAN\'T BUILD THAT LOCATION');
     try {
-      if (!(await this.reachable({ ...x, id: `_test:${t.id}` }))) return { ok: false, message: 'UNREACHABLE (PROBE)' };
+      if (!(await this.reachable({ ...x, id: `_test:${t.id}` }))) return { ok: false, message: 'PROBE NOT ANSWERING' };
       const why = x.backend.ready();
       if (why) return { ok: why === 'NOT CONNECTED', message: why === 'NOT CONNECTED' ? 'CONFIG OK · CONNECT AFTER SAVE' : why, where: x.backend.where() };
       const files = await x.backend.list();

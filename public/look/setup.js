@@ -1,5 +1,5 @@
-// QLX web UI: SETUP pages, behind the shared Setup PIN (AC, Dec 6: the PIN guards config, triggers, TSL,
-// universes and patch, nothing else). Every save is one { op: 'config', section, key, value } command; the server
+// QLX web UI: SETUP > SHOW pages (show file) and TOOLS > SHOW FILE, behind the shared Setup PIN (AC, Dec 6: the
+// PIN guards config, triggers, TSL, universes and patch). Every save is one { op: 'config', section, key, value } command; the server
 // reloads the whole show as if from disk and refuses the edit with the first error (a patch overlap, a trigger that
 // points nowhere), so a bad save never reaches the stage.
 //
@@ -258,7 +258,10 @@
         };
         if (line) check();
         // New-input rows always show; saved ones carry their name and line for FIND.
-        const tr = h('tr', { class: 'trow', ...(isNew ? {} : { 'data-q': `${kind} ${key} ${line || ''} ${openLine || ''}`.toLowerCase() }) }, h('td', {}, keyIn), h('td', {}, lineIn, openIn, echo),
+        const tr = h('tr', { class: 'trow', ...(isNew ? {} : { 'data-q': `${kind} ${key} ${line || ''} ${openLine || ''}`.toLowerCase() }),
+          ...Q.contextMenu(() => [{ label: 'SAVE', run: () => guard.save() },
+            ...(isNew ? [] : [{ label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`Delete ${U(kind)} ${U(key)}?`, 'DELETE', true)) save('triggers', [kind, key], null); } }])]) },
+          h('td', {}, keyIn), h('td', {}, lineIn, openIn, echo),
           h('td', { class: 'acts' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE'),
             isNew ? null : Q.more(`${kind} ${key}`, [{ label: 'DELETE…', danger: true, run: async () => { if (await Q.confirm(`Delete ${U(kind)} ${U(key)}?`, 'DELETE', true)) save('triggers', [kind, key], null); } }])));
         const guard = Q.watchForm({ id: `trigger:${kind}:${isNew ? '+new' : key}`, label: `${U(kind)} ${isNew ? 'NEW INPUT' : U(key)}`, scope: tr, bar: tr, compact: true, save: go });
@@ -1202,7 +1205,7 @@
   const fmtSavedAt = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const redrawShow = page('show', async root => {
     const doc = await Q.loadDoc();
-    const hist = (await Q.call('GET', '/api/show/history')).items || [];
+    const hist = await Q.call('GET', '/api/show/history');
     const sv = await Q.call('GET', '/api/show/saved');
     const spaces = Object.entries(doc.spaces || {}).filter(([id]) => !id.startsWith('_'));
     const presets = Object.entries(doc.presets || {}).filter(([id]) => !id.startsWith('_'));
@@ -1541,20 +1544,46 @@
           h('button', { disabled: wizBusy, onclick: closeWizardPage }, 'CLOSE'))) : null);
 
     // ---- THIS SHOW / HISTORY ----
-    const history = h('div', { class: 'panel showhist' }, h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'HISTORY'), h('span', { class: 'count' }, `${hist.length} COPIES`)),
-        h('p', { class: 'dim m' }, 'COPIES ON SAVE AND BEFORE EDITS, OPENS, IMPORTS, RESTORES: LAST 100. NAMED VERSIONS KEPT.'),
-        h('div', { class: 'histlist' }, h('table', { class: 't' }, hist.length ? [...hist.filter(x => x.named), ...hist.filter(x => !x.named)].map(x => h('tr', { class: x.named ? 'named' : '' },
-          h('td', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : x.file),
-          h('td', { class: x.named ? '' : 'dim' }, x.named ? h('b', {}, String(x.why || '').toUpperCase()) : String(x.why || '').toUpperCase(), x.named ? h('span', { class: 'tag', style: { marginLeft: '6px' } }, 'VERSION') : null), h('td', { class: 'dim m' }, fmtSize(x.size)),
+    // Each copy: when, AUTOSAVE / SAVE / COPY / VERSION and why, the show it was a copy of, its file name and full path.
+    // THIS SHOW: only copies of the live show (the list can hold copies of other shows opened here).
+    const histOnly = sessionStorage.getItem('qlx.hist.only') === '1';
+    const histAll = hist.items || [];
+    const histRows = histOnly ? histAll.filter(x => x.current) : histAll;
+    const KIND = { autosave: 'AUTOSAVE', save: 'SAVE', copy: 'COPY', version: 'VERSION' };
+    const histWhy = x => {
+      const w = String(x.why || '').toUpperCase();
+      return x.kind === 'autosave' ? 'BEFORE EDIT' : x.kind === 'save' ? w.replace(/^SAVED( AS)?\s*/, m => (m.trim() === 'SAVED AS' ? 'AS ' : '')) : w;
+    };
+    const histShow = x => h('td', { class: 'hshow' + (x.current ? '' : ' other') },
+      h('div', {}, String(x.show || '—').toUpperCase(), x.current ? null : h('span', { class: 'tag', style: { marginLeft: '6px' } }, 'OTHER SHOW')),
+      x.savedAs ? h('div', { class: 'dim m' }, `shows/${x.savedAs}.qlx.json`) : null,
+      x.recorded ? null : h('div', { class: 'dim m', title: 'NO RECORD AT COPY TIME: NAME READ FROM THE FILE' }, 'NAME FROM FILE'));
+    const filterBtn = (on, label) => h('button', { class: histOnly === on ? 'sel' : '', onclick: () => { sessionStorage.setItem('qlx.hist.only', on ? '1' : '0'); redrawShow(); } }, label);
+    const history = h('div', { class: 'panel showhist' }, h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, 'HISTORY'),
+        h('span', { class: 'count' }, histOnly ? `${histRows.length} OF ${histAll.length} COPIES` : `${histAll.length} COPIES`),
+        h('span', { class: 'seg histfilter' }, filterBtn(false, 'ALL'), filterBtn(true, 'THIS SHOW'))),
+        h('p', { class: 'dim m' }, 'COPIES OF THE LIVE SHOW FILE: ON SAVE, AT QLX START, BEFORE OPEN, IMPORT, RESTORE, NEW SHOW, A BIG DELETE. NONE WHEN THE SHOW IS UNCHANGED. EDITS: UNDO (50 STEPS, UNTIL RESTART). LAST 100. NAMED VERSIONS KEPT.'),
+        hist.showFile ? h('p', { class: 'dim m histpath' }, `SHOW FILE ${hist.showFile}`, h('br'), `HISTORY ${hist.dir}`) : null,
+        h('div', { class: 'histlist' }, h('table', { class: 't' },
+          histRows.length ? [h('tr', {}, h('th', {}, 'TIME'), h('th', {}, 'TYPE'), h('th', {}, 'SHOW'), h('th', {}, 'FILE'), h('th', {}, 'SIZE'), h('th', {})),
+            ...[...histRows.filter(x => x.named), ...histRows.filter(x => !x.named)].map(x => h('tr', { class: [x.named ? 'named' : '', 'k-' + (x.kind || 'copy')].join(' ').trim() },
+          h('td', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'),
+          h('td', { class: 'htype' }, h('span', { class: 'tag k-' + (x.kind || 'copy') }, KIND[x.kind] || 'COPY'),
+            h('span', { class: x.named ? '' : 'dim', style: { marginLeft: '6px' } }, x.named ? h('b', {}, histWhy(x)) : histWhy(x))),
+          histShow(x),
+          h('td', { class: 'hfile m' }, h('div', { class: 'sel' }, x.file), x.path ? h('div', { class: 'dim sel', title: x.path }, x.path) : null),
+          h('td', { class: 'dim m' }, fmtSize(x.size)),
           h('td', { class: 'acts' }, Q.more(x.file, [
             { label: 'DOWNLOAD COPY', run: () => { location.href = `/api/show/copy?file=${encodeURIComponent(x.file)}`; } },
+            { label: 'COPY PATH', run: async () => { try { await navigator.clipboard.writeText(x.path || x.file); Q.toast('PATH COPIED'); } catch { Q.toast(x.path || x.file); } } },
             { label: x.named ? 'OPEN THIS VERSION…' : 'RESTORE…', danger: true, run: async () => {
-              if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.at ? new Date(x.at).toLocaleString() : 'this copy'}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
+              const of = x.show ? ` (${String(x.show).toUpperCase()})` : '';
+              if (!await Q.confirm(x.named ? `Open version ${String(x.why).toUpperCase()}${of} as the show? Current show saved to HISTORY.` : `Restore the show from ${x.file}${of}? Current show saved to HISTORY.`, x.named ? 'OPEN' : 'RESTORE', true)) return;
               const r = await Q.call('POST', '/api/show/restore', { file: x.file });
               Q.actionResult(x.named ? 'OPEN SHOW VERSION' : 'RESTORE SHOW COPY', r);
               if (!r.ok) return Q.toast(r.message, true);
               Q.toast(r.message); Q.doc = null; redrawShow();
-            } }])))) : [h('tr', {}, h('td', { class: 'dim m' }, 'NO COPIES YET'))])));
+            } }]))))] : [h('tr', {}, h('td', { class: 'dim m' }, histOnly && histAll.length ? 'NO COPIES OF THIS SHOW' : 'NO COPIES YET'))])));
 
     const openImport = () => {
       const importPreview = imp && impFile
@@ -1619,7 +1648,7 @@
         h('button', { class: 'act', title: 'Another console\'s export (Eos, grandMA) or a fixture file. Review, then APPLY.', onclick: openImport }, 'IMPORT…'),
         h('button', { class: 'act', title: 'Show file to this computer', onclick: openExport }, 'EXPORT…'),
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
-        h('button', { class: 'act', title: 'Name and place: shows folder (station / network store) or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
+        h('button', { class: 'act', title: 'Name and place: shows folder, a location or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
         h('button', { class: 'act', title: 'Own page: new show, this show\'s type and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
         chooser, openChooser),
       h('div', { class: 'ov-body' },
@@ -1683,6 +1712,47 @@
   Q.pages.show.render = () => savedLine();
   Q.pages.show.saved = () => redrawShow();
   Q.pages.show.openWizard = () => { showView = 'wizard'; wizardOpen = true; wizardStep = 0; wiz = kindDefaults(wiz.kind || 'tv-studio'); redrawShow(); };
+
+  // ---------- SHOW INFO (SETUP > SHOW): name, show type, location, notes. Saved in the show file. ----------
+  // The same fields the SHOW WIZARD sets (config section 'show'); here as a plain form.
+  const redrawShowInfo = page('showinfo', async root => {
+    const doc = await Q.loadDoc();
+    const L0 = doc.location && typeof doc.location === 'object'
+      ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
+      : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
+    const f = {
+      name: inp(doc.name || '', { maxlength: 80 }),
+      kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])]),
+      venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING' }), site: inp(L0.site, { placeholder: 'SITE / CITY' }), note: inp(L0.note, { placeholder: 'NOTE' }),
+      about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES' }, doc._about || ''),
+    };
+    const saveInfo = async () => {
+      const cur = await Q.loadDoc();
+      const steps = [];
+      if (f.name.value.trim() !== (cur.name || '')) steps.push(['name', f.name.value]);
+      if (f.kind.value !== (cur.showKind || '')) steps.push(['showKind', f.kind.value]);
+      const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
+      if (JSON.stringify(loc) !== JSON.stringify(L0)) steps.push(['location', loc]);
+      if (f.about.value.trim() !== (cur._about || '')) steps.push(['about', f.about.value.trim() ? f.about.value : null]);
+      if (!steps.length) return { ok: true };
+      let r = { ok: true };
+      for (const [key, value] of steps) {
+        r = await Q.send({ op: 'config', section: 'show', key, value });
+        if (!r.ok) break;
+      }
+      if (r.ok) { Q.toast('SAVED SHOW INFO'); Q.doc = null; }
+      return r;
+    };
+    const bar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE SHOW INFO'));
+    const form = h('div', { class: 'form' },
+      field('NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about), bar);
+    const guard = Q.watchForm({ id: 'showinfo', label: 'SHOW INFO', scope: form, bar, save: saveInfo });
+    root.replaceChildren(h('div', { class: 'pad setup2 showinfo' },
+      h('div', { class: 'panel' }, h('div', { class: 'hd' }, 'SHOW INFO', h('span', { class: 'r' }, 'SHOW FILE')),
+        h('p', { class: 'dim m' }, 'SHOW TYPE sets the SHOW WIZARD and OUTPUTS defaults. Open, import, export: TOOLS > SHOW FILE.'),
+        form)));
+  });
+  Q.pages.showinfo.saved = () => redrawShowInfo();
 
   // ---------- KIOSKS: locked-down playback pages for installs (/kiosk/<id>) ----------
   // A kiosk is one space and a short list of looks, overlays and FX it may fire (and optionally ALL OFF). Its key is
