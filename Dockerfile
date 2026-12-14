@@ -1,4 +1,4 @@
-# QLX look engine (milestone 4): the look server and its panel, on Node. This is what Launch deploys.
+# QLX look engine (milestone 4): the look server and its panel, on Node. This is what the hosted deploy runs.
 #   docker build -t qlx .
 #   docker run --rm -p 8080:8080 -e LX_STATION=kgo -v qlx-data:/data qlx
 # The first start imports stations/<LX_STATION>/station.json into /data/<LX_STATION>/show.qlx.json; after that the
@@ -38,7 +38,7 @@ COPY --from=native-build /build/target/release/qlx-profile /usr/local/bin/qlx-pr
 COPY --from=native-build /build/target/release/qlx-patch /usr/local/bin/qlx-patch
 
 # The server needs node alone (no npm dependencies), so the package managers that ship in the base image go: npm
-# bundles packages the Launch Trivy scan fails on (cross-spawn, CVE-2026-137199), and nothing here runs them.
+# bundles packages a container scan fails on (cross-spawn, CVE-2026-137199), and nothing here runs them.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
  && mkdir -p /data && chown node:node /data
@@ -49,16 +49,16 @@ ARG QLX_COMMIT=
 ARG QLX_BUILD_DATE=
 ENV QLX_COMMIT=$QLX_COMMIT QLX_BUILD_DATE=$QLX_BUILD_DATE
 
-# QLX_STORE: on Launch, the S3 store (qlxproduction, qlxsandbox) that keeps /data/<station> across redeploys
-# (src/look/store.js, README "Launch / S3 store"). Unset: /data only.
-# QLX_SETUP_PIN: set it (in Launch's environment) to fix the Setup PIN; leave it unset and the first unlock sets one.
+# QLX_STORE: on a hosted deploy, the S3 store that keeps /data/<station> across redeploys
+# (src/look/store.js, README "Remote S3 store"). Unset: /data only.
+# QLX_SETUP_PIN: set it (in the host's environment) to fix the Setup PIN; leave it unset and the first unlock sets one.
 ENV NODE_ENV=production \
     LX_STATION=kgo \
     LX_ARGS=""
 
-# HTTP + panel only. Launch builds its compose from EXPOSE and takes the HTTP port from it, so list 8080 alone.
+# HTTP + panel only. The hosted deploy builds its compose from EXPOSE and takes the HTTP port from it, so list 8080 alone.
 # RossTalk TCP 7788, closures UDP 7789, OSC UDP 8000 and sACN UDP 5568 need --network host (see docker-compose.yml).
-# The server listens on every address, IPv6 localhost included, as Launch needs.
+# The server listens on every address, IPv6 localhost included, as the hosted deploy's health check needs.
 EXPOSE 8080
 
 USER node

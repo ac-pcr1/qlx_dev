@@ -9,7 +9,7 @@
 
 /* ---------- 3. the command bar rides above the on-screen keyboard ---------- */
 #cmd{bottom:var(--kb,0px)}
-#page{height:calc(100% - var(--chrome-h, 40px) - var(--cmd-h, 86px) - var(--kb,0px))}
+#page{height:calc(100% - var(--chrome-h, 40px) - var(--state-h, 0px) - var(--cmd-h, 86px) - var(--kb,0px))}
 
 /* ---------- 1. touch ---------- */
 @media (pointer:coarse){
@@ -67,12 +67,12 @@
 @media (max-width:900px){
   #top{gap:8px;padding:0 8px}
   #nav{margin-left:4px}
-  /* Portrait tablet: the one-row bar wraps its page tabs onto a second row. */
-  body:not(.phone) #chrome #top{height:82px;flex-wrap:wrap;row-gap:0}
-  body:not(.phone) #chrome #top #nav{order:1;flex:0 0 100%;height:42px;margin:0}
+  /* Portrait tablet: the page tabs take a second row; the first keeps left, status and right zones. */
+  body:not(.phone) #chrome #top{height:82px;grid-template-columns:max-content minmax(6px,1fr) max-content minmax(6px,1fr) max-content;
+    grid-template-rows:40px 42px;grid-template-areas:"left . status . actions" "nav nav nav nav nav"}
+  body:not(.phone) #chrome #top #nav{height:42px;margin:0}
   body:not(.phone) #chrome #top .showchip{max-width:23vw}
-  body:not(.phone) #chrome #top #stat{max-width:min(40vw,100%);overflow:visible}
-  body:not(.phone):has(#chrome #top) #page{height:calc(100% - 82px - 86px - var(--kb,0px))}
+  body:not(.phone):has(#chrome #top) #page{height:calc(100% - 82px - var(--state-h, 0px) - 86px - var(--kb,0px))}
   .gsplit,.prog2,.showpage,.kioskpage,.deckpage,.dlower{grid-template-columns:1fr}
   .gpick,.pside,.kleft{position:static;max-height:none}
   .form{grid-template-columns:120px 1fr}
@@ -85,8 +85,8 @@
 
 /* ---------- phone view (phone.js) ---------- */
 body.phone{overflow:hidden}
-body.phone #page{height:calc(100% - var(--chrome-h, 46px) - var(--compact-feedback-height))}
-body.phone:has(#cmd) #page{height:calc(100% - var(--chrome-h, 46px) - var(--cmd-h, 86px) - var(--compact-feedback-height) - var(--kb,0px))}
+body.phone #page{height:calc(100% - var(--chrome-h, 46px) - var(--state-h, 0px) - var(--compact-feedback-height))}
+body.phone:has(#cmd) #page{height:calc(100% - var(--chrome-h, 46px) - var(--state-h, 0px) - var(--cmd-h, 86px) - var(--compact-feedback-height) - var(--kb,0px))}
 body.phone #chrome{min-height:var(--chrome-top,46px)}
 body.phone #top{height:46px;gap:6px;padding:0 6px}
 body.phone #top select{flex:1;min-width:0;height:36px;font:600 13px var(--mono)}
@@ -97,7 +97,7 @@ body.phone #top #stat{max-width:min(40vw,100%);overflow:visible}
 body.phone #top #linkchip{max-width:18vw;overflow:hidden;text-overflow:ellipsis}
 body.phone-edit #nav.view-links{display:flex;height:40px;margin:0;padding:0 6px;border-bottom:1px solid var(--ln);overflow:hidden}
 body.phone-edit #nav.view-links button{flex:0 0 auto;min-height:40px;white-space:nowrap}
-body.phone-edit #page{height:calc(100% - 86px - 86px - var(--kb,0px))}
+body.phone-edit #page{height:calc(100% - 86px - var(--state-h, 0px) - 86px - var(--kb,0px))}
 body.phone-edit .pad,body.phone-edit .prog2{padding:8px}
 body.phone-edit .pcolour{flex-wrap:wrap}
 body.phone-edit .prog2 .col,body.phone-edit #libobj{padding:8px}

@@ -16,7 +16,7 @@
 // --no-tsl, --no-sacn-monitor (or --sacn-monitor with --no-sacn), --no-viewer, --viewer-pack=dir, --state=file, --log=file, --setup-pin=nnnn (or QLX_SETUP_PIN), --setup-timeout=30 (minutes),
 // --outputs=file (SETUP > OUTPUTS bind store; default outputs.json in the data folder or beside the show; --iface seeds it the first time),
 // --https-port=8443, --no-https, --cert=file --key=file (own certificate), --tls-dir=dir (default ~/QLX/tls), --version.
-// Store (Launch, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
+// Remote store (hosted deploy, src/look/store.js): QLX_STORE=<name> with --data mirrors the data folder to that S3 store.
 // Pair (primary/backup, SETUP > PAIR, src/look/pair.js): --node=A|B --peer=host[:port] --pair-key=… (or QLX_PAIR_KEY)
 // override <show>.pair.json for this run.
 //
@@ -36,7 +36,8 @@ import { loadShowFile, writeJsonAtomic, readJson } from './showfile.js';
 import { loadShow } from './show.js';
 import { LookEngine } from './engine.js';
 import { allFrames, SacnOutput } from './output.js';
-import { OutputsHost, PROFILES, PROTOCOLS } from './outputs.js';
+import { OutputsHost, PROFILES, PROTOCOLS, KILL_HOW } from './outputs.js';
+import { outputStatus, outputText, priorityPlan, controlOf, selfAddress } from './output-state.js';
 import { handleRossTalkLine, handleClosureInput, execAll } from './triggers.js';
 import { startRossTalk, startClosureUdp } from '../inputs.js';
 import { CommandLine } from './cli/commandline.js';
@@ -70,7 +71,8 @@ import { APP_SETTINGS, appSettingsFrom, appSettingsEdit } from './app-settings.j
 import { openTriggerLog, logCsv } from './log-file.js';
 import { storeFromEnv } from './store.js';
 import { Locations } from './locations.js';
-import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, PAIR_DEFAULTS, PAIR_LIMITS } from './pair.js';
+import { MOVABLE, checkNewPath, readPaths, sameMachine, hasDesktop, openFolder } from './paths.js';
+import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, pairText, companionPairVars, PAIR_DEFAULTS, PAIR_LIMITS, HANDOVER_ARM_MS } from './pair.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -125,21 +127,35 @@ export async function startLookServer(opts = {}) {
   loaded.warnings.forEach(w => warn(`warning: ${w}`));
   let warnings = loaded.warnings;
   const base = showPath.replace(/(\.qlx)?\.json$/i, '');
-  const stateFile = opts.state || `${base}.state.json`;
-  const logFile = opts.log || `${base}.log.jsonl`;
+  // SETTINGS > SYSTEM > PATHS: moved state, trigger log, show history and shows folder (<show>.paths.json). Start
+  // options (--state, --log, --library) win over it.
+  const pathsFile = `${base}.paths.json`;
+  const moved = readPaths(pathsFile);
+  const movedPath = id => (typeof moved[id] === 'string' && moved[id] ? path.resolve(path.dirname(path.resolve(showPath)), moved[id]) : null);
+  let stateFile = opts.state || movedPath('state') || `${base}.state.json`;
+  let logFile = (typeof opts.log === 'string' && opts.log) || movedPath('log') || `${base}.log.jsonl`;
   const accessFile = `${base}.access.json`;
   const settingsFile = `${base}.settings.json`;
   let appSettings = appSettingsFrom(readJson(settingsFile));
-  const triggerLog = opts.log === false ? null : openTriggerLog(logFile, { onError: e => warn(`Trigger log: ${e.message}`) });
+  let triggerLog = opts.log === false ? null : openTriggerLog(logFile, { onError: e => warn(`Trigger log: ${e.message}`) });
   // Who sent the request a command came in on (DIAGNOSTICS > TRIGGER LOG > DETAIL). Inputs (OSC, RossTalk) have none.
   const requestWho = new AsyncLocalStorage();
   let hub = null, showSeq = 1;
   const instance = crypto.randomUUID();
   const libraryRevision = () => `${instance}:${showSeq}`;
   let tlsInfo = null, secure = null, tlsError = null;   // HTTPS (opts.https)
-  // Show history: the show as it was before an edit (at most one copy a minute) and before every IMPORT and RESTORE,
-  // in <show>.history/, newest 100 kept. RESTORE puts one back, keeping a copy of what it replaces.
-  const histDir = `${base}.history`;
+  // Show history: copies of the show at points worth going back to (see snapshot()), in <show>.history/, newest 100
+  // kept. RESTORE puts one back, keeping a copy of what it replaces.
+  let histDir = movedPath('history') || `${base}.history`;
+  // <show>.history/index.json: per copy, the show it was a copy of ({ show, savedAs, showFile }), written at copy time.
+  const histIndex = () => path.join(histDir, 'index.json');
+  const readHistIndex = () => { const x = readJson(histIndex()); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
+  // Copies made before the index: the show name read from the copy itself (once; copies never change).
+  const histNameCache = new Map();
+  const nameInCopy = f => {
+    if (!histNameCache.has(f)) { const d = readJson(path.join(histDir, f)); histNameCache.set(f, d && typeof d.name === 'string' ? d.name : null); }
+    return histNameCache.get(f);
+  };
   // Show chip: vN is the revision at the last SAVE. Edits since then are pending, shown as +N (amber text).
   const revPath = `${base}.rev.json`;
   const loadedRev = readJson(revPath);
@@ -150,7 +166,7 @@ export async function startLookServer(opts = {}) {
   // Shows folder: named shows (SAVE AS, OPEN SHOW). Beside the show file, in shows/ (the folder itself when the show
   // file already lives in one called shows). With --data that is <data>/shows, which the store (QLX_STORE) mirrors.
   const showDir = path.dirname(path.resolve(showPath));
-  const libDir = opts.library || (path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows'));
+  let libDir = opts.library || movedPath('shows') || (path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows'));
   const libSlug = n => String(n ?? '').trim().toLowerCase().replace(/\.qlx\.json$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64);
   const libFile = n => { const f = libSlug(n); return f ? path.join(libDir, `${f}.qlx.json`) : null; };
   const listLibrary = () => {
@@ -175,36 +191,78 @@ export async function startLookServer(opts = {}) {
     lastState = -1;
     return { ok: true, message: name ? `SAVED: ${name.toUpperCase()}` : 'SAVED', file: showPath, savedTo: name ? path.join(libDir, `${name}.qlx.json`) : showPath, ...saveInfo, kept };
   };
-  let lastDoc = loaded.doc, lastSnap = 0;
+  let lastDoc = loaded.doc;
   // The show's identity for a pair: new on every change here, the leader's after this copy takes the leader's show.
   let docTag = crypto.randomUUID();
-  // A named version (SAVE AS) ends .named.qlx.json and is never pruned; the rest keep the newest 100.
-  const snapshot = (doc, why = 'auto', named = false) => {
+  // A named version ends .named.qlx.json and is never pruned; the rest keep the newest 100.
+  // Copies only at points worth going back to (AC, Dec 13): SAVE, SAVE AS, OPEN, IMPORT, RESTORE, NEW SHOW, a pair copy,
+  // QLX start (one a session: UNDO is lost on restart) and before a big delete. Edit-by-edit steps are UNDO's.
+  // No copy when the show is the same as the newest copy (that copy's name is returned). A burst (same reason within
+  // BURST_MS): repeated SAVEs keep the last (the newest copy is replaced), other reasons keep the first.
+  const BURST_MS = 5000;
+  const docHash = doc => crypto.createHash('sha1').update(JSON.stringify(doc)).digest('hex');
+  const stampOf = f => Date.parse(f.split('__')[0].replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, '$1T$2:$3:$4.$5Z')) || 0;
+  const whyOf = f => (f.replace(/(\.named)?\.qlx\.json$/, '').split('__')[1] || '');
+  const snapshot = (doc, why = 'copy', named = false) => {
     if (!doc) return null;
     try {
       fs.mkdirSync(histDir, { recursive: true });
-      const f = `${new Date().toISOString().replace(/[:.]/g, '-')}__${String(why).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'copy'}${named ? '.named' : ''}.qlx.json`;
+      const slug = String(why).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'copy';
+      const idx = readHistIndex(), hash = docHash(doc);
+      const copies = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json') && !x.endsWith('.named.qlx.json')).sort();
+      const newest = copies.at(-1);
+      if (newest && !named) {
+        let h = idx[newest]?.hash;
+        if (!h) { const d = readJson(path.join(histDir, newest)); h = d ? docHash(d) : null; }
+        if (h === hash) return newest;
+        if (whyOf(newest) === slug && Date.now() - stampOf(newest) < BURST_MS) {
+          if (!/^saved/.test(slug)) return newest;
+          fs.unlinkSync(path.join(histDir, newest)); copies.pop(); delete idx[newest];
+        }
+      }
+      const f = `${new Date().toISOString().replace(/[:.]/g, '-')}__${slug}${named ? '.named' : ''}.qlx.json`;
       writeJsonAtomic(path.join(histDir, f), doc);
-      lastSnap = Date.now();
-      const all = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json') && !x.endsWith('.named.qlx.json')).sort();
-      for (const old of all.slice(0, Math.max(0, all.length - 100))) fs.unlinkSync(path.join(histDir, old));
+      if (!named) copies.push(f);
+      for (const old of copies.slice(0, Math.max(0, copies.length - 100))) fs.unlinkSync(path.join(histDir, old));
+      // Which show this was a copy of, recorded now: the list can hold copies of several shows (OPEN, IMPORT, RESTORE
+      // and NEW SHOW all keep the outgoing show here). The copy itself is the show exactly as it was.
+      idx[f] = { show: doc.name ?? null, savedAs: revInfo.name || null, showFile: path.resolve(showPath), hash };
+      const have = new Set(fs.readdirSync(histDir));
+      for (const k of Object.keys(idx)) if (!have.has(k)) delete idx[k];
+      try { writeJsonAtomic(histIndex(), idx); } catch (e) { warn(`History index not saved: ${e.message}`); }
       return f;
     } catch (e) { warn(`History copy not saved: ${e.message}`); return null; }
   };
+  // A big delete: an edit that takes 10 or more fixtures, looks, presets, overlays, FX or groups out of the show.
+  const BIG_DELETE = 10;
+  const removedBy = (a, b) => ['fixtures', 'looks', 'presets', 'overlays', 'fx', 'groups']
+    .reduce((n, k) => n + Object.keys(a?.[k] || {}).filter(id => !(b?.[k] && id in b[k])).length, 0);
   // Remote locations for show files (src/look/locations.js): S3, Google Drive, OneDrive, Dropbox, folders. Config and
   // sign-in tokens beside the data folder (or the show). opts.locations: false (off), a Locations, or its options.
   const locations = opts.locations === false ? null : opts.locations instanceof Locations ? opts.locations
     : new Locations({ dir: opts.data || path.dirname(showPath), log, warn, ...(opts.locations || {}) });
   const histFile = f => (typeof f === 'string' && /^[\w.-]+\.qlx\.json$/.test(f) && fs.existsSync(path.join(histDir, f)) ? f : null);
+  // kind: AUTOSAVE (before an edit, one a minute: older copies only, no longer made), SAVE (SAVE / SAVE AS), VERSION
+  // (named), COPY (QLX start, before OPEN, IMPORT, RESTORE, NEW SHOW, a pair copy, a big delete). show/savedAs: the show it was a copy of; recorded false = read from the copy.
+  // current: the same show as the live one (its shows-folder name when both have one, else its show name).
+  const sameShow = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
   const listHistory = () => {
     let all = [];
     try { all = fs.readdirSync(histDir).filter(x => x.endsWith('.qlx.json')).sort().reverse(); } catch {}
+    const idx = readHistIndex(), dir = path.resolve(histDir);
+    const cur = { show: engine.doc?.name ?? null, savedAs: revInfo.name || null };
     return all.map(f => {
       const named = f.endsWith('.named.qlx.json');
       const [stamp, why = ''] = f.replace(/(\.named)?\.qlx\.json$/, '').split('__');
       const iso = stamp.replace(/^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d+)Z$/, '$1T$2:$3:$4.$5Z');
       let size = 0; try { size = fs.statSync(path.join(histDir, f)).size; } catch {}
-      return { file: f, at: Date.parse(iso) || null, why: why.replace(/-/g, ' '), size, ...(named ? { named: true } : {}) };
+      const rec = idx[f] && typeof idx[f] === 'object' ? idx[f] : null;
+      const show = rec ? rec.show ?? null : nameInCopy(f), savedAs = rec?.savedAs || null;
+      const w = why.replace(/-/g, ' ');
+      const kind = named ? 'version' : w === 'auto' ? 'autosave' : /^saved\b/.test(w) ? 'save' : 'copy';
+      const current = savedAs && cur.savedAs ? sameShow(savedAs, cur.savedAs) : sameShow(show, cur.show);
+      return { file: f, path: path.join(dir, f), at: Date.parse(iso) || null, why: w, kind, size, show, savedAs,
+        showFile: rec?.showFile || null, recorded: !!rec, current, ...(named ? { named: true } : {}) };
     });
   };
   // IMPORT: a file read and waiting for review (by id), kept 30 minutes, five at most.
@@ -214,7 +272,7 @@ export async function startLookServer(opts = {}) {
   // Stream Deck dials: where each one points (deck:dial -> look index), until it is turned again.
   const dialPos = new Map();
 
-  // Every change is written to the show file as it happens. ABOUT and SETUP > SHOW say when, and say so if it failed.
+  // Every change is written to the show file as it happens. ABOUT and TOOLS > SHOW FILE say when, and say so if it failed.
   let saveInfo = { at: (() => { try { return fs.statSync(showPath).mtime.toISOString(); } catch { return null; } })(), ok: true, message: null, ...revFields() };
   const engine = new LookEngine(loaded.show, {
     doc: loaded.doc,
@@ -225,7 +283,7 @@ export async function startLookServer(opts = {}) {
     },
     onShowChange: (d, w) => {
       warnings = w;
-      if (lastDoc && lastDoc !== d && Date.now() - lastSnap > 60_000) snapshot(lastDoc, 'auto');
+      if (lastDoc && lastDoc !== d && removedBy(lastDoc, d) >= BIG_DELETE) snapshot(lastDoc, 'before big delete');
       lastDoc = d;
       revInfo.rev++; writeRev();
       try { writeJsonAtomic(showPath, d); saveInfo = { at: new Date().toISOString(), ok: true, message: null, ...revFields() }; }
@@ -233,6 +291,8 @@ export async function startLookServer(opts = {}) {
       showChanged();
     },
   });
+  // One copy a session, at start (skipped when the newest copy is the same show): UNDO doesn't survive a restart.
+  if (!isEmptyShow(engine.doc)) snapshot(engine.doc, 'qlx start');
   if (triggerLog) engine.log.push(...triggerLog.tail(engine.logSize));
   const saved = readJson(stateFile);
   const resumed = !!(saved && engine.loadState(saved));
@@ -407,6 +467,7 @@ export async function startLookServer(opts = {}) {
       tag: { get: () => docTag, adopt: t => { docTag = t; } },
       beforeCopy: doc => snapshot(doc, 'before pair copy'),
       onRole: (role, prev, reason) => { if (pair) applyRole(); if (prev) log(`Pair: ${pairCfg.node} ${prev} -> ${role} (${reason})`); },
+      kill: { get: () => outputs.kill, adopt: k => { if (outputs.adoptKill(k)) { outputCache = null; killLogged(k, `PAIR ${pair?.leaderLetter || 'LEADER'}`); } } },
     });
     if (out) out.sourceName = `${sourceName()} ${pairCfg.node}`.slice(0, 63);
     applyRole();
@@ -417,8 +478,76 @@ export async function startLookServer(opts = {}) {
     if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, message: 'PAIR KEY' };
     return fn();
   };
+  // HAND OVER on a deck key (Companion, RUN > DECK): first press arms, a second within HANDOVER_ARM_MS hands over.
+  let handoverArmedAt = 0, companionN = 0;
+  const handoverArmed = () => !!handoverArmedAt && Date.now() - handoverArmedAt <= HANDOVER_ARM_MS;
+  // Companion export options: this copy's base URL, and both copies' when paired.
+  const companionOpts = (q, req) => {
+    const base = companionBase(q, req);
+    const paired = q.get('pair') !== '0' && pairCfg.enabled && !!pairCfg.peer;
+    const peer = paired ? peerUrl(q.get('peer')) || pairCfg.peer : null;
+    return { base, key: q.get('key') === '1', build: `qlx ${VERSION}`, ...(paired ? { pair: pairCfg.node === 'B' ? { A: peer, B: base } : { A: base, B: peer } } : {}) };
+  };
   const pairView = (q, req) => ({ ok: true, ...pairStatus(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
+    selfUrl: selfUrl(), output: outputState(), plan: plan(),
     config: { ...pairCfg, key: undefined, keySet: !!pairCfg.key, ...(q?.get?.('reveal') && isSetup(req) ? { key: pairCfg.key } : {}) } });
+
+  // ---- output state: the full-time banner, the priority plan, KILL / RELEASE (src/look/output-state.js) ----
+  const killLogged = (k, by) => {
+    const message = k ? `OUTPUT KILLED · ${k.how === 'terminate' ? 'STREAM TERMINATED' : 'STOPPED'}` : 'OUTPUT RELEASED';
+    log(`Outputs: ${message.toLowerCase()} (${by})`);
+    engine._log({ at: engine.now(), input: 'KILL', by, cmd: null, ok: true, message: `${message}${by ? ` · ${String(by).toUpperCase()}` : ''}`.slice(0, 160) });
+  };
+  const showPriorities = () => Object.values(engine.show.spaces).flatMap(S => Object.entries(S.universes).map(([u, o]) => ({ u: +u, priority: o.priority })));
+  const pairedOffset = () => (pairCfg.enabled && pairCfg.peer ? pairCfg.priorityOffset : null);
+  const plan = () => {
+    const cfg = outputs.cfg;
+    return priorityPlan({ universes: showPriorities(), mode: cfg.mode, backupOffset: out?.backupOffset ?? 10, pairOffset: pairedOffset(), other: cfg.other,
+      targets: outputs.view().targets.filter(t => t.enabled && t.protocol === 'sacn' && t.live).map(t => ({ name: t.name, priority: t.priority, universes: t.universes })) });
+  };
+  const selfUrl = () => {
+    const ip = selfAddress(outputs.nics, pairCfg.peer);
+    let pt = null;
+    try { pt = server.address()?.port ?? null; } catch {}   // not listening yet
+    return ip ? `http://${ip}${pt ? `:${pt}` : ''}` : null;
+  };
+  const control = () => {
+    if (!mon) return null;
+    const us = showUniverses(), own = {}, sources = [];
+    const fresh = out?.lastSend && Date.now() - out.lastSend.at <= 1500 && !out.killed && !out.hold;
+    for (const u of us) {
+      const ps = fresh ? (out.lastSend.universes[u] || []).filter(p => typeof p === 'number') : [];
+      if (ps.length) own[u] = Math.max(...ps);
+      for (const t of mon.live(u)) if (t.cid !== mon.ownCid) sources.push({ u, priority: t.priority ?? null, name: mon.sources.get(t.cid)?.name || '' });
+    }
+    const peerNode = pair?.status().peer?.node || (pairCfg.node === 'A' ? 'B' : 'A');
+    return controlOf({ universes: us, own, sources, self: pair ? `QLX ${pairCfg.node}` : 'QLX', names: pair ? { peer: `${sourceName()} ${peerNode}`.slice(0, 63), peerLabel: `QLX ${peerNode}` } : {} });
+  };
+  let outputCache = null, outputCacheAt = 0;
+  const outputState = () => {
+    const now = Date.now();
+    if (outputCache && now - outputCacheAt < 250) return outputCache;
+    const pl = plan();
+    outputCache = outputStatus({ sacn: !!out, hold: !!out?.hold, kill: outputs.kill, mode: outputs.cfg.mode, lastSend: out?.lastSend || null, now,
+      pair: pairStatus(), pairCfg, selfUrl: selfUrl(), other: outputs.cfg.other, control: control(), universes: showUniverses(), warnings: pl.warnings });
+    outputCacheAt = now;
+    return outputCache;
+  };
+  // KILL / RELEASE. Following with a leader answering: the leader sets it and this copy copies it back; applied here
+  // at once either way, so the stop never waits on the link.
+  const setKill = async (kill, by) => {
+    const op = kill ? { kill: { how: kill.how, by } } : { release: true };
+    let forwarded = false;
+    if (pair && !pair.leading) {
+      const f = await pair.sendKill(kill ? { how: kill.how, by } : null);
+      forwarded = !!f.ok;
+    }
+    const r = outputs.edit(op);
+    if (!r.ok) return r;
+    killLogged(outputs.kill, by);
+    outputCache = null;
+    return { ok: true, message: r.message + (pair ? (forwarded ? ' · BOTH COPIES' : pair.leading ? ' · FOLLOWER COPIES IT' : ' · THIS COPY ONLY (NO LEADER)') : ''), kill: outputs.kill };
+  };
 
   // ---- command lines: one bar per panel tab (selection, open object, history), plus RossTalk and OSC ----
   const bars = new Map();
@@ -505,7 +634,7 @@ export async function startLookServer(opts = {}) {
       })),
       groups: pick(s.groups, G => ({ name: G.name, number: G.number, members: G.members })),
       presets: pick(s.presets, P => ({ name: P.name, number: P.number ?? null, palette: P.palette ?? null, ...(P.gel ? { gel: P.gel } : {}), ...(presetColour(P) ? { colour: presetColour(P) } : {}) })),
-      looks: pick(s.looks, L => ({ name: L.name, space: L.space, tags: L.tags || [], number: L.number })),
+      looks: pick(s.looks, L => ({ name: L.name, space: L.space, tags: L.tags || [], number: L.number, ...(L.archived ? { archived: true } : {}) })),
       overlays: pick(s.overlays, O => ({ name: O.name, space: O.space, number: O.number, hit: O.hit || null, exclusive: O.exclusive || null, merge: O.merge, priority: O.priority })),
       fx: pick(s.fx, X => ({ name: X.name, space: X.space, number: X.number, type: X.type, exclusive: X.exclusive || null, stopOnTake: !!X.stopOnTake, param: X.param || null })),
       effectsBus: {
@@ -526,7 +655,7 @@ export async function startLookServer(opts = {}) {
   const runtimeState = () => {
     const st = engine.status();
     for (const [id, rt] of Object.entries(engine.runtime.spaces)) st[id].back = rt.prev ? rt.prev.look : undefined;
-    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus() };
+    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus(), output: outputState() };
   };
   function showChanged() {
     showSeq++; summaryCache = null; docTag = crypto.randomUUID();
@@ -641,6 +770,40 @@ export async function startLookServer(opts = {}) {
     if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
     try { return await fn(); } catch (e) { return { ok: false, code: e.code || null, message: String(e.message || e).toUpperCase().slice(0, 160) }; }
   };
+  // The browser is on this machine (tests can say so with opts.sameMachine).
+  const isLocal = req => (opts.sameMachine ? opts.sameMachine(req) : sameMachine(req));
+  // PATHS rows. scope: SHOW (beside and named after the show file) or MACHINE. movable: false says why.
+  const defaultPath = id => ({ state: `${base}.state.json`, log: `${base}.log.jsonl`, history: `${base}.history`,
+    shows: path.basename(showDir) === 'shows' ? showDir : path.join(showDir, 'shows') }[id]);
+  const pathRows = () => {
+    const st = (p) => { try { const x = fs.statSync(p); return { exists: true, size: x.isDirectory() ? null : x.size, at: x.mtime.toISOString() }; } catch { return { exists: false }; } };
+    const mirrored = store ? `DATA FOLDER MIRRORED TO ${String(remote()?.label || 'THE STORE').toUpperCase()}: MOVE IT WITH --data` : null;
+    const startOpt = { state: opts.state ? '--state' : null, log: typeof opts.log === 'string' ? '--log' : null, shows: opts.library ? '--library' : null, history: null }; 
+    const mov = (id, label, scope, p, note, extra = {}) => {
+      const why = startOpt[id] ? `SET AT START (${startOpt[id]})` : mirrored;
+      return { id, label, scope, kind: MOVABLE[id].kind, path: path.resolve(p), movable: !why, why, source: startOpt[id] ? 'START OPTION' : moved[id] ? 'MOVED' : 'DEFAULT', default: path.resolve(defaultPath(id)), note, ...st(p), ...extra };
+    };
+    const fixed = (id, label, scope, kind, p, why, note = null) => (p ? { id, label, scope, kind, path: path.resolve(p), movable: false, why, note, ...st(p) } : null);
+    const tlsDir = !opts.https ? null : opts.cert ? path.dirname(path.resolve(opts.cert)) : opts.tlsDir || path.join(opts.data || path.join(os.homedir(), 'QLX'), 'tls');
+    return [
+      fixed('show', 'SHOW FILE · AUTOSAVE', 'SHOW', 'file', showPath, 'SET AT START (--show, --data). OPEN AND SAVE AS CHANGE THE SHOW, NOT THIS FILE', 'EVERY CHANGE WRITTEN HERE'),
+      mov('shows', 'SHOWS FOLDER', 'MACHINE', libDir, 'SAVE AS, OPEN'),
+      mov('history', 'SHOW HISTORY', 'SHOW', histDir, 'COPIES ALREADY MADE STAY IN THE OLD FOLDER'),
+      mov('state', 'STATE', 'SHOW', stateFile, 'LIVE LEVELS, PROGRAMMER, OVERLAYS, FX. MOVED LIVE; OLD FILE KEPT'),
+      fixed('statehist', 'STATE HISTORY', 'SHOW', 'folder', `${base}.state-history`, 'FOLLOWS THE SHOW FILE', 'RESET STATE COPIES'),
+      opts.log === false ? null : mov('log', 'TRIGGER LOG', 'SHOW', logFile, 'ROLLS TO .1 .. .3 AT 5 MB; OLD FILE KEPT'),
+      fixed('rev', 'SAVE VERSION', 'SHOW', 'file', revPath, 'FOLLOWS THE SHOW FILE'),
+      fixed('settings', 'TABLET DEFAULTS', 'SHOW', 'file', settingsFile, 'FOLLOWS THE SHOW FILE'),
+      fixed('access', 'SETUP PIN, KIOSK KEYS', 'SHOW', 'file', accessFile, 'HOLDS THE SETUP PIN: STAYS BESIDE THE SHOW FILE'),
+      fixed('pair', 'PAIR', 'SHOW', 'file', pairFile, 'FOLLOWS THE SHOW FILE; START OPTIONS OVERRIDE IT'),
+      fixed('paths', 'PATHS', 'SHOW', 'file', pathsFile, 'HOLDS THESE MOVES: MUST BE FOUND BESIDE THE SHOW FILE'),
+      fixed('outputs', 'OUTPUTS', 'MACHINE', 'file', outputs.file, 'SET AT START (--outputs, --data)'),
+      fixed('locations', 'LOCATIONS', 'MACHINE', 'file', locations?.configFile?.(), 'SET AT START (QLX_LOCATIONS_FILE, --data)'),
+      fixed('tokens', 'LOCATION SIGN-INS', 'MACHINE', 'folder', locations?.tokenDir, 'BESIDE LOCATIONS; TOKENS, NOT SHOWN'),
+      fixed('viewer', 'VIEWER PACK', 'SHOW', 'folder', viewerOn ? (packDir || showPack) : null, 'SET AT START (--viewer-pack) OR <show>.viewer'),
+      fixed('tls', 'HTTPS CERTIFICATES', 'MACHINE', 'folder', tlsDir, 'SET AT START (--tls-dir, --cert)'),
+    ].filter(Boolean);
+  };
   const routes = {
     'GET /api/look': () => ({ show: summary(), state: runtimeState(), version: VERSION }),
     'GET /api/show': () => engine.doc,
@@ -724,11 +887,21 @@ export async function startLookServer(opts = {}) {
       tsl: tsl ? { destinations: tsl.status, spaces: Object.values(engine.show.spaces).filter(S => S.tsl).map(S => S.id) } : { disabled: true }, clients: hub?.clients.size ?? 0, showFile: path.relative(ROOT, path.resolve(showPath)), warnings: warnings.length }),
     // Companion (generic HTTP / JSON): flat variables, one per thing a button wants to light up.
     // ---- Stream Decks (deck.js): a key press from Companion or RUN > DECK, the dials, the Companion build sheet ----
-    'GET /api/deck/press': q => {
+    'GET /api/deck/press': async q => {
       const d = engine.show.decks?.[q.get('deck')], pg = d?.pages[Number(q.get('page'))], k = Number(q.get('key')), key = pg?.keys[k];
       if (!key) return { ok: false, message: 'NO SUCH KEY' };
       if (key.do === 'page') return { ok: true, page: key.page, message: `PAGE ${key.page + 1}` };
       const by = String(q.get('by') || `deck ${d.id}`).slice(0, 60);
+      if (key.do === 'pair') return { ok: true, message: pairText(pairStatus()) };
+      if (key.do === 'handover') {
+        const input = `DECK ${d.name} ${pg.name || `PAGE ${Number(q.get('page')) + 1}`} KEY ${k + 1}`;
+        if (!pair) return { ok: false, message: 'NOT PAIRED' };
+        if (!handoverArmed()) { handoverArmedAt = Date.now(); return { ok: true, armed: true, message: 'HAND OVER ARMED · PRESS AGAIN' }; }
+        handoverArmedAt = 0;
+        const r = await pair.handover(by);
+        engine._log({ at: engine.now(), input, by, cmd: null, ok: r.ok, message: `HAND OVER · ${r.message}` });
+        return { ...r, pair: pairStatus() };
+      }
       if (key.do === 'line') return runLine(barFor(`deck:${d.id}`, by), key.line);
       const cmd = keyCommand(engine.show, engine.status(), key);
       if (!cmd) return { ok: false, message: 'NOTHING TO DO' };
@@ -739,7 +912,7 @@ export async function startLookServer(opts = {}) {
     'GET /api/deck/dial': q => {
       const d = engine.show.decks?.[q.get('deck')], i = Number(q.get('dial')), sp = d?.dials?.[i];
       if (!sp || !engine.show.spaces[sp]) return { ok: false, message: 'NO SUCH DIAL' };
-      const looks = Object.entries(engine.show.looks).filter(([, L]) => L.space === sp).map(([id]) => id);
+      const looks = Object.entries(engine.show.looks).filter(([, L]) => L.space === sp && !L.archived).map(([id]) => id); // ARCHIVED: off the dial
       if (!looks.length) return { ok: false, message: 'NO LOOKS' };
       const key = `${d.id}:${i}`, live = engine.status()[sp]?.look;
       let pos = dialPos.has(key) ? dialPos.get(key) : Math.max(0, looks.indexOf(live));
@@ -761,11 +934,13 @@ export async function startLookServer(opts = {}) {
     },
     // Companion 5.x import files: one deck page (page = 0-based), and the trigger that polls /api/companion for
     // key feedback. key=1 adds the x-qlx-companion-key header, read from $(custom:qlx_key) on the Companion side.
+    // Paired: the files reach both copies (src/look/companion-export.js). peer= gives Companion's address for the
+    // other copy when it differs from the pair link's; pair=0 exports for this copy alone.
     'GET /api/deck/companion-export': (q, b, req) => {
       const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
       const n = Number(q.get('page') || 0);
       if (!Number.isInteger(n) || !d.pages?.[n]) return { ok: false, message: 'NO SUCH PAGE' };
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
+      const opts = companionOpts(q, req);
       const name = `qlx-${fileSlug(d.id)}-p${n + 1}-${fileSlug(d.pages[n].name || '')}.companionconfig`;
       return { download: { name, body: JSON.stringify(companionPageExport(engine.show, d.id, d, n, opts), null, 1) } };
     },
@@ -776,13 +951,13 @@ export async function startLookServer(opts = {}) {
       if (!d.pages?.length) return { ok: false, message: 'NO PAGES' };
       const start = Number(q.get('start') || 1);
       if (!Number.isInteger(start) || start < 1) return { ok: false, message: 'BAD START PAGE' };
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', start, build: `qlx ${VERSION}` };
+      const opts = { ...companionOpts(q, req), start };
       const name = `qlx-${fileSlug(d.id)}-all-pages.companionconfig`;
       return { download: { name, body: JSON.stringify(companionDeckExport(engine.show, d.id, d, opts), null, 1) } };
     },
     'GET /api/deck/companion-poll': (q, b, req) => {
-      const opts = { base: companionBase(q, req), key: q.get('key') === '1', build: `qlx ${VERSION}` };
-      return { download: { name: 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
+      const opts = companionOpts(q, req);
+      return { download: { name: opts.pair ? 'qlx-tally-poll-pair.companionconfig' : 'qlx-tally-poll.companionconfig', body: JSON.stringify(companionPollExport(opts), null, 1) } };
     },
     'GET /api/companion': () => {
       const st = engine.status(), v = {};
@@ -799,7 +974,10 @@ export async function startLookServer(opts = {}) {
       for (const [id, R] of Object.entries(engine.show.effectsBus?.recipes || {})) {
         v[`bus_${id}`] = st[R.space].bus?.some(o => o.recipe === id) ? 1 : 0;
       }
-      return v;
+      companionN = (companionN + 1) % 1e9;
+      const os = outputState();
+      v.out_state = os.label; v.out_live = os.state === 'live' ? 1 : 0; v.out_killed = os.kill ? 1 : 0; v.out_priority = os.priority ?? ''; v.out_text = outputText(os);
+      return Object.assign(v, companionPairVars(pairStatus(), companionN, handoverArmed()));
     },
     'POST /api/command': (q, b, req) => {
       const cmds = Array.isArray(b.cmds) ? b.cmds : b.cmd ? [b.cmd] : [];
@@ -869,13 +1047,63 @@ export async function startLookServer(opts = {}) {
         groups: Object.keys(P.values || {}).filter(t => engine.show.groups[t]).map(t => engine.show.groups[t].number != null ? `GROUP ${engine.show.groups[t].number}` : `GROUP ${engine.show.groups[t].name}`) };
     },
     'GET /api/show/export': q => ({ download: { name: q.get('name') && libSlug(q.get('name')) ? `${libSlug(q.get('name'))}.qlx.json` : `${String(engine.doc?.name || 'show').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'show'}-${stamp()}.qlx.json`, body: JSON.stringify(engine.doc, null, 1) } }),
-    'GET /api/show/history': () => ({ ok: true, items: listHistory() }),
+    // ---- SETTINGS > SYSTEM > PATHS (src/look/paths.js): every file QLX writes; four can move (Setup PIN).
+    'GET /api/paths': (q, b, req) => ({ ok: true, rows: pathRows(), openFolder: isLocal(req) && hasDesktop(), base: showDir, file: pathsFile }),
+    'POST /api/paths': (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
+      const id = String(b.id || ''), row = pathRows().find(r => r.id === id);
+      if (!row) return { ok: false, message: 'NO SUCH PATH' };
+      if (!row.movable) return { ok: false, message: row.why || 'THIS PATH CAN\'T MOVE' };
+      const target = b.reset ? defaultPath(id) : null;
+      const others = pathRows().filter(r => r.id !== id && r.path).map(r => r.path);
+      const c = checkNewPath(id, target || b.path, { base: showDir, others, forbid: [ROOT] });
+      if (!c.ok) return c;
+      if (path.resolve(c.path) === path.resolve(row.path)) return { ok: true, message: 'NO CHANGE', rows: pathRows() };
+      if (id === 'state' && fs.existsSync(c.path) && !b.overwrite) return { ok: false, exists: true, message: 'A FILE IS THERE: REPLACE IT WITH THE RUNNING STATE?' };
+      try {
+        // The running state is written to the new file before QLX switches to it: nothing is dropped. The old file stays.
+        if (id === 'state') { writeJsonAtomic(c.path, engine.state()); stateFile = c.path; savedSeq = engine.runtime.seq; }
+        else if (id === 'log') { triggerLog = openTriggerLog(c.path, { onError: e => warn(`Trigger log: ${e.message}`) }); logFile = c.path; }
+        else if (id === 'history') { histDir = c.path; histNameCache.clear(); }
+        else if (id === 'shows') { libDir = c.path; }
+        if (b.reset) delete moved[id]; else moved[id] = c.path;
+        writeJsonAtomic(pathsFile, moved);
+      } catch (e) { return { ok: false, message: `NOT MOVED: ${e.code || e.message}` }; }
+      log(`Paths: ${MOVABLE[id].label} now ${c.path}`);
+      return { ok: true, message: `${MOVABLE[id].label} · ${c.path}`, rows: pathRows() };
+    },
+    'POST /api/paths/open': (q, b, req) => {
+      if (!isLocal(req) || !hasDesktop()) return { ok: false, message: 'OPEN FOLDER: ONLY ON THE QLX MACHINE ITSELF' };
+      const row = pathRows().find(r => r.id === String(b.id || ''));
+      if (!row || !row.path) return { ok: false, message: 'NO SUCH PATH' };
+      const dir = row.kind === 'folder' ? row.path : path.dirname(row.path);
+      if (!fs.existsSync(dir)) return { ok: false, message: 'FOLDER NOT MADE YET' };
+      (opts.openFolder || openFolder)(dir);
+      return { ok: true, message: `OPENED ${dir}` };
+    },
+    'GET /api/show/history': () => ({ ok: true, dir: path.resolve(histDir), showFile: path.resolve(showPath), library: libDir,
+      current: { show: engine.doc?.name ?? null, savedAs: revInfo.name || null }, items: listHistory() }),
     // AUTOSAVE: every change is written to the show file as it is made (and uploaded by the store, when there is one).
     // SAVE: write the show where it is saved (the show file, and its shows-folder file after SAVE AS / OPEN), with a
     // quiet copy in HISTORY. SAVE AS: a name and a place: the shows folder (server), or this computer (the browser
     // downloads /api/show/export?name=). No PIN: neither changes the live show.
     'GET /api/show/saved': () => ({ ok: true, file: showPath, library: libDir, autosave: autosaveInfo(), ...saveInfo }),
-    'GET /api/show/library': () => ({ ok: true, dir: libDir, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null }),
+    // local: the browser is on this machine (SAVE AS > THIS COMPUTER can then write to a folder typed here).
+    'GET /api/show/library': (q, b, req) => { const local = isLocal(req); return { ok: true, dir: libDir, sep: path.sep, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null,
+      local, ...(local ? { home: os.homedir() } : {}) }; },
+    // SAVE AS > THIS COMPUTER > FOLDER: a copy of the show into a folder on this machine, for a browser on this machine
+    // only (anyone else gets a download). The live show and where SAVE writes are unchanged.
+    'POST /api/show/saveto': (q, b, req) => {
+      if (!isLocal(req)) return { ok: false, message: 'FOLDER: ONLY IN A BROWSER ON THE QLX MACHINE' };
+      const slug = libSlug(b.name), dir = String(b.dir ?? '').trim();
+      if (!slug) return { ok: false, message: 'NAME REQUIRED' };
+      if (!dir || !path.isAbsolute(dir)) return { ok: false, message: 'FULL FOLDER PATH REQUIRED' };
+      const file = path.join(path.resolve(dir), `${slug}.qlx.json`);
+      if (path.resolve(file) === path.resolve(showPath)) return { ok: false, message: 'THAT IS THE LIVE SHOW FILE' };
+      if (fs.existsSync(file) && !b.overwrite) return { ok: false, exists: true, file, message: `${slug.toUpperCase()}.QLX.JSON IS ALREADY THERE` };
+      try { writeJsonAtomic(file, engine.doc); } catch (e) { return { ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
+      return { ok: true, file, message: `SAVED A COPY: ${file}` };
+    },
     'POST /api/show/save': () => saveShowTo(revInfo.name || null, 'saved'),
     'POST /api/show/saveas': (q, b) => {
       const name = String(b.name ?? '').trim().slice(0, 64);
@@ -913,10 +1141,10 @@ export async function startLookServer(opts = {}) {
       return locCall(async () => ({ ok: true, auth: locations.disconnect(String(b.loc || '')) }));
     },
     // Config (locations.json): Setup PIN. Secrets are never sent back; a blank secret on EDIT keeps the saved one.
-    'GET /api/locations/config': (q, b, req) => {
+    'GET /api/locations/config': async (q, b, req) => {
       if (!isSetup(req)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       if (!locations) return { ok: false, message: 'LOCATIONS OFF' };
-      try { return { ok: true, ...locations.configView() }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
+      try { return { ok: true, ...(await locations.configViewShown()) }; } catch (e) { return { ok: false, message: String(e.message || e) }; }
     },
     'POST /api/locations/config': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
@@ -1276,17 +1504,31 @@ export async function startLookServer(opts = {}) {
       return { ok: true, key, message: 'SETUP UNLOCKED' };
     },
     'POST /api/setup/lock': (q, b, req) => { sessions.delete(req.headers['x-qlx-setup']); return { ok: true, message: 'LOCKED' }; },
-    // TOOLS > SETTINGS > APP: anyone reads them (every tablet uses them), only Setup changes them.
+    // SETUP > SYSTEM > MACHINE > TABLET DEFAULTS: anyone reads them (every tablet uses them), only Setup changes them.
     // SETUP > OUTPUTS. Reading is open (status); changes need the Setup PIN.
-    'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES }; },
+    'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES, plan: plan(), pairOffset: pairedOffset(), backupOffset: out?.backupOffset ?? 10, output: outputState() }; },
+    // KILL: { how: 'stop' | 'terminate' }; RELEASE. Setup PIN. Pair-wide (see setKill).
+    'POST /api/outputs/kill': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      const how = String(b?.how ?? 'stop').toLowerCase();
+      if (!KILL_HOW.includes(how)) return { ok: false, message: 'KILL IS STOP OR TERMINATE' };
+      return setKill({ how }, `panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim());
+    },
+    'POST /api/outputs/release': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      if (!outputs.kill) return { ok: true, message: 'NOT KILLED' };
+      return setKill(null, `panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim());
+    },
     'GET /api/outputs/devices': () => { outputs.refresh(true); return { ok: true, adapters: outputs.nics }; },
     'GET /api/outputs/live': (q) => outputs.live(q.get('id') || ''),
     'POST /api/outputs': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
       const op = b?.set || {};
+      if (op.kill !== undefined || op.release !== undefined) return { ok: false, message: 'USE /api/outputs/kill OR /release' };
       const r = outputs.edit(op.applyProfile === true ? { applyProfile: engine.show.showKind || engine.doc?.showKind || '' } : op);
       if (r.ok) engine._log({ at: engine.now(), input: 'SETUP OUTPUTS', by: 'panel', cmd: null, ok: true, message: r.message });
-      return { ...r, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }) };
+      outputCache = null;
+      return { ...r, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), plan: plan(), pairOffset: pairedOffset(), backupOffset: out?.backupOffset ?? 10 };
     },
     'GET /api/settings': () => ({ ok: true, settings: appSettings, defs: APP_SETTINGS }),
     'POST /api/settings': (q, b, req) => {
@@ -1340,6 +1582,14 @@ export async function startLookServer(opts = {}) {
       return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer };
     },
     'POST /api/peer/sync': (q, b, req) => peerCall(req, () => pair.node.handleSync(b)),
+    'POST /api/peer/kill': (q, b, req) => peerCall(req, () => {
+      if (!pair.leading) return { ok: false, message: 'NOT LEADING' };
+      const k = b?.kill;
+      if (k && !KILL_HOW.includes(k.how)) return { ok: false, message: 'KILL IS STOP OR TERMINATE' };
+      const r = outputs.edit(k ? { kill: { how: k.how, by: `peer ${pair.status().peer?.node || ''} ${k.by || ''}`.trim() } } : { release: true });
+      if (r.ok) { killLogged(outputs.kill, `peer ${pair.status().peer?.node || ''}`.trim()); outputCache = null; }
+      return r;
+    }),
     'POST /api/peer/apply': (q, b, req) => peerCall(req, () => pair.node.handleApply(b)),
     'POST /api/peer/promote': (q, b, req) => peerCall(req, () => pair.node.handlePromote(b)),
     'POST /api/peer/handover': (q, b, req) => peerCall(req, async () => {
@@ -1559,7 +1809,7 @@ export function main(argv) {
   const a = parseArgs(argv);
   if (a.version) { console.log(`QLX ${VERSION}`); return null; }
   const num = v => (v === undefined ? undefined : +v);
-  // QLX_STORE (Launch): the data folder kept in that S3 store. Unset: no store, nothing changes.
+  // QLX_STORE (hosted deploy): the data folder kept in that S3 store. Unset: no store, nothing changes.
   const store = a.data && typeof a.data === 'string' ? storeFromEnv(process.env, a.data) : (process.env.QLX_STORE ? (console.warn('QLX_STORE needs --data. Store off.'), null) : null);
   return startLookServer({
     show: a.show, station: a.station, data: a.data, store, shows: a.shows ?? process.env.QLX_SHOWS, port: num(a.port), host: a.host, rosstalk: num(a.rosstalk), closures: num(a.closures), osc: num(a.osc),

@@ -145,7 +145,7 @@
         h('details', { class: 'locadv', open: !!vals.probe },
           h('summary', { class: 'k' }, 'ONLY WHEN REACHABLE'),
           field('probe', 'PROBE', { ph: 'tcp://host:443 · dns:host · https://…' }),
-          h('p', { class: 'dim m' }, 'Offered only while this answers. Use for a company network.')));
+          h('p', { class: 'dim m' }, 'Shown only while this answers.')));
     };
     draw();
     for (;;) {
@@ -190,10 +190,10 @@
     Q.toast(`${r.message} · ${showName(r.file)}`);
     return r;
   }
-  // Locations SAVE AS offers: all but probe-gated ones that aren't answering. Not ready ones come back disabled.
+  // Locations SAVE AS offers: every one the server lists. Not ready ones come back disabled with the reason.
   async function saveTargets() {
     const l = await api.list().catch(() => ({ items: [] }));
-    return (l.items || []).filter(x => x.reason !== 'UNREACHABLE');
+    return l.items || [];
   }
 
   // ---- OPEN SHOW block ----
@@ -248,23 +248,25 @@
     const row = (L, ro) => {
       const x = byId.get(String(L.id).toLowerCase()) || byId.get(L.id);
       const oauth = x?.signin === 'oauth';
-      return h('tr', {},
+      // One list feeds the row's buttons and its right-click / long-press menu.
+      const acts = [
+        { label: 'TEST', disabled: ro, run: () => act(async () => { const r = await api.test(L, ro ? null : L.id); Q.toast(`${U(L.label || L.id)} · ${U(r.message)}`, !r.ok); }) },
+        oauth && !x.auth?.connected ? { label: 'CONNECT…', cls: 'on', run: () => act(() => connect(x)) } : null,
+        oauth && x.auth?.connected ? { label: 'DISCONNECT', run: () => act(async () => {
+          if (!await Q.confirm(`DISCONNECT ${U(x.label)}? FILES THERE STAY.`, 'DISCONNECT', true)) return;
+          const r = await api.disconnect(x.id); Q.actionResult('DISCONNECT', r); Q.toast(r.ok ? `DISCONNECTED ${U(x.label)}` : r.message, !r.ok);
+        }) } : null,
+        ro ? null : { label: 'EDIT…', run: () => act(async () => { await editDialog(view, L); }) },
+        ro ? null : { label: 'REMOVE…', button: 'REMOVE', danger: true, run: () => act(async () => {
+          if (!await Q.confirm(`REMOVE ${U(L.label || L.id)}? SIGN-IN FORGOTTEN. FILES THERE STAY.`, 'REMOVE', true)) return;
+          const r = await api.edit({ op: 'remove', id: L.id }); Q.actionResult('REMOVE LOCATION', r); Q.toast(r.message, !r.ok);
+        }) }].filter(Boolean);
+      return h('tr', { ...Q.contextMenu(() => acts.filter(a => !a.disabled)) },
         h('td', { class: 'rowname' }, U(L.label || x?.label || L.id), h('div', { class: 'dim m' }, L.id)),
         h('td', { class: 'm' }, KIND[L.kind] || U(L.kind)),
         h('td', { class: 'dim m locwhere' }, x?.where || L.path || ''),
         h('td', {}, statusOf(x), L.probe ? h('div', { class: 'dim m' }, `PROBE ${L.probe}`) : null),
-        h('td', { class: 'locacts' },
-          h('button', { onclick: () => act(async () => { const r = await api.test(L, ro ? null : L.id); Q.toast(`${U(L.label || L.id)} · ${U(r.message)}`, !r.ok); }), disabled: ro }, 'TEST'),
-          oauth && !x.auth?.connected ? h('button', { class: 'on', onclick: () => act(() => connect(x)) }, 'CONNECT…') : null,
-          oauth && x.auth?.connected ? h('button', { onclick: () => act(async () => {
-            if (!await Q.confirm(`DISCONNECT ${U(x.label)}? FILES THERE STAY.`, 'DISCONNECT', true)) return;
-            const r = await api.disconnect(x.id); Q.actionResult('DISCONNECT', r); Q.toast(r.ok ? `DISCONNECTED ${U(x.label)}` : r.message, !r.ok);
-          }) }, 'DISCONNECT') : null,
-          ro ? null : h('button', { onclick: () => act(async () => { await editDialog(view, L); }) }, 'EDIT…'),
-          ro ? null : h('button', { class: 'danger', onclick: () => act(async () => {
-            if (!await Q.confirm(`REMOVE ${U(L.label || L.id)}? SIGN-IN FORGOTTEN. FILES THERE STAY.`, 'REMOVE', true)) return;
-            const r = await api.edit({ op: 'remove', id: L.id }); Q.actionResult('REMOVE LOCATION', r); Q.toast(r.message, !r.ok);
-          }) }, 'REMOVE')));
+        h('td', { class: 'locacts' }, acts.map(a => h('button', { class: a.danger ? 'danger' : (a.cls || ''), disabled: !!a.disabled, onclick: a.run }, a.button || a.label))));
     };
     const syncShown = live.filter(x => x.sync);
     rootEl.replaceChildren(h('div', { class: 'pad locpage' },
@@ -285,7 +287,7 @@
         const x = syncShown.find(i => i.id === s.id);
         return h('tr', {}, h('td', { class: 'rowname' }, U(s.label)), h('td', { class: 'dim m locwhere' }, s.path), h('td', {}, view.detect ? statusOf(x) : h('span', { class: 'dim m' }, 'HIDDEN')));
       }) : h('tr', {}, h('td', { class: 'dim m' }, 'NONE FOUND (GOOGLE DRIVE, ONEDRIVE, DROPBOX FOR DESKTOP).'))),
-      live.some(x => x.reason === 'UNREACHABLE') ? h('p', { class: 'dim m' }, 'UNREACHABLE: probe not answering; left out of SAVE AS and OPEN SHOW.') : null));
+      null));
   }
   Q.addPage('locations', {
     async mount(root) { rootEl = root; root.replaceChildren(h('div', { class: 'pad dim m' }, 'LOADING')); await load(); draw(); },

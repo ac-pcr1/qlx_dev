@@ -26,7 +26,7 @@ test('phase 4: PLAYBACK minimum 1024×600, banner text names the fix', () => {
   assert.equal(D.undersize(1920, 599), true);
   assert.equal(D.undersizeText(1920, 1080), '');
   assert.equal(D.undersizeText(900, 560), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / FULL SCREEN');
-  assert.equal(D.undersizeText(900, 560, { full: true, density: 'control-room' }), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / LOWER DENSITY');
+  assert.equal(D.undersizeText(900, 560, { full: true, density: 'control-room' }), 'WINDOW 900×560 · PLAYBACK MIN 1024×600 · WIDEN / SMALLER SIZE');
 });
 
 test('phase 4: banner only on RUN > PLAYBACK, takes no clicks; page scrolls instead of squeezing', () => {
@@ -41,6 +41,18 @@ test('TAKE / BACK / RELEASE stay on screen when the looks run past the window', 
   assert.match(css, /body\.playback:not\(\.full\) \.board \.go\{position:sticky;bottom:0;/);
 });
 
+test('TAKE / BACK / RELEASE: one framed action group, TAKE outlined, nothing animated', () => {
+  const run = read('public/look/run.js');
+  assert.match(run, /h\('div', \{ class: 'go', role: 'group', 'aria-label': 'TAKE BACK RELEASE' \}/);
+  assert.match(css, /\.board \.go\{box-sizing:border-box;margin-top:var\(--play-gap\);padding:var\(--play-gap\);border:1px solid var\(--ln\)/);
+  assert.match(css, /\.board \.go \.take\{box-shadow:inset 0 0 0 calc\(2px \* var\(--ui-scale,1\)\) var\(--play-accent\)/);
+  assert.match(css, /\.board \.go \.danger\{margin-left:/);
+  // No animation, transition, pulse or glow on any TAKE / BACK / RELEASE rule (AC: static only).
+  const goRules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').filter(r => /\.board \.go/.test(r));
+  assert.ok(goRules.length > 5);
+  for (const r of goRules) assert.doesNotMatch(r, /animation|transition|@keyframes|blur\(/, r);
+});
+
 test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
   for (const rule of ['#top .appmark{font-size:1.0714rem}', '#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}',
     '#nav button,#nav .navlink,#nav .lock{font-size:.8571rem}', '.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}',
@@ -48,8 +60,8 @@ test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
     '#panelclock{font-size:.7143rem}']) {
     assert.ok(css.includes(rule), rule);
   }
-  // The LINK chip tucks into VIEWS at a wider bar when the chrome is larger.
-  assert.match(app, /LINK_BAR_HIDE_TOP \* k/);
+  // The top bar measures itself at each size: tabs fold, then the right-hand buttons shrink, then fold into MENU.
+  assert.match(app, /const FITS = \['full', 'tight', 'fold'\]/);
 });
 
 test('phase 6: focus outline on PLAYBACK controls, high-contrast LIVE / PGM, no layout change', () => {

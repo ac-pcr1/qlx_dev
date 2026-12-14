@@ -23,13 +23,13 @@ test('an edit is all or nothing, null resets, and the message names what changed
   assert.equal(r.ok, true);
   assert.equal(r.settings.popupOpacity, 85);
   assert.equal(r.settings.cmdChips, false);
-  assert.equal(r.message, 'APP SETTINGS · POPUP OPACITY, COMMAND CHIPS');
+  assert.equal(r.message, 'TABLET DEFAULTS · PANEL OPACITY, COMMAND CHIPS');
   assert.equal(appSettingsEdit(r.settings, { popupOpacity: null }).settings.popupOpacity, 100);
   for (const [patch, message] of [
     [{}, 'NOTHING TO SET'],
     [null, 'NOTHING TO SET'],
     [{ nope: 1 }, 'NO SETTING NOPE'],
-    [{ popupOpacity: 40 }, 'POPUP OPACITY 50–100'],
+    [{ popupOpacity: 40 }, 'PANEL OPACITY 50–100'],
     [{ chipPrefix: 'abc' }, 'CHIP PREFIX FADE MUST BE A NUMBER'],
     [{ chipPrefix: true }, 'CHIP PREFIX FADE MUST BE A NUMBER'],
     [{ cmdChips: 1 }, 'COMMAND CHIPS MUST BE ON OR OFF'],

@@ -5,7 +5,7 @@
 //   { "qlx": 1, "name": "...", "output": { "rateHz": 40, "sourceName": "QLX", "priority": 150, "strobe": "lock" },
 //     (output.strobe: "lock", the default, holds every strobe and shutter at open whatever asks for it; "allow" lets
 //      looks, presets, FX and the programmer strobe. SAFE always holds it open. AC, Dec 6.)
-//     "showKind": "tv-studio" | "film" | "remote" | "corporate" | "other" (optional; SETUP > SHOW),
+//     "showKind": "tv-studio" | "film" | "remote" | "corporate" | "other" (optional; SETUP > SHOW INFO),
 //     "location": "Venue" | { "venue", "site", "note" } (optional venue/site metadata; spaces remain the stage map),
 //     "homePalette": "<preset id>",
 //     "spaces":   { "interview": { "name", "universes": { "6": { "priority": 150 } }, "sync": 6,
@@ -20,9 +20,14 @@
 //     "groups":   { "<id>": { "name", "members": ["<fixture or group id>", ...] } },
 //     "presets":  { "<id>": { "name", "profiles": { "<profile id>": { <param>: number } },
 //                             "values": { <target>: { <param>: number } } } },
-//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [] } },
+//     "looks":    { "<id>": { "name", "space", "set": { <target>: { <param>: value } }, "timing": {...}, "tags": [],
+//                             "archived": true (optional: off PLAYBACK look buttons, deck auto fill and dials; still
+//                             runs by command, deck key, Companion, RossTalk, closures and triggers) } },
 //     "overlays": { "<id>": { "name", "space", "set", "priority": 0, "merge": "ltp"|"htp", "in": 0.5, "out": 1,
 //                             "exclusive": "<name>", "hit": { "hold": 2, "retrigger": "restart"|"ignore"|"stack" } } },
+//   (LOOK n AS OVERLAY / OVERLAY n AS LOOK, program.js convert: fields only the other type has wait on the object as
+//    "asLook": { timing, archived } on an overlay or "asOverlay": { priority, merge, in, out, exclusive, hit } on a
+//    look, and come back on the move back. Neither is read here.)
 //     "fx":       { "<id>": { "name", "space", "type": "wave"|"chase"|"random", "targets": [...], ... see fx.js } },
 //     "effectsBus": { "recipes": { "<id>": { "name", "space", "kind": "pulse"|"wash"|"chase", ... fx.js fields } } },
 //     "triggers": { "gpi": { "1": <command> }, "rosstalk": { "<exact text>": <command> }, "closures": { "3": <command> } } }
@@ -112,7 +117,7 @@ export function compileShow(raw) {
     triggers: { gpi: {}, rosstalk: {}, closures: {} }, talent: {} };
   if (!['lock', 'allow'].includes(show.output.strobe)) err(`output.strobe must be "lock" or "allow", got ${JSON.stringify(show.output.strobe)}`);
   if (!(show.output.rateHz > 0 && show.output.rateHz <= 44)) err(`output.rateHz must be 1..44 (sACN allows up to 44 frames a second), got ${show.output.rateHz}`);
-  // Optional show meta (SETUP > SHOW). Unknown kinds stay as text so older files and hand edits still load.
+  // Optional show meta (SETUP > SHOW INFO). Unknown kinds stay as text so older files and hand edits still load.
   if (raw.showKind != null) {
     if (typeof raw.showKind !== 'string' || !raw.showKind.trim()) err(`showKind must be text, got ${JSON.stringify(raw.showKind)}`);
     else show.showKind = raw.showKind.trim();
@@ -418,8 +423,9 @@ export function compileShow(raw) {
   each('looks', (id, L) => {
     if (!show.spaces[L.space]) { err(`Look ${id}: no space "${L.space}"`); return; }
     checkTiming(L.timing, `Look ${id}`);
+    if (L.archived != null && typeof L.archived !== 'boolean') err(`Look ${id}: archived must be true or false`);
     show.looks[id] = { id, name: L.name || id, space: L.space, number: libraryNumber(L, `Look ${id}`), timing: L.timing || null, tags: Array.isArray(L.tags) ? L.tags.map(String) : [],
-      entries: libraryEntries(id, L, 'Look') };
+      archived: L.archived === true, entries: libraryEntries(id, L, 'Look') };
   });
   dupes(Object.values(show.looks), L => L.space, 'Look number');
 

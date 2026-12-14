@@ -31,8 +31,8 @@ test('shared top bar: tab pack assumes VIEWS visible; link diagnostics tucks whe
   assert.match(app, /const packChrome = \(\) => \{[\s\S]*?if \(viewsBtn\) viewsBtn\.hidden = false;\s*packPrefix\(\)/,
     'pack chrome with VIEWS shown so nav width is not measured too wide');
   assert.match(app, /const tabsFullyVisible = \(slack = 0\) =>/, 'reject partially clipped tab labels');
-  assert.match(app, /LINK_BAR_HIDE_TOP|TAB_PACK_SLACK/, 'hysteresis avoids tuck/pack oscillation at width thresholds');
-  assert.match(app, /const linkDiagnosticsTucked = \(\) => !linkChipInBar/, 'LINK · DIAGNOSTICS tucks when the bar needs space');
+  assert.match(app, /TAB_PACK_SLACK/, 'slack avoids pack oscillation at width thresholds');
+  assert.match(app, /const linkDiagnosticsTucked = \(\) => topFit === 'fold'/, 'LINK · DIAGNOSTICS folds into MENU when the bar needs space');
   assert.match(app, /\.\.\.\(linkDiagnosticsTucked\(\) \? \[linkDiagnosticsMenuItem\(\)\] : \[\]\)/,
     'TOOLS lists diagnostics when tucked');
 });
@@ -359,8 +359,8 @@ test('command line: one faint example per page, no running suggestions while typ
   assert.match(app, /e\.key === 'Backspace' && e\.shiftKey/, 'Shift+Backspace clears the line');
   assert.match(app, /label: 'SETTINGS'/, 'Tools menu opens SETTINGS');
   const settingsPage = (await get('/look/settings.js')).body;
-  for (const label of ['COMMAND CHIPS', 'CHIP PREFIX FADE', 'POPUP OPACITY', 'LEVEL WHEEL STEP']) assert.ok(settingsPage.includes(label), `SETTINGS shows ${label}`);
-  assert.match(css, /dialog\{background:color-mix\(in srgb,var\(--p2\) var\(--pop\)/, 'popups follow POPUP OPACITY');
+  for (const label of ['COMMAND CHIPS', 'CHIP PREFIX FADE', 'PANEL OPACITY', 'LEVEL WHEEL STEP']) assert.ok(settingsPage.includes(label), `SETTINGS shows ${label}`);
+  assert.match(css, /dialog\{background:color-mix\(in srgb,var\(--p2\) var\(--pop\)/, 'popups follow PANEL OPACITY');
   assert.match(app, /spaceCommitted/, 'STUDIO select pending until a command runs');
   assert.match(app, /paintSpacePending/, 'space change lights the select');
   assert.match(app, /Q\.spaceCommitted = Q\.space/, 'Enter clears the pending space highlight');
@@ -436,7 +436,7 @@ test('SETUP > SHOW: AUTOSAVE status, SAVE writes where the show is saved, SAVE A
   const r = await post('/api/show/save', {});
   assert.equal(r.body.ok, true);
   assert.ok(Date.parse(r.body.at) >= Date.parse(before.at || 0));
-  assert.match(r.body.kept, /__saved\.qlx\.json$/, 'SAVE NOW keeps a copy in HISTORY');
+  assert.ok(r.body.kept, 'SAVE names the copy in HISTORY (here the same show as the newest copy: no new one)');
   assert.ok((await get('/api/look')).body.state.saved.ok, 'the live state carries the save time');
   assert.equal(before.autosave.on, true, 'AUTOSAVE is reported');
   assert.equal(before.autosave.remote, null, 'no remote location unless a store is configured');
@@ -565,7 +565,7 @@ test('app settings: every tablet reads them, only Setup changes them, and they a
   const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
   r = await post('/api/settings', { set: { popupOpacity: 30 } }, key);
   assert.equal(r.body.ok, false);
-  assert.equal(r.body.message, 'POPUP OPACITY 50–100');
+  assert.equal(r.body.message, 'PANEL OPACITY 50–100');
   r = await post('/api/settings', { set: { popupOpacity: 80, cmdChips: false } }, key);
   assert.equal(r.body.ok, true, r.body.message);
   assert.equal((await get('/api/settings')).body.settings.popupOpacity, 80);
