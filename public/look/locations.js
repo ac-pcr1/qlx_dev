@@ -185,9 +185,10 @@
   // ---- SAVE AS ----
   async function saveTo(loc, name, label = loc) {
     let r = await api.save(loc, name);
-    if (!r.ok && r.code === 'EXISTS' && await Q.confirm(`${U(name)} IS ALREADY IN ${U(label)}. REPLACE IT?`, 'REPLACE', true)) r = await api.save(loc, name, true);
-    Q.actionResult('SAVE SHOW AS', r);
-    if (!r.ok) { if (r.code !== 'EXISTS') Q.toast(r.message || 'NOT SAVED', true); return r; }
+    const declined = !r.ok && r.code === 'EXISTS' && !await Q.confirm(`${U(name)} IS ALREADY IN ${U(label)}. REPLACE IT?`, 'REPLACE', true);
+    if (!r.ok && r.code === 'EXISTS' && !declined) r = await api.save(loc, name, true);
+    Q.saveResult(U(label), r, declined);
+    if (!r.ok) { if (!declined) Q.toast(r.message || 'NOT SAVED', true); return r; }
     Q.toast(`${r.message} · ${showName(r.file)}`);
     return r;
   }

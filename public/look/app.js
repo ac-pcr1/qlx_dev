@@ -1089,9 +1089,10 @@
       if (compWay === 'folder') {
         const dir = dirInp.value.trim();
         let r = await Q.call('POST', '/api/show/saveto', { dir, name });
-        if (!r.ok && r.exists && await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true)) r = await Q.call('POST', '/api/show/saveto', { dir, name, overwrite: true });
-        Q.actionResult('SAVE SHOW AS', r);
-        if (!r.ok) return r.exists ? null : Q.toast(r.message || 'NOT SAVED', true);
+        const declined = !r.ok && r.exists && !await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true);
+        if (!r.ok && r.exists && !declined) r = await Q.call('POST', '/api/show/saveto', { dir, name, overwrite: true });
+        Q.saveResult('THIS COMPUTER', r, declined);
+        if (!r.ok) return declined ? null : Q.toast(r.message || 'NOT SAVED', true);
         localStorage.setItem('qlx.saveas.dir', dir);
         return Q.toast(r.message);
       }
@@ -1099,18 +1100,19 @@
         try {
           const body = await (await fetch(`/api/show/export?name=${encodeURIComponent(name)}`, { headers: Q.setupKey ? { 'x-qlx-setup': Q.setupKey } : {} })).text();
           const w = await handle.createWritable(); await w.write(body); await w.close();
-          Q.actionResult('SAVE SHOW AS', { ok: true, message: `SAVED A COPY: ${handle.name}` });
+          Q.saveResult('THIS COMPUTER', { ok: true });
           return Q.toast(`SAVED A COPY: ${handle.name}`);
-        } catch (e) { Q.actionResult('SAVE SHOW AS', { ok: false, message: 'NOT SAVED' }); return Q.toast(`NOT SAVED: ${String(e?.message || e).toUpperCase()}`, true); }
+        } catch (e) { Q.saveResult('THIS COMPUTER', { ok: false, message: 'BROWSER COULD NOT WRITE' }); return Q.toast(`NOT SAVED: ${String(e?.message || e).toUpperCase()}`, true); }
       }
       const a = h('a', { href: `/api/show/export?name=${encodeURIComponent(name)}`, download: '' }); document.body.append(a); a.click(); a.remove();
-      Q.actionResult('SAVE SHOW AS', { ok: true, message: `DOWNLOAD ${name.toUpperCase()}` });
+      Q.saveResult('DOWNLOADS', { ok: true });
       return;
     }
     let r = await Q.call('POST', '/api/show/saveas', { name });
-    if (!r.ok && r.exists && await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true)) r = await Q.call('POST', '/api/show/saveas', { name, overwrite: true });
-    Q.actionResult('SAVE SHOW AS', r);
-    if (!r.ok) return r.exists ? null : Q.toast(r.message || 'NOT SAVED', true);
+    const declined = !r.ok && r.exists && !await Q.confirm(`${r.message}. REPLACE IT?`, 'REPLACE', true);
+    if (!r.ok && r.exists && !declined) r = await Q.call('POST', '/api/show/saveas', { name, overwrite: true });
+    Q.saveResult('SHOWS FOLDER', r, declined);
+    if (!r.ok) return declined ? null : Q.toast(r.message || 'NOT SAVED', true);
     keepSaved(r);
     Q.toast(r.message);
     Q.pages[Q.page]?.saved?.();
@@ -1838,11 +1840,15 @@
     res.title = feedback.title || feedback.text;
   }
   Q.feedback = (label, bad = false) => {
-    feedback = { text: `UI · ${label}`.toUpperCase(), bad };
+    feedback = { text: String(label).toUpperCase(), bad };
     paintFeedback();
   };
   // Non-command endpoints may return private data. Only a fixed, caller-supplied label and outcome go here.
   Q.actionResult = (label, r) => Q.feedback(`${label} · ${r.ok ? 'OK' : 'REFUSED'}`, !r.ok);
+  // SAVE AS: where it went, or why not. declined: the name was already there and REPLACE was not pressed, so nothing
+  // was written (not a refusal). The reason on a failure is the save's own short message (no path is put in it).
+  Q.saveResult = (where, r, declined = false) => Q.feedback(declined ? `SAVE AS · NOT SAVED · NAME ALREADY IN ${where}`
+    : r.ok ? `SAVE AS · SAVED TO ${where}` : `SAVE AS · NOT SAVED · ${String(r.message || 'FAILED').slice(0, 60)}`, !r.ok && !declined);
   Q.showResult = (echo, r) => {
     const msg = r.message || (r.ok === false ? 'REFUSED' : 'OK');
     const same = echo && String(msg).trim().toUpperCase() === String(echo).trim().toUpperCase();
