@@ -548,6 +548,17 @@ export function parse(line, ctx, show) {
       done();
       return out([{ op: 'clear', space: all ? 'all' : space, layer: l }]);
     }
+    // A programmer parked at start (it came back with the saved state): RESTORE PROGRAMMER / DISCARD PROGRAMMER [ALL].
+    if ((w === 'RESTORE' || w === 'DISCARD') && String(peek(1) || '').toUpperCase() === 'PROGRAMMER') {
+      next(); next();
+      const all = pw() === 'ALL' ? (next(), true) : false;
+      done();
+      return out([{ op: 'parked', space: all ? 'all' : space, action: w.toLowerCase() }]);
+    }
+    if (w === 'RESET' && String(peek(1) || '').toUpperCase() === 'STATE') {
+      next(); next(); done();
+      return out([{ op: 'reset' }]);
+    }
     if (w === 'DELETE') {
       next();
       if (pw() === 'CH') {
@@ -969,7 +980,7 @@ const KEYWORDS = ['CH', 'GROUP', 'FIX', 'THRU', 'AT', 'FULL', 'OUT', 'TIME', 'XY
   'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'AS', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
   'RETRIGGER', 'RESTART', 'IGNORE', 'STACK', 'WAVE', 'CHASE', 'RANDOM', 'PARAM', 'SHAPE', 'SINE', 'TRIANGLE', 'SQUARE', 'RAMP', 'SAW', 'LOW', 'HIGH',
   'SIZE', 'SPREAD', 'ORDER', 'FORWARD', 'REVERSE', 'DIRECTION', 'BOUNCE', 'FADE', 'SMOOTH', 'SEED', 'DURATION', 'LOOP', 'ONTAKE', 'STOP', 'KEEP',
-  'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', 'PLACE', ...PARAM_WORDS];
+  'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', 'PLACE', 'RESTORE', 'DISCARD', 'STATE', ...PARAM_WORDS];
 function blame(line, tokens, spans, i, pastEnd, message, show) {
   const words = new Set(String(message).toUpperCase().split(/\s+/));
   let k = -1;

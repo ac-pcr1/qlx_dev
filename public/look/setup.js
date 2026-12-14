@@ -1650,6 +1650,8 @@
         h('button', { class: 'act on', title: 'Save where the show is saved (its name in the shows folder). Ctrl+S', onclick: () => Q.saveShow() }, 'SAVE'),
         h('button', { class: 'act', title: 'Name and place: shows folder, a location or this computer. Ctrl+Shift+S', onclick: () => Q.saveShowAs() }, 'SAVE AS…'),
         h('button', { class: 'act', title: 'Own page: new show, this show\'s type and location', onclick: openWizardPage }, 'SHOW WIZARD…'),
+        h('button', { class: 'act danger', title: 'RESET STATE: all spaces to home (programmer, manual, overlays, FX, bus, parked). GM, SAFE, BLACKOUT, ON AIR kept. Old state copied to <show>.state-history.',
+          onclick: async () => { if (await Q.confirm('RESET STATE · PROGRAMMER, MANUAL, OVERLAYS, FX, BUS TO HOME · OLD STATE KEPT IN STATE-HISTORY', 'RESET', true)) Q.send({ op: 'reset', confirm: true }); } }, 'RESET STATE…'),
         chooser, openChooser),
       h('div', { class: 'ov-body' },
         h('div', { class: 'kv ov-kv' },

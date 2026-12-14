@@ -12,6 +12,15 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 - CLEAR [PROGRAMMER | MANUAL] ALL empties the layer in every space. CLEAR in one space names what is left in others.
   The PROG chip x sends CLEAR PROGRAMMER ALL; the PROGRAMMER page's CLEAR PROG sends CLEAR PROGRAMMER in every mode and
   offers CLEAR ALL SPACES when other spaces hold programmer channels. The PROG chip says LIVE only while this copy sends.
+- A level line, or a RESTORE, that touches more than 50 fixtures asks first (N CH INTO PROGRAMMER?), on the command
+  line, the panel and `POST /api/command` (answer: the option's command, `confirmBig: true`). A line ending in ! answers
+  yes. Once answered, the same selection takes more level lines (wheel, arrow keys) without asking until 30 s idle.
+  Saved deck keys and RossTalk / OSC command lines are set up in advance and do not ask.
+- A programmer saved with the state comes back PARKED at start: off stage, shown in the top bar with RESTORE and
+  DISCARD. CLI: RESTORE PROGRAMMER [ALL], DISCARD PROGRAMMER [ALL]. Parked entries survive restarts until one of those.
+- RESET STATE (CLI, or SETUP > SHOW > RESET STATE…): every space to home as RELEASE ALL takes it (programmer, manual,
+  overlays, FX, bus, parked), BACK forgotten; GM, SAFE, BLACKOUT, ON AIR and talent kept. Setup PIN, asks first, and
+  writes the old state to `<show>.state-history/` (newest 20) before it changes anything; no copy, no reset.
 - Pair (milestone 5): Companion exports from a paired copy reach whichever copy leads. The tally trigger polls A and B
   once a second and sets `qlx_url` (leader that answers, else any copy that answers); key URLs are
   `$(custom:qlx_url)/api/…`; addresses in `qlx_a_url` / `qlx_b_url`. `… · THIS COPY ONLY` (`&pair=0`) writes the

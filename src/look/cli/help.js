@@ -17,7 +17,7 @@ export const TOPICS = [
   {
     id: 'set', title: 'Set levels and colour', words: ['SET', 'AT', 'FULL', 'OUT', 'LEVEL', 'TIME', 'CCT', 'TINT', 'HUE', 'SAT', 'XY', 'PARAM', 'PARAMS'],
     syntax: ['[selection] AT level | FULL | OUT', '[selection] AT [TIME t]   (no level: take it out of the layer)', 'level: 0-100 (absolute), +n/-n (percentage points), +n%/-n% (proportional), AT / n (scale to n% of each fixture’s current level)', '[selection] param value   (CCT TINT HUE SAT RED GREEN BLUE WHITE AMBER LIME STROBE)', '[selection] XY x y   (CIE 1931; each fixture makes the nearest it can)', '... TIME t'],
-    examples: [['GROUP keys AT 70', 'keys to 70%'], ['AT +10', 'add 10 percentage points: 40% becomes 50%'],
+    examples: [['GROUP keys AT 70', 'keys to 70%'], ['1 TT AT 50!', 'over 50 channels asks first; ! answers yes'], ['AT +10', 'add 10 percentage points: 40% becomes 50%'],
       ['AT / 50', 'scale each fixture to 50% of its own level (Eos AT /)'], ['CH 101 A /50', 'channel 101 to half its current level (A keypad, slash glued)'],
       ['AT +10%', 'raise each fixture by 10% of its own level: 40% becomes 44%'], ['AT -10%', 'lower each fixture by 10% of its own level: 40% becomes 36%'],
       ['101 FULL', 'channel 101 to full'], ['CCT 5600', 'selection to 5600 K'],
@@ -68,10 +68,10 @@ export const TOPICS = [
     notes: 'SAFE wins only where the work look has values: set them with RECORD SAFE, or in Setup > Config. While a space is on air the PROGRAMMER stays off stage.',
   },
   {
-    id: 'house', title: 'Clear, delete, copy, move, label', words: ['CLEAR', 'DELETE', 'COPY', 'MOVE', 'LABEL', 'TO'],
-    syntax: ['CLEAR [PROGRAMMER | MANUAL] [ALL]', 'DELETE object', 'COPY object TO name | n [REPLACE]', 'MOVE object TO n [REPLACE]', 'LABEL object text', 'GROUP n LABEL text', 'LABEL text   (the selected group, or the open look)',
+    id: 'house', title: 'Clear, delete, copy, move, label', words: ['CLEAR', 'RESTORE', 'DISCARD', 'RESET', 'STATE', 'DELETE', 'COPY', 'MOVE', 'LABEL', 'TO'],
+    syntax: ['CLEAR [PROGRAMMER | MANUAL] [ALL]', 'RESTORE PROGRAMMER [ALL] | DISCARD PROGRAMMER [ALL]   (parked at start)', 'RESET STATE   (Setup PIN; asks first)', 'DELETE object', 'COPY object TO name | n [REPLACE]', 'MOVE object TO n [REPLACE]', 'LABEL object text', 'GROUP n LABEL text', 'LABEL text   (the selected group, or the open look)',
       'DELETE CHANNEL ref   (from the open look or overlay, not patch)', 'LOOK or OVERLAY ref CHANNEL id AT level | REMOVE'],
-    examples: [['CLEAR', 'clear the layer you are typing into, this space'], ['CLEAR MANUAL', 'drop MANUAL'], ['CLEAR PROGRAMMER ALL', 'empty the programmer in every space'], ['COPY LOOK day TO day2', 'copy a look'], ['C CP200 TO 210', 'copy CP 200 to CP 210'],
+    examples: [['CLEAR', 'clear the layer you are typing into, this space'], ['CLEAR MANUAL', 'drop MANUAL'], ['CLEAR PROGRAMMER ALL', 'empty the programmer in every space'], ['RESTORE PROGRAMMER ALL', 'parked programmer back on, every space'], ['DISCARD PROGRAMMER ALL', 'drop the parked programmer'], ['RESET STATE', 'all spaces to home; old state copied to <show>.state-history'], ['COPY LOOK day TO day2', 'copy a look'], ['C CP200 TO 210', 'copy CP 200 to CP 210'],
       ['MV CP200 TO 205', 'renumber CP 200 as CP 205'], ['MOVE G5 TO 6 REPLACE', 'renumber, overwriting group 6'], ['LABEL LOOK day Day interview', 'rename it'],
       ['GROUP 999 LABEL Test groups', 'name group 999'], ['G999 L Test groups', 'the same, Eos keypad style (L = LABEL)']],
     notes: 'LOOK, OVERLAY and FX accept a name or number; numbers are scoped to one kind and space. Quote a name with spaces. The LABEL text is the rest of the line, as typed. MOVE keeps the item ID; a taken number needs REPLACE.',

@@ -156,6 +156,7 @@ export async function startLookServer(opts = {}) {
     if (!histNameCache.has(f)) { const d = readJson(path.join(histDir, f)); histNameCache.set(f, d && typeof d.name === 'string' ? d.name : null); }
     return histNameCache.get(f);
   };
+  const stateHistDir = `${base}.state-history`;
   // Show chip: vN is the revision at the last SAVE. Edits since then are pending, shown as +N (amber text).
   const revPath = `${base}.rev.json`;
   const loadedRev = readJson(revPath);
@@ -276,6 +277,17 @@ export async function startLookServer(opts = {}) {
   let saveInfo = { at: (() => { try { return fs.statSync(showPath).mtime.toISOString(); } catch { return null; } })(), ok: true, message: null, ...revFields() };
   const engine = new LookEngine(loaded.show, {
     doc: loaded.doc,
+    // RESET STATE: the state as it was goes to <show>.state-history/ first (newest 20 kept); no copy, no reset.
+    onReset: st => {
+      try {
+        fs.mkdirSync(stateHistDir, { recursive: true });
+        const file = `${new Date().toISOString().replace(/[:.]/g, '-')}__reset.state.json`;
+        writeJsonAtomic(path.join(stateHistDir, file), st);
+        const old = fs.readdirSync(stateHistDir).filter(f => f.endsWith('.state.json')).sort().reverse().slice(20);
+        for (const f of old) { try { fs.unlinkSync(path.join(stateHistDir, f)); } catch {} }
+        return { ok: true, file };
+      } catch (e) { return { ok: false, message: `STATE NOT RESET: COPY FAILED (${e.code || e.message})` }; }
+    },
     logContext: () => requestWho.getStore(),
     onLog: e => {
       triggerLog?.write(e);
@@ -297,7 +309,10 @@ export async function startLookServer(opts = {}) {
   const saved = readJson(stateFile);
   const resumed = !!(saved && engine.loadState(saved));
   if (resumed) log(`Resumed state from ${stateFile}`);
-  engine._log({ at: engine.now(), input: 'SYSTEM', by: 'system', cmd: null, ok: true, message: `QLX ${VERSION} STARTED${resumed ? ' · STATE RESUMED' : ''}` });
+  // A programmer that came back with the saved state waits parked, off stage (RESTORE / DISCARD PROGRAMMER).
+  const parkedAtStart = resumed ? engine.parkProgrammer() : 0;
+  if (parkedAtStart) log(`Programmer parked: ${parkedAtStart} fixtures (RESTORE PROGRAMMER ALL or DISCARD PROGRAMMER ALL)`);
+  engine._log({ at: engine.now(), input: 'SYSTEM', by: 'system', cmd: null, ok: true, message: `QLX ${VERSION} STARTED${resumed ? ' · STATE RESUMED' : ''}${parkedAtStart ? ` · PROGRAMMER PARKED ${parkedAtStart}` : ''}` });
   let savedSeq = engine.runtime.seq;
   const saveState = () => { if (engine.runtime.seq !== savedSeq) { savedSeq = engine.runtime.seq; try { writeJsonAtomic(stateFile, engine.state()); } catch (e) { warn(`state: ${e.message}`); } } };
 
@@ -575,7 +590,8 @@ export async function startLookServer(opts = {}) {
     const bar = barFor(`${by}:${mode}`, by);
     bar.setMode(mode);
     if (space) { if (!engine.show.spaces[space]) return { ok: false, message: `NO SPACE ${String(space).toUpperCase()}` }; bar.space = space; }
-    return runLine(bar, line);
+    // Set up in advance on the box that sends it: no question over 50 channels (nobody there to answer).
+    return runLine(bar, line, { confirmed: true });
   };
 
   // ---- inputs ----
@@ -907,7 +923,8 @@ export async function startLookServer(opts = {}) {
         engine._log({ at: engine.now(), input, by, cmd: null, ok: r.ok, message: `HAND OVER · ${r.message}` });
         return { ...r, pair: pairStatus() };
       }
-      if (key.do === 'line') return runLine(barFor(`deck:${d.id}`, by), key.line);
+      // A saved deck key is set up in advance: no question over 50 channels.
+      if (key.do === 'line') return runLine(barFor(`deck:${d.id}`, by), key.line, { confirmed: true });
       const cmd = keyCommand(engine.show, engine.status(), key);
       if (!cmd) return { ok: false, message: 'NOTHING TO DO' };
       const echo = safePrint(cmd, { mode: 'run', space: q.get('space') });
@@ -1016,10 +1033,10 @@ export async function startLookServer(opts = {}) {
       }
       if (b.clear === 'selection') bar.clearSelection();
       if (b.clear === 'open') bar.setOpen(null);
-      if (b.answer != null) return { ...bar.answer(+b.answer), bar: bar.bar(), mode: bar.mode };
+      if (b.answer != null) return { ...bar.answer(+b.answer, { setup: isSetup(req) }), bar: bar.bar(), mode: bar.mode };
       if (b.line == null) return { ok: true, bar: bar.bar(), mode: bar.mode, history: bar.history.slice(0, 20) };
       const expectedOpen = b.expectedShow !== undefined && b.expectedShow !== showSeq ? null : b.expectedOpen;
-      return runLine(bar, String(b.line).slice(0, 500), { expectedOpen, expectedItem: b.expectedItem });
+      return runLine(bar, String(b.line).slice(0, 500), { expectedOpen, expectedItem: b.expectedItem, setup: isSetup(req) });
     },
     // ---- show files: export, history, restore, import ----
     // What a palette holds, fixture by fixture (PALETTES > preset detail). Edits go back as { op: 'palvalue' }.

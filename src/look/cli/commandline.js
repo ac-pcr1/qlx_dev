@@ -8,11 +8,17 @@
 //   - Enter on an empty line recalls the last line; it never runs it.
 //   - A question (REPLACE LOOK 2SHOT?, UPDATE PALETTE ... / THIS LOOK ONLY?) comes back with the lines that answer
 //     it; typing one of them, or answer(n), runs it. A line ending in ! takes the first answer without asking.
+//   - A level line that touches more than 50 fixtures asks first (AC, Dec 13). Once answered, the same selection
+//     takes further level lines (the wheel, the arrow keys) without asking for BIG_OK_MS after the last one.
+//     enter(line, { confirmed: true }) skips the question: saved deck keys and RossTalk / OSC lines.
 import { parse } from './parse.js';
 import { printCommand, printTargets, objectText, selectionText } from './print.js';
 import { compactFixtureTargets, expandTargets } from '../targets.js';
 import { programmerOnStage } from '../resolve.js';
 import { SECTION } from '../commands.js';
+
+const BIG_OK_MS = 30_000;
+const bigKey = cmd => (cmd.op === 'set' ? JSON.stringify([cmd.layer, cmd.targets]) : null);
 
 export class CommandLine {
   // engine: a LookEngine.
@@ -27,6 +33,7 @@ export class CommandLine {
     this.openRevision = 0;
     this.history = [];
     this.pending = null;
+    this.bigOk = null;   // { key, at }: the selection a big level line was confirmed for
   }
 
   ctx() { return { space: this.space, mode: this.mode, selection: this.selection, open: this.open }; }
@@ -57,11 +64,13 @@ export class CommandLine {
   }
 
   // Run one line. Returns { ok, message, echo, ask?, recall?, help? }.
-  enter(line, { expectedOpen, expectedItem } = {}) {
+  // setup: the request comes from an unlocked Setup session (RESET STATE). confirmed: see the rules above.
+  enter(line, { expectedOpen, expectedItem, setup = false, confirmed = false } = {}) {
+    const extra = { setup, confirmed };
     const text = String(line ?? '').trim();
     if (!text) return { ok: true, recall: this.history[0] ?? '' };
     const batchAnswer = this.pending?.answers.find(a => a.cmd.op === 'lookchannels' && a.line.toUpperCase() === text.toUpperCase());
-    if (batchAnswer) { this.pending = null; return this._answer(batchAnswer); }
+    if (batchAnswer) { this.pending = null; return this._answer(batchAnswer, extra); }
     const show = this.engine.show;
     const p = parse(line, this.ctx(), show);
     if (!p.ok) return { ok: false, message: p.message, echo: p.echo, incomplete: p.incomplete, at: p.at };
@@ -73,13 +82,13 @@ export class CommandLine {
     if (this.pending) {
       const hit = this.pending.answers.find(a => a.line === p.echo);
       this.pending = null;
-      if (hit) return this._answer(hit);
+      if (hit) return this._answer(hit, extra);
     }
     if (p.selection) this.selection = p.selection;
     if (p.open) { if (p.space) this.space = p.space; this.setOpen(p.open); }
     else if (p.space && !p.commands.length) this.space = p.space;
     if (!p.commands.length) { this._remember(p.echo); return { ok: true, echo: p.echo, message: p.echo, ...(p.open ? { opened: p.open } : {}) }; }
-    return this._run(p.commands, p.echo, p.force, p.contextualDelete);
+    return this._run(p.commands, p.echo, p.force, p.contextualDelete, extra);
   }
 
   _libraryContext({ kind, id, space }, { expectedOpen, showMatches }) {
@@ -127,11 +136,11 @@ export class CommandLine {
     return this._run([cmd], printCommand(this.engine.show, cmd, this.ctx()), false, true);
   }
 
-  answer(n) {
+  answer(n, extra = {}) {
     const a = this.pending?.answers[n];
     this.pending = null;
     if (!a) return { ok: false, message: 'NO QUESTION' };
-    return this._answer(a);
+    return this._answer(a, extra);
   }
 
   _staleChannel() {
@@ -139,12 +148,12 @@ export class CommandLine {
     return { ok: false, message: 'CHANNEL EDIT TARGET CHANGED · REVIEW AND RE-ENTER' };
   }
 
-  _answer(a) {
+  _answer(a, extra = {}) {
     if ((a.cmd.op === 'lookchannel' || a.cmd.op === 'lookchannels')
       && (a.doc !== this.engine.doc || (a.openRevision != null && a.openRevision !== this.openRevision))) {
       return this._staleChannel();
     }
-    return this._run([a.cmd], a.line);
+    return this._run([a.cmd], a.line, false, false, extra);
   }
 
   clearSelection() { this.selection = []; }
@@ -156,16 +165,22 @@ export class CommandLine {
   }
 
   // force (a line ending in !): a question is answered with its first choice (REPLACE, PALETTE) and the line goes on.
-  _run(cmds, echo, force = false, guardOpen = false) {
+  _run(cmds, echo, force = false, guardOpen = false, { setup = false, confirmed = false } = {}) {
     let r = { ok: true };
     const answered = [];
-    for (const cmd of cmds) {
-      r = this.engine.exec(cmd, { input: `CLI "${echo}"`, by: this.by });
+    const now = this.engine.now();
+    for (let cmd of cmds) {
+      const key = bigKey(cmd);
+      if (confirmed && (cmd.op === 'set' || cmd.op === 'parked')) cmd = { ...cmd, confirmBig: true };
+      else if (key && this.bigOk?.key === key && now - this.bigOk.at < BIG_OK_MS) cmd = { ...cmd, confirmBig: true };
+      r = this.engine.exec(cmd, { input: `CLI "${echo}"`, by: this.by, setup });
       for (let n = 0; force && r.ask && n < 3; n++) {
         const pick = r.ask.options[0];
         answered.push(pick.label);
-        r = this.engine.exec(pick.cmd, { input: `CLI "${echo}" (${pick.label})`, by: this.by });
+        cmd = pick.cmd;
+        r = this.engine.exec(pick.cmd, { input: `CLI "${echo}" (${pick.label})`, by: this.by, setup });
       }
+      if (r.ok && cmd.confirmBig && bigKey(cmd)) this.bigOk = { key: bigKey(cmd), at: now };
       if (!r.ok) break;
     }
     if (answered.length && r.ok) r = { ...r, message: `${r.message || 'OK'} (! ${answered.join(', ')})` };
