@@ -139,6 +139,7 @@ export function printCommand(show, cmd, ctx = {}) {
     case 'undo': return 'UNDO';
     case 'redo': return 'REDO';
     case 'label': return `LABEL ${objectText(show, cmd.kind, cmd.id)} ${cmd.name}`;
+    case 'convert': return `${objectText(show, cmd.kind, cmd.id)} AS ${String(cmd.to).toUpperCase()}`;
     // Setup edits (CONFIG, TRIGGERS, PATCH, KIOSKS pages): what changed, not the command's JSON.
     case 'place': { const n = Object.keys(cmd.positions || {}).length; return `PLACE ${n} FIXTURE${n === 1 ? '' : 'S'}`; }
     case 'recipe': return `${cmd.recipe === null ? 'DELETE' : 'SAVE'} RECIPE ${cmd.id}`;

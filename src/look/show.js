@@ -25,6 +25,9 @@
 //                             runs by command, deck key, Companion, RossTalk, closures and triggers) } },
 //     "overlays": { "<id>": { "name", "space", "set", "priority": 0, "merge": "ltp"|"htp", "in": 0.5, "out": 1,
 //                             "exclusive": "<name>", "hit": { "hold": 2, "retrigger": "restart"|"ignore"|"stack" } } },
+//   (LOOK n AS OVERLAY / OVERLAY n AS LOOK, program.js convert: fields only the other type has wait on the object as
+//    "asLook": { timing, archived } on an overlay or "asOverlay": { priority, merge, in, out, exclusive, hit } on a
+//    look, and come back on the move back. Neither is read here.)
 //     "fx":       { "<id>": { "name", "space", "type": "wave"|"chase"|"random", "targets": [...], ... see fx.js } },
 //     "effectsBus": { "recipes": { "<id>": { "name", "space", "kind": "pulse"|"wash"|"chase", ... fx.js fields } } },
 //     "triggers": { "gpi": { "1": <command> }, "rosstalk": { "<exact text>": <command> }, "closures": { "3": <command> } } }

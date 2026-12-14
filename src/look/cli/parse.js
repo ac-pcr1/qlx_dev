@@ -24,6 +24,7 @@
 //   house     := CLEAR [MANUAL | PROGRAMMER] | DELETE object | DELETE CHANNEL ref | COPY object TO name | LABEL object text | HELP [topic]
 //              | HOME (PROFILE type | FIX id) param (value | DEFAULT)      the home palette's setpoints
 //   field     := LOOK: TIME t | DELAY t | TAG word... | ARCHIVE | UNARCHIVE | LABEL text (last)
+//   convert   := LOOK n AS OVERLAY | OVERLAY n AS LOOK
 //                OVERLAY: PRIORITY n | LTP | HTP | IN t | OUT t | EXCLUSIVE [name] | HIT [hold]
 //                         | RETRIGGER RESTART|IGNORE|STACK | LABEL text (last)
 //                FX: WAVE | CHASE | RANDOM | PARAM p | SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW | LOW n | HIGH n | SIZE n
@@ -629,6 +630,15 @@ export function parse(line, ctx, show) {
         done();
         return out([{ op: 'lookchannel', kind: o.kind, id: o.id, space: sp, fixture, level: value }]);
       }
+      // LOOK n AS OVERLAY / OVERLAY n AS LOOK: the same object, the other type (AC, Dec 13).
+      if (w !== 'FX' && pw() === 'AS') {
+        next();
+        const to = pw();
+        if (to !== 'LOOK' && to !== 'OVERLAY') fail('AS LOOK OR AS OVERLAY');
+        next(); done();
+        if (to.toLowerCase() === o.kind) fail(`ALREADY ${to === 'LOOK' ? 'A LOOK' : 'AN OVERLAY'}`);
+        return out([{ op: 'convert', kind: o.kind, id: o.id, to: to.toLowerCase() }]);
+      }
       const set = fields(o.kind);
       return out([{ op: 'fields', kind: o.kind, id: o.id, set }]);
     }
@@ -932,7 +942,7 @@ let KNOWN = null;
 const known = () => (KNOWN ||= new Set([...KEYWORDS, ...Object.keys(ALIAS), ...PARAM_WORDS, 'INTENSITY', ...FX_TYPE_WORDS].map(s => s.toUpperCase())));
 const KEYWORDS = ['CH', 'GROUP', 'FIX', 'THRU', 'AT', 'FULL', 'OUT', 'TIME', 'XY', 'CP', 'IP', 'PR', 'PALETTE', 'RECORD', 'UPDATE', 'REPLACE', 'STAGE', 'ONLY',
   'LOOK', 'OVERLAY', 'FX', 'TAKE', 'BACK', 'RELEASE', 'ALL', 'SAFE', 'GM', 'FXGM', 'BUS', 'KILL', 'BLACKOUT', 'ONAIR', 'OFF', 'CLEAR', 'DELETE', 'COPY', 'MOVE', 'UNDO', 'REDO', 'TO', 'LABEL',
-  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
+  'RATE', 'BPM', 'PERIOD', 'RESET', 'SPACE', 'PROGRAMMER', 'MANUAL', 'HELP', 'DELAY', 'TAG', 'ARCHIVE', 'UNARCHIVE', 'AS', 'PRIORITY', 'LTP', 'HTP', 'IN', 'EXCLUSIVE', 'HIT',
   'RETRIGGER', 'RESTART', 'IGNORE', 'STACK', 'WAVE', 'CHASE', 'RANDOM', 'PARAM', 'SHAPE', 'SINE', 'TRIANGLE', 'SQUARE', 'RAMP', 'SAW', 'LOW', 'HIGH',
   'SIZE', 'SPREAD', 'ORDER', 'FORWARD', 'REVERSE', 'DIRECTION', 'BOUNCE', 'FADE', 'SMOOTH', 'SEED', 'DURATION', 'LOOP', 'ONTAKE', 'STOP', 'KEEP',
   'STEPS', 'INTENSITY', 'HOME', 'PROFILE', 'DEFAULT', 'TALENT', 'NONE', ...PARAM_WORDS];
