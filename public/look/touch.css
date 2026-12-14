@@ -74,6 +74,7 @@
     grid-template-rows:40px 42px;grid-template-areas:"left . status . actions" "nav nav nav nav nav"}
   body:not(.phone) #chrome #top #nav{height:42px;margin:0}
   body:not(.phone) #chrome #top .showchip{max-width:23vw}
+  body:not(.phone) #chrome #top .tb-left>.lvl:last-child{display:none}   /* tabs drop to row 2: no chevron pointing at nothing */
   body:not(.phone):has(#chrome #top) #page{height:calc(100% - 82px - var(--state-h, 0px) - 86px - var(--kb,0px))}
   .gsplit,.prog2,.showpage,.kioskpage,.deckpage,.dlower{grid-template-columns:1fr}
   .gpick,.pside,.kleft{position:static;max-height:none}
@@ -125,8 +126,9 @@ body.phone-edit #liblist td.acts{padding-inline:3px}
 .ph .phnote{font:11px var(--mono);color:var(--mut);text-align:center}
 /* Phone chrome (AC, Dec 13): RUN only. No mode switch, page tabs, SAVE or VIEWS on a phone. */
 body.phone #chrome #top .modes,body.phone #chrome #top #nav.view-links,body.phone #chrome #top #savebtn,
-body.phone #chrome #top #viewsbtn,body.phone #chrome #top #decksel{display:none}
-body.phone #chrome #top .showchip{flex:1 1 auto;min-width:0;max-width:none}
+body.phone #chrome #top #viewsbtn,body.phone #chrome #top #decksel,body.phone #chrome #top .lvl,body.phone #chrome #top .scopes{display:none}
+body.phone #statebar .showchip{flex:0 1 auto;min-width:0;max-width:45vw}
+body.phone #statebar .showchip b{overflow:hidden;text-overflow:ellipsis}
 /* STATUS / CONTROL tabs */
 .ph .phtabs{display:grid;grid-template-columns:1fr 1fr;gap:0;flex:none}
 .ph .phtabs button{min-height:44px;font:700 13px var(--mono);letter-spacing:.08em}

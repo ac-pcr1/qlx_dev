@@ -1399,11 +1399,10 @@
             h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
             h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETTINGS']].map(([id, l]) =>
               h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
-            h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
-              h('b', {}, Q.show.name.toUpperCase()),
-              h('span', { class: 'ver', id: 'showver' }, 'v1'),
-              h('span', { class: 'pend', id: 'showpend' })),
-            scopeSwitch()),
+            // MODE › SCOPE › TAB (AC, Dec 14): each level steps down in weight (filled, outlined, text) and a chevron
+            // leads into the next, so SHOW / SYSTEM / USER read as the parent of their tabs. RUN and EDIT: MODE › TAB.
+            Q.mode === 'setup' ? [h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›'), scopeSwitch()] : null,
+            nav.length ? h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›') : null),
           h('nav', { id: 'nav', class: 'view-links', 'aria-label': `${modeLabel[Q.mode]} pages` },
             nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) }, l))),
           // Centre: status only; never shrinks. #topbanner is the slot for the LIVE / STANDBY / OUTPUT OFF banner.
@@ -1420,8 +1419,15 @@
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'morebtn', hidden: topFit !== 'fold', 'aria-haspopup': 'menu', title: 'Diagnostics, Save, Viewer, Views and Tools', onclick: e => openMoreMenu(e.currentTarget) }, 'MENU ▾')))),
-      h('div', { id: 'statebar', role: 'status', 'aria-live': 'polite', 'data-state': 'off', title: 'SETUP > PAIR',
-        onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }),
+      // Status bar (AC, Dec 14): show name and version on the left (tap: SAVE and HISTORY), output detail in the
+      // middle (tap: SETUP > PAIR), LIVE / STANDBY / OUTPUT OFF on the right.
+      h('div', { id: 'statebar', 'data-state': 'off' },
+        h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
+          h('b', {}, Q.show.name.toUpperCase()),
+          h('span', { class: 'ver', id: 'showver' }, 'v1'),
+          h('span', { class: 'pend', id: 'showpend' })),
+        h('div', { id: 'sbinfo', class: 'sb-info', role: 'status', 'aria-live': 'polite', title: 'SETUP > PAIR', onclick: toPair }),
+        h('button', { id: 'sbstate', class: 'sb-state', title: 'SETUP > PAIR', onclick: toPair }, 'OUTPUT —')),
       h('div', { id: 'page' }),
       ...(Q.phone ? [] : [cmdBar()]),
       compactFeedback());
@@ -1431,10 +1437,11 @@
   // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.
   // LIVE / STANDBY / OUTPUT OFF, which copy is primary and secondary (or the console that backs QLX up), the sACN
   // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: SETUP > PAIR.
+  const toPair = async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); };
   function renderStateBar() {
-    const el = $('#statebar'); if (!el) return;
+    const el = $('#statebar'), info = $('#sbinfo'), badge = $('#sbstate'); if (!el || !info || !badge) return;
     const o = Q.state?.output;
-    if (!o) { el.dataset.state = 'off'; el.replaceChildren(h('b', { class: 'sb-state' }, 'OUTPUT —')); return; }
+    if (!o) { el.dataset.state = 'off'; delete el.dataset.key; info.replaceChildren(); badge.textContent = 'OUTPUT —'; return; }
     const host = u => (u ? ` ${u}` : '');
     let who;
     if (o.paired) {
@@ -1453,9 +1460,9 @@
     el.dataset.state = o.state;
     const ctl = o.control && o.control.kind !== 'none' ? h('span', { class: 'sb-ctl' + (o.control.kind === 'self' || (o.control.kind === 'peer' && o.role === 'follower') ? '' : ' sb-bad') }, `RIG ${o.control.text}`) : null;
     const warn = (o.warnings || []).filter(w => !w.startsWith('RIG:'));
-    el.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
-    Q.put(el,
-      h('b', { class: 'sb-state' }, o.label),
+    info.title = badge.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
+    badge.textContent = o.label;
+    Q.put(info,
       o.reason && o.state !== 'live' ? h('span', { class: 'sb-reason' }, o.reason) : null,
       ...who.filter(Boolean),
       h('span', { class: 'sb-pri' }, `sACN ${o.priority ?? '—'}${o.artnet ? ' + ART-NET' : ''}`),
