@@ -46,6 +46,7 @@ async function server() {
   const raw = async (method, p, body, headers = {}) => (await fetch(base + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined })).json();
   const key = (await raw('POST', '/api/setup/unlock', { pin: '2468' })).key;
   const Q = { h, pages: {}, addPage(id, d) { this.pages[id] = d; }, state: null, setupOk: true, toast: () => {}, feedback: () => {},
+    contextMenu: () => ({}),  // context-menu.js (PR 75) is not loaded in this fake DOM
     call: (m, p, b) => raw(m, p, b, { 'x-qlx-setup': key }), confirm: async () => true, prompt: async () => null, render: () => {}, loadDoc: async () => raw('GET', '/api/show'),
     send: async c => raw('POST', '/api/command', { cmds: [c] }, { 'x-qlx-setup': key }) };
   return { s, Q, raw };
