@@ -20,7 +20,7 @@
 <div class="st" id="st"></div>
 <script>
 // QLX status page: what a supervisor or engineer checks at a glance. Read only, no PIN, no controls.
-// Spaces (look, on air, SAFE, GM, overlays, FX, programmer and MANUAL), sACN output, inputs (RossTalk, closures,
+// Spaces (look, on air, SAFE, GM, overlays, FX, programmer and MANUAL), the pair (SETUP > PAIR), sACN output, inputs (RossTalk, closures,
 // OSC), TSL tally, show warnings and the latest trigger log.
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -48,8 +48,15 @@ async function tick() {
     const inp = (label, x) => (x ? `<tr><td>${label}</td><td>${x.port}</td><td class="${x.listening ? 'ok' : 'bad'}">${x.listening ? 'LISTENING' : 'NOT LISTENING'}</td><td>last ${ago(x.last)}${x.lastText ? ' · ' + esc(x.lastText) : ''}${x.clients != null ? ` · ${x.clients} client(s)` : ''}${x.error ? ` <span class="bad">${esc(x.error)}</span>` : ''}</td></tr>` : `<tr><td>${label}</td><td colspan="3" class="dim">off</td></tr>`);
     const tsl = hl.tsl?.disabled ? '<span class="dim">TSL off (--no-tsl)</span>'
       : Object.values(hl.tsl?.destinations || {}).map(d => `<div class="${d.ok ? 'ok' : 'bad'}">${esc(U(d.space || ''))} ${d.ok ? 'sending · ' + esc(d.text) : esc(d.error)}</div>`).join('') || '<span class="dim">No space has a TSL target</span>';
+    const P = look.state.pair || {};
+    const pair = !P.paired ? '<span class="dim">NOT PAIRED (SETUP &gt; PAIR)</span>'
+      : `<div class="${P.peer?.ok ? 'ok' : 'bad'}">${esc(P.node)} ${esc(U(P.role))} · ${esc(P.peer?.node || 'PEER')} ${P.peer?.ok ? 'OK' : 'DOWN'}</div>
+        <div>LEADER ${esc(P.leader || '—')} · TERM ${P.term ?? 0} · TAKEOVERS ${P.takeovers ?? 0}${P.pending ? ` · <span class="warn">${P.pending} PENDING</span>` : ''}</div>
+        <div class="dim">PEER ${esc(P.peerUrl)} · ${P.peer?.ok ? `RTT ${P.peer.rttMs ?? '?'} ms` : `LAST OK ${P.peer?.lastOkMsAgo == null ? 'NEVER' : Math.round(P.peer.lastOkMsAgo / 1000) + ' s AGO'}`} · FAILOVER ${P.failoverMs} ms</div>
+        ${P.peer?.error ? `<div class="bad">${esc(P.peer.error)}</div>` : ''}${P.copyError ? `<div class="bad">SHOW COPY: ${esc(P.copyError)}</div>` : ''}`;
     $('#st').innerHTML = `
       <div class="panel wide"><h2>SPACES</h2><table class="t"><tr><th>SPACE</th><th>LOOK</th><th>AIR</th><th>SAFE</th><th>GM</th><th>OVERLAYS</th><th>FX</th><th>PROGRAMMER / MANUAL</th></tr>${spaces}</table></div>
+      <div class="panel"><h2>PAIR</h2>${pair}</div>
       <div class="panel"><h2>SACN OUTPUT</h2>${sacn}</div>
       <div class="panel"><h2>INPUTS</h2><table class="t">${inp('ROSSTALK', hl.rosstalk)}${inp('CLOSURES', hl.closures)}${inp('OSC', hl.osc)}</table><div class="dim" style="margin-top:6px">${hl.clients} panel(s) connected · up since ${new Date(hl.started).toLocaleString()}</div></div>
       <div class="panel"><h2>TSL TALLY</h2>${tsl}</div>

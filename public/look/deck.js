@@ -177,10 +177,10 @@
         let inspector = h('div', { class: 'dim m' }, 'SELECT A KEY');
         if (sKey != null) {
           const act = h('select', { onchange: e => { const v = e.target.value; setKey(v ? { do: v, ...(key?.label ? { label: key.label } : {}), ...(key?.color ? { color: key.color } : {}),
-            ...(['look', 'overlay', 'fx'].includes(v) ? { id: objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[v])[0]?.[0] } : v === 'page' ? { page: 0 } : v === 'line' ? { line: '' } : { space: keySpaceOr(key) }) } : null); } },
+            ...(['look', 'overlay', 'fx'].includes(v) ? { id: objs({ look: 'looks', overlay: 'overlays', fx: 'fx' }[v])[0]?.[0] } : v === 'page' ? { page: 0 } : v === 'line' ? { line: '' } : L.PAIR_KEYS.has(v) ? {} : { space: keySpaceOr(key) }) } : null); } },
             h('option', { value: '' }, 'EMPTY'), Object.entries(L.ACTIONS).map(([v, l]) => h('option', { value: v, selected: key?.do === v }, l)));
           const keySpaceOr = k => (k && L.keySpace(show, k)) || Q.space || spaces[0]?.[0];
-          const what = !key ? null
+          const what = !key || L.PAIR_KEYS.has(key.do) ? null
             : ['look', 'overlay', 'fx'].includes(key.do) ? h('select', { onchange: e => {
               key.id = e.target.value; draftChange(`KEY ${sKey + 1} · ${key.do} ${Q.name(key.do, key.id)}`);
             } },
@@ -263,11 +263,17 @@
           h('div', { class: 'toolbar' }, h('span', { class: 'ttl' }, `DECK · ${U(d.name || sDeck)}`), h('span', { class: 'count' + (dirty ? ' warn' : '') }, dirty ? 'UNSAVED CHANGES' : 'ALL CHANGES SAVED'), h('span', { class: 'tbsp' }),
             h('a', { class: 'btn', href: `/api/deck/companion?deck=${encodeURIComponent(sDeck)}`, title: 'Per key: the GET Companion sends and the variable that lights it (as saved)' }, 'COMPANION MAP'),
             h('a', { class: 'btn', href: `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}`, title: 'Companion 5.x page import file for this page (as saved). Import > page; connection "qlx", Base URL = this controller' }, 'EXPORT COMPANION'),
-            h('a', { class: 'btn', href: `/api/deck/companion-export-all?deck=${encodeURIComponent(sDeck)}`, title: 'Companion 5.x import file: every page of this deck (as saved), tally trigger, custom variables. Full Import with Buttons ticked replaces all Companion pages; Buttons tab imports page by page' }, 'EXPORT COMPANION · ALL PAGES'),
+            h('a', { class: 'btn', href: `/api/deck/companion-export-all?deck=${encodeURIComponent(sDeck)}`, title: 'Companion 5.x import file: every page of this deck (as saved), tally trigger, custom variables. Full Import with Buttons ticked replaces all Companion pages; Buttons tab imports page by page'
+              + (Q.state?.pair?.paired ? '. PAIRED: keys follow the leading copy (A and B), tally trigger required' : '') }, 'EXPORT COMPANION · ALL PAGES'),
             Q.more(d.name || sDeck, [{ label: 'COMPANION TALLY TRIGGER', run: () => { location.href = '/api/deck/companion-poll'; } },
               { label: 'EXPORT COMPANION · WITH KEY HEADER', run: () => { location.href = `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}&key=1`; } },
               { label: 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', run: () => deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&key=1`, 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', guard, did) },
               { label: 'COMPANION TALLY TRIGGER · WITH KEY HEADER', run: () => { location.href = '/api/deck/companion-poll?key=1'; } },
+              // Paired (SETUP > PAIR): the files above reach both copies; these reach this copy only.
+              ...(Q.state?.pair?.paired ? [
+                { label: 'EXPORT COMPANION · ALL PAGES · THIS COPY ONLY', run: () => deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&pair=0`, 'EXPORT COMPANION · ALL PAGES · THIS COPY ONLY', guard, did) },
+                { label: 'COMPANION TALLY TRIGGER · THIS COPY ONLY', run: () => { location.href = '/api/deck/companion-poll?pair=0'; } },
+              ] : []),
               { label: 'DELETE DECK…', danger: true, run: async () => {
               if (!await Q.confirm(`Delete deck ${U(d.name || sDeck)}? Companion keys pointing at it stop working.`, 'DELETE', true)) return;
               const r = await save(sDeck, null, `DECK ${U(sDeck)}`); if (r.ok) { delete drafts[sDeck]; sDeck = null; Q.doc = null; redraw(); }

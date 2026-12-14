@@ -211,3 +211,32 @@ export class LookPair {
 
   close() { for (const t of this.timers) clearInterval(t); this.timers = []; }
 }
+
+// The pair as one line (top bar, Companion PAIR key, status page): 'A LEAD · B OK', 'B FOLLOW · A DOWN', 'NO PAIR'.
+export function pairText(st) {
+  if (!st?.paired) return 'NO PAIR';
+  const role = { leader: 'LEAD', follower: 'FOLLOW', syncing: 'SYNC' }[st.role] || '—';
+  const other = st.peer?.node || (st.node === 'A' ? 'B' : 'A');
+  return `${st.node} ${role} · ${other} ${st.peer?.ok ? 'OK' : 'DOWN'}`;
+}
+
+// The pair's entries in /api/companion. pair_lead says this copy runs commands itself (leading, or not paired);
+// pair_n counts this copy's answers, so Companion can tell a fresh answer from a stale one.
+export function companionPairVars(st, n = 0, armed = false) {
+  const paired = !!st?.paired;
+  return {
+    pair_n: n,
+    pair_on: paired ? 1 : 0,
+    pair_node: st?.node || '',
+    pair_role: paired ? st.role || '' : 'single',
+    pair_lead: !paired || st.role === 'leader' ? 1 : 0,
+    pair_leader: paired ? st.leader || '' : st?.node || '',
+    pair_peer_ok: paired && st.peer?.ok ? 1 : 0,
+    pair_term: paired ? st.term ?? 0 : 0,
+    pair_armed: armed ? 1 : 0,
+    pair_text: pairText(st),
+  };
+}
+
+// HAND OVER from a deck key: the first press arms it, a second within armMs hands over.
+export const HANDOVER_ARM_MS = 3000;
