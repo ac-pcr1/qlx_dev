@@ -2,8 +2,21 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
-## Unreleased
+## 0.6.0 (2026-12-14)
 - SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
+- Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
+  this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
+  TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.
+- RUN holds ways to operate the show and opens on PLAYBACK. STAGE is one page: RUN > STAGE is a read-only LIVE
+  monitor, EDIT > STAGE is hands-on (EDITING); tile text readable; PLACE on the CLI.
+- Looks: ARCHIVED (no PLAYBACK button, still callable by command, deck, Companion, triggers); AS OVERLAY / AS LOOK
+  switches a look's type in place, references follow.
+- Right-click, the menu key or a long press opens an object's menu across the panel. Every item is also a button
+  or a command.
+- Storage locations for SAVE AS and OPEN SHOW: folders and sync folders, S3, Google Drive, OneDrive, Dropbox, with
+  SETTINGS > SYSTEM > STORAGE (list, test, edit, connect, remove). docs/LOCATIONS.md.
+- Phone: RUN only, view-only STATUS with an optional CONTROL tab. Tablet: KEYPAD in the command bar.
+- SETTINGS > SHOW: ROOM EDITOR button (viewer add-on builds only).
 - Google Drive: a build can carry QLX's own sign-in client (`QLX_GDRIVE_CLIENT_ID` / `_SECRET` or
   `config/oauth-clients.json`, never in git), so ADD LOCATION > GOOGLE DRIVE is one CONNECT. Own client and service
   account fields are under ADVANCED. docs/LOCATIONS.md.
