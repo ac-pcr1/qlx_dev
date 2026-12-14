@@ -70,7 +70,7 @@
   const userRows = rows => rows.map(row => setrow(row.label, row.hint, control(row, userValue(row.key), v => setUser(row.key, v), false),
     Q.userPrefSet(row.key)
       ? h('button', { class: 'mini', title: `Follow the tablet default (${sayValue(row, Q.appSettings[row.key])})`, onclick: () => { Q.resetUserPref(row.key); Q.feedback(`${row.label} · FOLLOWS DEFAULT`); redraw(true); } }, 'USE DEFAULT')
-      : h('span', { class: 'tag dim', title: 'Follows the tablet default (SYSTEM > MACHINE)' }, 'DEFAULT')));
+      : h('span', { class: 'tag dim', title: 'Follows the tablet default (SYSTEM > SETUP)' }, 'DEFAULT')));
 
   function userPanel() {
     return h('div', { class: 'panel setpanel' },

@@ -10,7 +10,7 @@
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
 // EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
 // SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
-// DECKS) and SYSTEM (this machine: OUTPUTS, PAIR, LOCATIONS, MACHINE) are behind the shared Setup PIN; USER
+// DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, PAIR, LOCATIONS, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -312,7 +312,7 @@
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
     setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
-      ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'], ['paths', 'PATHS'],
+      ['machine', 'SETUP'], ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
   // SETUP is the one settings place (AC, Dec 13), in three scopes. SHOW: saved in the show file. SYSTEM: this
@@ -321,7 +321,8 @@
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
     ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
-    ['system', 'SYSTEM', ['outputs', 'pair', 'locations', 'machine', 'paths']],
+    // SYSTEM order (AC, Dec 14): SETUP (page id 'machine') first, the one-time config, then OUTPUTS, PAIR, LOCATIONS, PATHS.
+    ['system', 'SYSTEM', ['machine', 'outputs', 'pair', 'locations', 'paths']],
     ['user', 'USER', ['settings']],
   ];
   const scopeOf = id => Q.SETUP_SCOPES.find(([, , ids]) => ids.includes(id))?.[0] || null;
