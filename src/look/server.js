@@ -72,7 +72,8 @@ import { openTriggerLog, logCsv } from './log-file.js';
 import { storeFromEnv } from './store.js';
 import { Locations } from './locations.js';
 import { MOVABLE, checkNewPath, readPaths, sameMachine, hasDesktop, openFolder } from './paths.js';
-import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, pairText, companionPairVars, PAIR_DEFAULTS, PAIR_LIMITS, HANDOVER_ARM_MS } from './pair.js';
+import { LookPair, pairConfig, pairEdit, peerUrl, keyMatches, helloPeer, newPairKey, pairText, companionPairVars, pointsAtSelf, PAIR_DEFAULTS, PAIR_LIMITS, HANDOVER_ARM_MS } from './pair.js';
+import { simulateFailover } from './failover-sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -454,6 +455,11 @@ export async function startLookServer(opts = {}) {
   // This running copy. The peer API answers with it, so a peer address that comes back to this copy is caught.
   const instanceId = crypto.randomUUID();
   let wire = null, pair = null;
+  // A pair file (or --peer) that points at this copy is not used: this copy runs alone and the top bar says why.
+  let pairIgnored = null, simBusy = false;
+  const PAIR_SELF = 'PAIR FILE POINTS AT THIS COPY · IGNORED';
+  // Filled in once the server listens (the port is part of "this copy").
+  let ownPort = opts.port ?? 8080;
   function fromWire(key, fn) { const prev = wire; wire = { key, n: 0 }; try { return fn(); } finally { wire = prev; } }
   engine.exec = (cmd, o = {}) => (pair ? pair.submit(cmd, o, wire ? `${wire.key}#${wire.n++}` : null) : rawExec(cmd, o));
   engine.replaceDoc = (doc, why = 'IMPORT', o) => (pair && !pair.leading
@@ -467,7 +473,9 @@ export async function startLookServer(opts = {}) {
   const pairFromCli = !!pairCli.peer;
   let pairCfg = pairConfig({ ...readJson(pairFile), ...pairCli });
   const sourceName = () => engine.show.output?.sourceName || 'QLX';
-  const pairStatus = () => (pair ? pair.status() : { paired: false, node: pairCfg.node, role: null, enabled: pairCfg.enabled });
+  const pairStatus = () => (pair ? pair.status() : { paired: false, node: pairCfg.node, role: null, enabled: pairCfg.enabled, ...(pairIgnored ? { ignored: pairIgnored } : {}) });
+  // Who this copy is, as the peer sees it on TEST (SETUP > PAIR shows both before it links).
+  const selfInfo = () => ({ host: os.hostname(), instance: instanceId, port: ownPort, show: engine.show.name, version: VERSION });
   const applyRole = () => {
     const role = pair?.role ?? null;
     if (out) { out.priorityOffset = role === 'follower' ? pairCfg.priorityOffset : 0; out.hold = role === 'syncing'; }
@@ -479,11 +487,21 @@ export async function startLookServer(opts = {}) {
     applyRole();
   };
   // startAs 'leader': pairing a copy that is running (keeps its output on; if the peer already leads, this copy yields).
+  const ignorePair = why => {
+    pairIgnored = PAIR_SELF;
+    stopPair();
+    warn(`Pair: ${pairCfg.peer} is this copy (${why}). Pair ignored; running alone. SETUP > PAIR to fix.`);
+    engine._log({ at: engine.now(), input: 'PAIR', by: 'pair', cmd: null, ok: false, message: PAIR_SELF });
+  };
   const startPair = startAs => {
     stopPair();
+    pairIgnored = null;
     if (!pairCfg.enabled || !pairCfg.peer || !pairCfg.key) return;
+    if (pointsAtSelf(pairCfg.peer, ownPort)) { ignorePair('own address and port'); return; }
     pair = new LookPair(pairCfg, {
       engine, rawExec, rawReplaceDoc, startAs, instance: instanceId,
+      // The peer answered with this copy's own id (a name or address that reaches this machine): not a peer.
+      onSelf: () => setImmediate(() => { if (pair) ignorePair('it answered with this copy\'s id'); }),
       tag: { get: () => docTag, adopt: t => { docTag = t; } },
       beforeCopy: doc => snapshot(doc, 'before pair copy'),
       onRole: (role, prev, reason) => { if (pair) applyRole(); if (prev) log(`Pair: ${pairCfg.node} ${prev} -> ${role} (${reason})`); },
@@ -508,7 +526,7 @@ export async function startLookServer(opts = {}) {
     const peer = paired ? peerUrl(q.get('peer')) || pairCfg.peer : null;
     return { base, key: q.get('key') === '1', build: `qlx ${VERSION}`, ...(paired ? { pair: pairCfg.node === 'B' ? { A: peer, B: base } : { A: base, B: peer } } : {}) };
   };
-  const pairView = (q, req) => ({ ok: true, ...pairStatus(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
+  const pairView = (q, req) => ({ ok: true, ...pairStatus(), self: selfInfo(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
     selfUrl: selfUrl(), output: outputState(), plan: plan(),
     config: { ...pairCfg, key: undefined, keySet: !!pairCfg.key, ...(q?.get?.('reveal') && isSetup(req) ? { key: pairCfg.key } : {}) } });
 
@@ -1571,6 +1589,7 @@ export async function startLookServer(opts = {}) {
       const r = pairEdit(pairCfg, b?.set);
       if (!r.ok) return r;
       // A peer address that reaches this copy would hold it in SYNC for good: refused.
+      if (r.cfg.enabled && r.cfg.peer && pointsAtSelf(r.cfg.peer, ownPort)) return { ok: false, message: 'PEER IS THIS COPY' };
       if (r.cfg.enabled && r.cfg.peer && (await helloPeer(r.cfg.peer, r.cfg.key, { from: r.cfg.node, self: instanceId })).self) return { ok: false, message: 'PEER IS THIS COPY' };
       try { writeJsonAtomic(pairFile, r.cfg); } catch (e) { return { ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
       const following = pair && !pair.leading;
@@ -1586,6 +1605,7 @@ export async function startLookServer(opts = {}) {
       if (!url) return { ok: false, message: 'PEER: HOST OR HOST:PORT' };
       const key = typeof b?.key === 'string' && b.key ? b.key : pairCfg.key;
       const node = typeof b?.node === 'string' ? b.node.toUpperCase() : pairCfg.node;
+      if (pointsAtSelf(url, ownPort)) return { ok: false, self: true, reachable: true, message: 'PEER IS THIS COPY', url, notes: ['THIS MACHINE AND PORT'] };
       const r = await helloPeer(url, key, { from: node, self: instanceId });
       if (r.self) return { ...r, url, notes: [] };
       const notes = [];
@@ -1593,6 +1613,20 @@ export async function startLookServer(opts = {}) {
       if (r.version && r.version !== VERSION) notes.push(`VERSION ${r.version} THERE, ${VERSION} HERE`);
       if (r.ok && r.show && r.show !== engine.show.name) notes.push(`SHOW THERE: ${String(r.show).toUpperCase()}`);
       return { ...r, url, ok: r.ok && r.node !== node, notes };
+    },
+    // SIMULATE FAILOVER: two in-memory copies of this show and state as a pair; A stops, B should take over.
+    // Touches nothing live (no output, no pair file, no peer). src/look/failover-sim.js.
+    'POST /api/pair/simulate': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      if (simBusy) return { ok: false, message: 'SIMULATION RUNNING' };
+      simBusy = true;
+      try {
+        const r = await simulateFailover({ show: engine.show, doc: engine.doc, state: engine.state(), cfg: pairCfg });
+        engine._log({ at: engine.now(), input: 'SETUP PAIR', by: 'panel', cmd: null, ok: r.ok,
+          message: `SIMULATE FAILOVER · ${r.ok ? 'PASS' : 'FAIL'}${r.takeoverMs != null ? ` · TAKEOVER ${r.takeoverMs} MS` : ''}` });
+        return { ...r, message: r.ok ? 'FAILOVER OK' : (r.steps.find(x => !x.ok)?.label || 'FAILED') };
+      } catch (e) { return { ok: false, message: `SIMULATION FAILED: ${String(e.message).toUpperCase()}` }; }
+      finally { simBusy = false; }
     },
     'POST /api/pair/handover': async (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
@@ -1604,7 +1638,7 @@ export async function startLookServer(opts = {}) {
     'POST /api/peer/hello': (q, b, req) => {
       if (!pairCfg.enabled || !pairCfg.key) return { __status: 403, ok: false, paired: false, version: VERSION, instance: instanceId };
       if (!keyMatches(req.headers['x-qlx-pair'], pairCfg.key)) return { __status: 403, ok: false, paired: true, version: VERSION, instance: instanceId };
-      return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer, instance: instanceId };
+      return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer, instance: instanceId, host: os.hostname() };
     },
     'POST /api/peer/sync': (q, b, req) => peerCall(req, () => pair.node.handleSync(b)),
     'POST /api/peer/kill': (q, b, req) => peerCall(req, () => {
@@ -1801,6 +1835,7 @@ export async function startLookServer(opts = {}) {
 
   await new Promise((ok, bad) => { server.once('error', bad); server.listen(opts.port ?? 8080, opts.host || undefined, ok); });
   const port = server.address().port;
+  ownPort = port;
   // HTTPS beside HTTP (opts.https): this box's own CA and engine certificate, or --cert/--key. A failure here
   // (port taken, bad files) is logged and shown on ABOUT; plain HTTP keeps running.
   if (opts.https) {

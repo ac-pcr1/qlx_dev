@@ -5,7 +5,8 @@
 (() => {
   const Q = window.QLX, { h } = Q;
   const U = s => String(s ?? '').toUpperCase();
-  let rootEl = null, statEl = null, info = null, draft = null, test = null, busy = false, advOpen = null;
+  let rootEl = null, statEl = null, info = null, draft = null, test = null, busy = false, advOpen = null, sim = null;
+  const shortId = v => (v ? String(v).slice(0, 8).toUpperCase() : '—');
 
   const roleText = r => ({ leader: 'PRIMARY', follower: 'SECONDARY', syncing: 'SYNCING' }[r] || '—');
   const ms = v => (v == null ? '—' : `${Math.round(v)} MS`);
@@ -34,6 +35,8 @@
       rows.push(['PRIMARY', `QLX · THIS COPY${info?.selfUrl ? ` · ${host(info.selfUrl)}` : ''} · sACN ${live}`, '']);
       rows.push(['SECONDARY', other ? `${other.name} · sACN ${other.priority} (SETUP > OUTPUTS)` : 'NONE', other ? '' : 'dim']);
       failover = other ? `NOT PAIRED · IF QLX STOPS, ${other.name} HOLDS THE RIG` : 'NOT PAIRED'; tone = 'dim';
+      // A pair file that points at this copy: not started (src/look/server.js).
+      if (p.ignored) { failover = p.ignored; tone = 'warn'; }
     } else {
       const peer = p.peer || {};
       const me = { node: p.node, url: info?.selfUrl, self: true, ok: true, role: p.role };
@@ -50,6 +53,8 @@
       if (other) rows.push(['OTHER', `${other.name} · sACN ${other.priority}`, '']);
     }
     rows.push(['FAILOVER', failover, tone]);
+    const me = info?.self;
+    if (me) rows.push(['THIS COPY', `${U(me.host)} · PORT ${me.port} · ID ${shortId(me.instance)}`, 'dim']);
     rows.push(['OUTPUT', `${o.label || '—'}${o.reason && o.state !== 'live' ? ` · ${o.reason}` : ''} · U ${o.universes || '—'}${o.control ? ` · RIG ${o.control.text}` : ''}`, o.state === 'off' ? 'warn' : '']);
     const warns = (o.warnings || []);
     const peerOk = !!p.peer?.ok;
@@ -120,6 +125,9 @@
     };
     const res = !test ? null : test.pending ? h('span', { class: 'dim m' }, 'TESTING…')
       : h('span', { class: 'm ' + (test.ok ? 'on' : 'warn') }, test.ok ? `OK · ${test.node} · ${ms(test.rttMs)} · v${test.version}${test.peer ? ` · POINTS AT ${host(test.peer)}` : ''}` : U(test.message || 'FAILED'));
+    // Who answered, before SAVE: the peer's host, instance id and show beside this copy's.
+    const ident = test?.ok ? h('div', { class: 'dim m', style: { marginTop: '4px' } },
+      `PEER ${test.node} · ${U(test.host || '?')} · ID ${shortId(test.instance)} · SHOW ${U(test.show || '—')} · THIS COPY ${U(info?.self?.host || '?')} · ID ${shortId(info?.self?.instance)}`) : null;
     const maxOff = info?.plan?.maxOffset;
     const ro = !!info?.fromCli;
     const d = h('details', { open: advOpen, style: { marginTop: '16px' } },
@@ -140,9 +148,29 @@
         h('button', { class: 'on', disabled: busy || ro || !draft.peer || !draft.key, onclick: save }, info?.paired ? 'SAVE · RESTART PAIR' : 'SAVE · START PAIR'),
         info?.config?.enabled ? h('button', { class: 'danger', disabled: busy || ro, onclick: unpair }, 'UNPAIR') : null,
         res),
+      ident,
       h('p', { class: 'dim m' }, 'SAME KEY ON BOTH COPIES. A SECONDARY TAKES THE PRIMARY’S SHOW; ITS OWN GOES TO HISTORY.'));
     d.ontoggle = () => { advOpen = d.open; };
     return d;
+  }
+
+  // SIMULATE FAILOVER: an in-memory pair of this show and state; the leader stops and the backup takes over.
+  // No output, no pair file, no second copy.
+  function simBlock() {
+    const run = async () => {
+      busy = true; sim = { pending: true }; draw();
+      sim = await Q.call('POST', '/api/pair/simulate', {});
+      busy = false; Q.toast(sim.message || (sim.ok ? 'FAILOVER OK' : 'FAILED'), !sim.ok); draw();
+    };
+    const res = !sim ? null : sim.pending ? h('span', { class: 'dim m' }, 'RUNNING…')
+      : sim.steps ? h('table', { class: 't', style: { marginTop: '6px' } }, sim.steps.map(x =>
+        h('tr', {}, h('th', {}, x.label), h('td', { class: 'm ' + (x.ok ? 'on' : 'warn') }, `${x.ok ? 'PASS' : 'FAIL'} · ${x.detail}`))))
+      : h('div', { class: 'warn m' }, U(sim.message || 'FAILED'));
+    return h('div', {},
+      h('div', { class: 'row', style: { gap: '8px', alignItems: 'center' } },
+        h('button', { class: 'on', disabled: busy, onclick: run }, 'SIMULATE FAILOVER'),
+        h('span', { class: 'dim m' }, 'IN-MEMORY PAIR OF THIS SHOW AND STATE. NO OUTPUT, NO PAIR FILE.')),
+      res);
   }
 
   function draw() {
@@ -151,6 +179,8 @@
     rootEl.replaceChildren(h('div', { class: 'pad' },
       h('div', { class: 'hd', style: { marginBottom: '6px' } }, 'PAIR'),
       statEl,
+      h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'FAILOVER TEST'),
+      simBlock(),
       advanced()));
   }
 

@@ -17,6 +17,7 @@
 // KILL (SETUP > OUTPUTS) is pair-wide: the leader's kill rides in every sync answer and in a handover, so a killed
 // leader keeps answering and its follower stays silent too. Neither copy takes the rig until RELEASE.
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { PeerNode } from '../peer.js';
 
 export const PAIR_DEFAULTS = Object.freeze({ enabled: false, node: 'A', peer: '', key: '', failoverMs: 1500, pollMs: 200, priorityOffset: 10 });
@@ -33,6 +34,22 @@ export function peerUrl(raw) {
   try { u = new URL(s); } catch { return null; }
   if (!u.hostname || (u.pathname && u.pathname !== '/') || u.search || u.hash || u.username || u.password) return null;
   return `${u.protocol}//${u.hostname.includes(':') && !u.hostname.startsWith('[') ? `[${u.hostname}]` : u.hostname}:${u.port || PEER_PORT}`;
+}
+
+// This machine's own names and addresses: loopback, every interface address, the host name.
+export function ownHosts() {
+  const set = new Set(['localhost', '0.0.0.0', '::', '::1', os.hostname().toLowerCase(), `${os.hostname().toLowerCase()}.local`]);
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) set.add(String(a.address).toLowerCase());
+  return set;
+}
+// A peer address that is this copy: one of this machine's names or addresses (any 127.x) and this copy's port.
+// Another port on the same machine is a real second copy (two copies on one box, as the tests run them).
+export function pointsAtSelf(url, port, hosts = ownHosts()) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (Number(u.port || PEER_PORT) !== Number(port)) return false;
+  return hosts.has(host) || /^127\./.test(host) || /^::ffff:(127\.|7f)/.test(host);
 }
 
 export const newPairKey = () => crypto.randomBytes(18).toString('base64url');
@@ -165,7 +182,7 @@ export class LookPair {
       persist: () => {},   // replaceDoc already saved the show file
     };
     this.node = new PeerNode({
-      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs, instance: deps.instance,
+      node: this.cfg.node, engine: adapter, station: 'qlx', startAs: deps.startAs, instance: deps.instance, onSelf: deps.onSelf,
       exec: env => deps.rawExec(env.cmd, { input: env.input ?? null, by: env.by ?? null, setup: !!env.setup }),
       keyOf: env => env.key || `${env.cmd?.op}|${JSON.stringify(env.cmd)}`,
       settings: { pollMs: this.cfg.pollMs, failoverMs: this.cfg.failoverMs },

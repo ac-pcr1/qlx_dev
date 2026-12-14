@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startLookServer } from '../src/look/server.js';
 import { SacnOutput } from '../src/look/output.js';
-import { pairConfig, pairEdit, pairProblems, peerUrl, linkError, keyMatches, PAIR_DEFAULTS } from '../src/look/pair.js';
+import { pairConfig, pairEdit, pairProblems, peerUrl, linkError, keyMatches, pointsAtSelf, PAIR_DEFAULTS } from '../src/look/pair.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const until = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) return false; await wait(25); } return true; };
@@ -167,7 +167,7 @@ test('pair: a peer address that is this copy is refused in SETUP > PAIR and TEST
   } finally { await A.s.close(); }
 });
 
-test('pair: a copy already paired with itself leads, says why, and CLEAR sticks across a restart', async () => {
+test('pair: a pair file pointing at this copy is ignored at start; it runs alone, says so, and CLEAR sticks', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-self-'));
   const show = path.join(dir, 'show.qlx.json');
   fs.copyFileSync('examples/sample-show.qlx.json', show);
@@ -176,9 +176,12 @@ test('pair: a copy already paired with itself leads, says why, and CLEAR sticks 
   const start = () => startLookServer({ show, port, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
   let s = await start();
   try {
-    assert.ok(await until(() => s.pairStatus().role === 'leader', 6000), 'leads instead of syncing with itself');
-    assert.equal(s.pairStatus().peer.ok, false);
-    assert.equal(s.pairStatus().peer.error, 'PEER IS THIS COPY');
+    const st = s.pairStatus();
+    assert.equal(st.paired, false, 'not started');
+    assert.equal(st.ignored, 'PAIR FILE POINTS AT THIS COPY · IGNORED');
+    assert.ok(s.engine.log.some(e => e.message === 'PAIR FILE POINTS AT THIS COPY · IGNORED'));
+    const view = await (await fetch(`http://127.0.0.1:${port}/api/pair`)).json();
+    assert.equal(view.output.warnings[0], 'PAIR FILE POINTS AT THIS COPY · IGNORED', 'first line on the output banner');
     assert.equal(s.engine.exec({ op: 'set', space: 'interview', layer: 'programmer', targets: ['fix:key-l', 'fix:fill'], values: { intensity: 99 } }).ok, true);
     assert.equal(progCount(s), 2);
     const r = await (await fetch(`http://127.0.0.1:${port}/api/cmd`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 't', mode: 'edit', space: 'interview', line: 'CLEAR' }) })).json();
@@ -187,7 +190,56 @@ test('pair: a copy already paired with itself leads, says why, and CLEAR sticks 
     await s.close();
     s = await start();
     assert.equal(progCount(s), 0, 'still clear after a restart');
+    assert.equal(s.pairStatus().ignored, 'PAIR FILE POINTS AT THIS COPY · IGNORED');
   } finally { await s.close(); }
+});
+
+test('pair: own address check: loopback, own host name and interfaces on this port; another port is a real copy', () => {
+  assert.equal(pointsAtSelf('http://127.0.0.1:8080', 8080), true);
+  assert.equal(pointsAtSelf('http://localhost:8080', 8080), true);
+  assert.equal(pointsAtSelf('http://127.0.0.2:8080', 8080), true);
+  assert.equal(pointsAtSelf('http://[::1]:8080', 8080), true);
+  assert.equal(pointsAtSelf(`http://${os.hostname()}:8080`, 8080), true);
+  const ip = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal)?.address;
+  if (ip) assert.equal(pointsAtSelf(`http://${ip}:8080`, 8080), true);
+  assert.equal(pointsAtSelf('http://127.0.0.1:8081', 8080), false, 'second copy on this machine');
+  assert.equal(pointsAtSelf('http://203.0.113.7:8080', 8080), false);
+});
+
+test('pair: TEST and the PAIR view show host and instance id on both ends before linking', async () => {
+  const A = await copy('id-a'), B = await copy('id-b');
+  try {
+    const key = (await A.call('/api/pair/newkey', {}, A.pin)).key;
+    assert.equal((await B.call('/api/pair', { set: { enabled: true, node: 'B', peer: A.addr, key } }, B.pin)).ok, true);
+    const view = await A.call('/api/pair');
+    assert.equal(view.self.host, os.hostname()); assert.match(view.self.instance, /^[0-9a-f-]{36}$/); assert.equal(view.self.port, A.s.port);
+    const t = await A.call('/api/pair/test', { peer: B.addr, key, node: 'A' }, A.pin);
+    assert.equal(t.ok, true);
+    assert.equal(t.host, os.hostname()); assert.equal(t.instance, (await B.call('/api/pair')).self.instance);
+    assert.notEqual(t.instance, view.self.instance);
+    assert.ok(t.show);
+    const self = await A.call('/api/pair/test', { peer: `localhost:${A.s.port}`, key, node: 'A' }, A.pin);
+    assert.equal(self.ok, false); assert.equal(self.message, 'PEER IS THIS COPY');
+  } finally { await A.s.close(); await B.s.close(); }
+});
+
+test('pair: SIMULATE FAILOVER runs an in-memory pair, PIN only, and leaves the live copy alone', async () => {
+  const A = await copy('sim');
+  try {
+    A.s.engine.exec({ op: 'fire', look: 'night' });
+    A.s.engine.exec({ op: 'set', space: 'interview', layer: 'programmer', targets: ['fix:key-l'], values: { intensity: 40 } });
+    const seq = A.s.engine.runtime.seq, st = JSON.stringify(A.s.engine.state());
+    assert.equal((await A.call('/api/pair/simulate', {})).status, 403);
+    const r = await A.call('/api/pair/simulate', {}, A.pin);
+    assert.equal(r.ok, true, JSON.stringify(r.steps));
+    assert.deepEqual(r.steps.map(x => x.label), ['BACKUP FOLLOWS', 'OUTPUT MATCH', 'BACKUP TAKES LEAD', 'OUTPUT AFTER TAKEOVER', 'NEW LEADER RUNS COMMANDS']);
+    assert.ok(r.takeoverMs <= r.failoverMs + 600, `takeover ${r.takeoverMs}`);
+    assert.ok(r.channels > 0);
+    assert.equal(A.s.engine.runtime.seq, seq); assert.equal(JSON.stringify(A.s.engine.state()), st, 'live state untouched');
+    assert.equal(A.s.pairStatus().paired, false);
+    assert.equal(fs.existsSync(path.join(A.dir, 'show.pair.json')), false, 'no pair file');
+    assert.ok(A.s.engine.log.some(e => /^SIMULATE FAILOVER · PASS/.test(e.message)));
+  } finally { await A.s.close(); }
 });
 
 test('pair: with no leader answering, a command is refused, not reported as sent', async () => {

@@ -37,6 +37,15 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
   confirm): stop sending or stream terminated; pair-wide, no takeover; kept over a restart. Eos-as-backup test:
   docs/PAIR.md section 7.
 - RUN > PLAYBACK: TAKE / BACK / RELEASE framed as one action group, set apart from the looks; TAKE outlined.
+- Pair: a peer address that is this machine (loopback, its host name or any of its addresses) on this copy's port is
+  refused before any call, as well as by instance id. A pair file or --peer that points at this copy is ignored at
+  start: the copy runs alone and the top bar shows PAIR IGNORED · PEER IS THIS COPY (SETUP > PAIR says why). A peer
+  that answers with this copy's id later is dropped the same way.
+- SETUP > PAIR > SIMULATE FAILOVER (PIN): an in-memory pair of this show and state. Checks the backup follows, output
+  matches channel for channel, the backup takes the lead within the failover time with the same output, and the new
+  leader runs commands. No output, no pair file, no second copy. `POST /api/pair/simulate`.
+- SETUP > PAIR shows this copy's host, port and instance id, and TEST shows the peer's host, instance id and show, so
+  the two ends are known before SAVE.
 
 ## 0.5.7 (2026-12-13)
 - SETUP > OUTPUTS (v1 of docs/handoff/qlx-multi-adapter-output-panel.md): named network targets per machine in

@@ -137,6 +137,8 @@ export function outputStatus({ sacn = true, hold = false, kill = null, mode = 'o
     if (control.kind === 'peer' && pair.paired && pair.role === 'follower') { /* expected: the leader holds the rig */ }
     else lines.unshift(`RIG: ${control.text}`);
   }
+  // A pair file that points at this copy was ignored at start: first on the banner, so the operator knows it runs alone.
+  if (pair.ignored) lines.unshift(pair.ignored);
   return {
     state, label, reason,
     paired: !!pair.paired, node: pair.node || null, role: pair.role || null,
