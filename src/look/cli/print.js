@@ -139,6 +139,7 @@ export function printCommand(show, cmd, ctx = {}) {
     case 'undo': return 'UNDO';
     case 'redo': return 'REDO';
     case 'label': return `LABEL ${objectText(show, cmd.kind, cmd.id)} ${cmd.name}`;
+    case 'convert': return `${objectText(show, cmd.kind, cmd.id)} AS ${String(cmd.to).toUpperCase()}`;
     // Setup edits (CONFIG, TRIGGERS, PATCH, KIOSKS pages): what changed, not the command's JSON.
     case 'place': { const n = Object.keys(cmd.positions || {}).length; return `PLACE ${n} FIXTURE${n === 1 ? '' : 'S'}`; }
     case 'recipe': return `${cmd.recipe === null ? 'DELETE' : 'SAVE'} RECIPE ${cmd.id}`;
@@ -162,6 +163,7 @@ function fieldsText(s) {
     if (t.delay != null) out.push(`DELAY ${fmt(t.delay)}`);
   }
   if (s.tags) out.push(`TAG ${s.tags.join(' ')}`.trim());
+  if (s.archived !== undefined) out.push(s.archived ? 'ARCHIVE' : 'UNARCHIVE');
   if (s.priority != null) out.push(`PRIORITY ${s.priority}`);
   if (s.merge) out.push(s.merge.toUpperCase());
   if (s.in != null) out.push(`IN ${fmt(s.in)}`);

@@ -397,8 +397,92 @@ export function housekeeping(show, doc, cmd) {
   return fields(show, doc, cmd);
 }
 
-// Object fields (CLI plan §2.7). set: { name, timing (null clears), tags, priority, merge, in, out, exclusive,
-// hit (null = not a hit), retrigger }.
+// LOOK n AS OVERLAY / OVERLAY n AS LOOK (AC, Dec 13): the same object, the other type. { op: 'convert', kind, id, to }.
+// Kept: id, name, space, levels (set, excluded and override channels), tags, source; the number unless the other
+// type already uses it in that space (then the next free one, and the old one is parked for the move back). Fields only one type has are parked on the object
+// ("asLook" on an overlay, "asOverlay" on a look) and come back on the reverse move, so the reverse move is a full
+// undo. With nothing parked, an overlay's IN/OUT come from the look's intensity time (else the space fade), and a
+// look made from an overlay uses the space fade. A look plays absolute (what it leaves out goes home); an overlay
+// only moves what it holds.
+// What points at it moves with it: triggers (GPI, RossTalk, closures and their onOpen), deck keys and kiosk items
+// (TAKE <-> overlay IN). An overlay OUT has no look equivalent, so a trigger that takes it out refuses the move.
+// Command-line deck keys are text and are not rewritten: the message counts them. The engine refuses the move while
+// the look is up or the overlay is in (engine.js), so the stage never changes.
+export const LOOK_ONLY = ['timing', 'archived'];
+export const OVERLAY_ONLY = ['priority', 'merge', 'in', 'out', 'exclusive', 'hit'];
+export function convert(show, doc, cmd) {
+  const toLook = cmd.to === 'look';
+  const from = SECTION[cmd.kind], to = SECTION[cmd.to];
+  const name = label(cmd.kind, cmd.id, show);
+  if (cmd.kind === cmd.to) return fail(`${name} IS ALREADY ${toLook ? 'A LOOK' : 'AN OVERLAY'}`);
+  if (doc[to]?.[cmd.id]) return fail(`${up(cmd.to)} ${up(cmd.id)} EXISTS`);
+  const next = structuredClone(doc);
+  const o = next[from][cmd.id];
+  const parkOut = toLook ? 'asOverlay' : 'asLook', parkIn = toLook ? 'asLook' : 'asOverlay';
+  const outFields = toLook ? OVERLAY_ONLY : LOOK_ONLY, inFields = toLook ? LOOK_ONLY : OVERLAY_ONLY;
+  const parked = {};
+  for (const k of outFields) if (o[k] !== undefined) { parked[k] = o[k]; delete o[k]; }
+  const back = o[parkIn] && typeof o[parkIn] === 'object' ? o[parkIn] : null;
+  delete o[parkIn];
+  if (Object.keys(parked).length) o[parkOut] = parked;
+  if (back) { for (const k of inFields) if (back[k] !== undefined) o[k] = back[k]; }
+  else if (!toLook) {
+    // A look's intensity time (or the space fade) becomes IN / OUT, so it moves as it did as a look.
+    const t = parked.timing?.intensity ?? show.spaces[o.space]?.fade?.intensity;
+    const upT = typeof t === 'number' ? t : t?.up, downT = typeof t === 'number' ? t : t?.down ?? t?.up;
+    if (typeof upT === 'number' && upT > 0) o.in = upT;
+    if (typeof downT === 'number' && downT > 0) o.out = downT;
+  }
+  // The number stays where the other type's pool has it free; a number it had there before comes back if free.
+  // One that has to change waits with the parked fields, so the move back gets it again.
+  const taken = n => Object.values(next[to] || {}).some(x => x && x.space === o.space && x.number === n);
+  const was = o.number;
+  if (back?.number != null && !taken(back.number)) o.number = back.number;
+  else if (o.number == null || taken(o.number)) o.number = nextLibraryNumber(next[to], o.space);
+  if (was != null && was !== o.number) o[parkOut] = { ...(o[parkOut] || {}), number: was };
+  delete next[from][cmd.id];
+  next[to] = { ...(next[to] || {}), [cmd.id]: o };
+
+  // What points at it.
+  const id = cmd.id;
+  let moved = 0, blocked = null;
+  const swap = (c, where) => {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return c;
+    if (!toLook && c.op === 'fire' && c.look === id) { moved++; const { fade, look, op, ...rest } = c; return { ...rest, op: 'overlay', overlay: id, on: true }; }
+    if (toLook && c.op === 'overlay' && c.overlay === id) {
+      if (c.on === false) { blocked ??= `${where} TAKES ${up(id)} OUT`; return c; }
+      moved++; const { overlay, on, op, ...rest } = c; return { ...rest, op: 'fire', look: id };
+    }
+    return c;
+  };
+  const swapAll = (c, where) => (Array.isArray(c) ? c.map(x => swap(x, where)) : swap(c, where));
+  for (const sect of ['gpi', 'rosstalk', 'closures']) for (const [k, c] of Object.entries(next.triggers?.[sect] || {})) {
+    if (k.startsWith('_')) continue;
+    const where = `${{ gpi: 'GPI', rosstalk: 'ROSSTALK', closures: 'CLOSURE' }[sect]} ${up(k)}`;
+    let n = swapAll(c, where);
+    if (n && typeof n === 'object' && !Array.isArray(n) && n.onOpen != null) n = { ...n, onOpen: swapAll(n.onOpen, `${where} OPEN`) };
+    next.triggers[sect][k] = n;
+  }
+  if (blocked) return fail(`${blocked} · CHANGE IT FIRST`);
+  const fromKey = cmd.kind, toKey = cmd.to;
+  for (const K of Object.values(next.kiosks || {})) {
+    if (!K || typeof K !== 'object') continue;
+    for (const it of Array.isArray(K.items) ? K.items : []) if (it && it[fromKey] === id) { delete it[fromKey]; it[toKey] = id; moved++; }
+    const L = K.style?.labels;
+    if (L && L[`${fromKey}:${id}`] != null) { L[`${toKey}:${id}`] = L[`${fromKey}:${id}`]; delete L[`${fromKey}:${id}`]; }
+  }
+  let lines = 0;
+  const word = new RegExp(`\\b${fromKey}\\s+${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  for (const D of Object.values(next.decks || {})) for (const P of D?.pages || []) for (const key of Object.values(P?.keys || {})) {
+    if (key?.do === fromKey && key.id === id) { key.do = toKey; moved++; }
+    else if (key?.do === 'line' && typeof key.line === 'string' && word.test(key.line)) lines++;
+  }
+  const extra = [moved ? `${moved} REF${moved === 1 ? '' : 'S'} MOVED` : '', lines ? `${lines} COMMAND KEY${lines === 1 ? '' : 'S'} NAME IT: CHECK` : ''].filter(Boolean);
+  return { ok: true, doc: next, message: `${name} AS ${up(cmd.to)} ${o.number}${extra.length ? ` · ${extra.join(' · ')}` : ''}` };
+}
+
+// Object fields (CLI plan §2.7). set: { name, timing (null clears), tags, archived (looks), priority, merge, in, out,
+// exclusive, hit (null = not a hit), retrigger }.
 export function fields(show, doc, cmd) {
   const sect = SECTION[cmd.kind];
   const next = structuredClone(doc);
@@ -410,6 +494,8 @@ export function fields(show, doc, cmd) {
     if (s.timing === null) delete o.timing;
     else if (s.timing) o.timing = { ...(o.timing || {}), ...s.timing };
     if (s.tags) o.tags = s.tags.map(String);
+    if (s.archived === true) o.archived = true;
+    else if (s.archived === false) delete o.archived;
   } else {
     for (const k of ['priority', 'merge', 'in', 'out']) if (s[k] != null) o[k] = s[k];
     if (s.exclusive !== undefined) { if (s.exclusive === null) delete o.exclusive; else o.exclusive = s.exclusive; }
