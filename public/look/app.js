@@ -72,6 +72,21 @@
     vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb); kb();
   }
   Q.addPage = (id, def) => { Q.pages[id] = { id, ...def }; };
+  // Hot links that open one named window each: first click opens it, later clicks bring it forward with no reload
+  // (unsaved work there kept). Ctrl/middle click stays the browser's own.
+  Q.openWin = (href, name) => {
+    const w = window.open('', name);
+    if (!w) { location.href = href; return; }
+    let blank = true;
+    try { blank = w.location.href === 'about:blank'; } catch { blank = false; }
+    if (blank) w.location.href = href;
+    w.focus();
+  };
+  // The room builder (viewer add-on) in its one window, qlx-room, shared with the viewer's ROOM EDITOR link.
+  // Callers show it only when /api/viewer reports the room builder (Q.roomEditorOn).
+  Q.roomLink = (label, attrs = {}) => h('a', { href: '/viewer/room/editor/', target: 'qlx-room', title: 'Room builder (viewer add-on). SAVE TO QLX needs the Setup PIN', ...attrs,
+    onclick: e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); Q.openWin('/viewer/room/editor/', 'qlx-room'); } }, label);
+  Q.roomEditorOn = r => !!(r?.ok && r.room && !r.glbOnly);
   // Page examples feed the autocomplete list above the bar. The field itself only says COMMAND. F1 is help.
   // Page examples for chips: runnable stems only (no `name` / `n` placeholders — those come from nameHints).
   const PAGE_HINT = {
