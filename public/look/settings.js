@@ -70,13 +70,14 @@
   const userRows = rows => rows.map(row => setrow(row.label, row.hint, control(row, userValue(row.key), v => setUser(row.key, v), false),
     Q.userPrefSet(row.key)
       ? h('button', { class: 'mini', title: `Follow the tablet default (${sayValue(row, Q.appSettings[row.key])})`, onclick: () => { Q.resetUserPref(row.key); Q.feedback(`${row.label} · FOLLOWS DEFAULT`); redraw(true); } }, 'USE DEFAULT')
-      : h('span', { class: 'tag dim', title: 'Follows the tablet default (SYSTEM > MACHINE)' }, 'DEFAULT')));
+      : h('span', { class: 'tag dim', title: 'Follows the tablet default (SYSTEM > SETUP)' }, 'DEFAULT')));
 
   function userPanel() {
     return h('div', { class: 'panel setpanel' },
       h('div', { class: 'hd' }, 'PREFERENCES', h('span', { class: 'r dim m' }, 'THIS BROWSER')),
       ...userRows(USER_ROWS),
       densityRow(),
+      clockRow(),
       operatorRow());
   }
 
@@ -95,6 +96,17 @@
       h('div', { class: 'setsrc' },
         own ? h('button', { class: 'mini', title: `Back to the default (${def})`, onclick: () => { Q.setDensity(null); redraw(true); } }, 'DEFAULT')
           : h('span', { class: 'tag dim', title: `Default here: ${def}` }, 'DEFAULT')));
+  }
+
+  // This browser only (localStorage qlx.clock): 12H (default) or 24H for the top-bar and full-screen clocks.
+  function clockRow() {
+    const on = Q.clock24();
+    return h('div', { class: 'setrow' },
+      h('div', { class: 'setlab' }, h('b', {}, 'CLOCK'), h('span', { class: 'dim' }, 'Top bar and full screen')),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Clock' }, [[false, '12H'], [true, '24H']].map(([v, l]) => h('button', {
+        class: on === v ? 'sel' : '', 'aria-pressed': String(on === v), onclick: () => { if (on !== v) { Q.setClock24(v); redraw(true); } },
+      }, l))),
+      h('div', { class: 'setsrc' }, h('span', { class: 'tag dim', title: 'Set in this browser only' }, 'BROWSER')));
   }
 
   // This tablet only: no default, so it never follows one.
@@ -146,7 +158,7 @@
     const a = machine.about || {}, p = a.ports || {}, t = a.https, on = v => (v ? v : 'OFF');
     const showFile = a.show?.file || '';
     const base = showFile.replace(/(\.qlx)?\.json$/i, '');
-    const go = id => h('button', { onclick: () => Q.go(id) }, id === 'outputs' ? 'OUTPUTS' : id === 'pair' ? 'PAIR' : 'LOCATIONS');
+    const go = id => h('button', { onclick: () => Q.go(id) }, id === 'outputs' ? 'OUTPUTS' : id === 'pair' ? 'FAILOVER' : 'STORAGE');
     const files = [
       ['SHOW FILE', showFile || '—', 'SHOW'],
       ['TABLET DEFAULTS', base ? `${base}.settings.json` : 'SHOW.settings.json', 'MACHINE'],
@@ -224,7 +236,7 @@
       defaultsPanel(LAB_ROWS, 'LABS DEFAULTS'),
       h('div', { class: 'panel setpanel' },
         h('div', { class: 'hd' }, 'SIMULATORS'),
-        setrow('REDUNDANCY', 'A/B handover drill. Simulation only: no peer, no DMX. Real failover: SETUP > SYSTEM > PAIR.',
+        setrow('REDUNDANCY', 'A/B handover drill. Simulation only: no peer, no DMX. Real failover: SYSTEM > FAILOVER.',
           h('button', { onclick: () => Q.go('redundancy') }, 'OPEN'), h('span', { class: 'tag dim' }, 'SIM'))),
     ];
   }
@@ -239,7 +251,7 @@
   let rootEl = null, which = null, sig = '';
   function redraw(force = false) {
     if (!rootEl) return;
-    const next = JSON.stringify([which, Q.setupOk, Q.appSettings, Q.appSettingDefs, [...USER_ROWS, ...LAB_ROWS].map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.density(), Q.densitySet(), !!machine, !!paths]);
+    const next = JSON.stringify([which, Q.setupOk, Q.appSettings, Q.appSettingDefs, [...USER_ROWS, ...LAB_ROWS].map(r => [userValue(r.key), Q.userPrefSet(r.key)]), Q.operator(), Q.clock24(), Q.density(), Q.densitySet(), !!machine, !!paths]);
     if (!force && next === sig) return;
     if (!force && rootEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     sig = next;

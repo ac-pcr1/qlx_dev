@@ -1440,12 +1440,19 @@ html{font-size:calc(14px * var(--ui-scale,1))}
 /* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
    the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
 #top .appmark{font-size:1.0714rem}
-#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+#chrome #top .modes button{min-height:var(--mode-h);font-size:.8571rem}
 /* SETUP scope switch (SHOW / SYSTEM / USER) beside the mode buttons: the settings place's top level. */
-#chrome #top .scopes{flex:none;display:flex;gap:2px;padding-left:6px;border-left:1px solid var(--ln)}
-#chrome #top .scopes button{min-height:var(--mode-h);padding:0 .5714rem;font:700 .7857rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:4px}
-#chrome #top .scopes button.sel{color:var(--tx);border-color:var(--ln2,#3a4450);background:#1c2229}
+/* MODE › SCOPE › TAB (AC, Dec 14). Weight steps down a level at a time: MODE filled, SCOPE outlined, TAB text with an
+   underline. The chevron leads from each level into its children. */
+#chrome #top .lvl{flex:none;color:var(--mut);font:700 1.2857rem/1 var(--mono);padding:0 2px;user-select:none}
+#chrome #top .scopes{flex:none;display:flex;gap:0;padding:2px;border:1px solid var(--ln);border-radius:5px;background:#0d1014}
+#chrome #top .scopes button{min-height:calc(var(--mode-h) - 4px);padding:0 .6429rem;font:700 .8571rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:3px}
+#chrome #top .scopes button.sel{color:#fff;border-color:#8b97a3;background:#2a323b}
+/* Tabs: same size as their parent scope, lighter weight, so the scope never reads smaller than what it holds. */
+#chrome[data-mode] #top #nav.view-links button{font-weight:600}
 #chrome #top .scopes button:hover{color:var(--tx)}
+#chrome[data-mode="setup"] #top #nav.view-links button.sel{border-bottom-color:#8b97a3}
+#chrome[data-mode="edit"] #top #nav.view-links button.sel{border-bottom-color:#f0b429}
 #nav button,#nav .navlink,#nav .lock{font-size:.8571rem}
 html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0 .5714rem}
 .stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}
@@ -1454,7 +1461,7 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 .showchip b,.showchip .ver,.showchip .pend{font-size:.7857rem}
 #linkchip{min-height:var(--tool-h);font-size:.7143rem}
 #linkchip::before{width:.5rem;height:.5rem}
-#panelclock{font-size:.7143rem}
+#panelclock{font-size:1rem;font-weight:700;color:var(--tx2,#c9d1d9);letter-spacing:.04em}
 #prog{font-size:.7857rem;padding:.2143rem .5714rem}
 .crumbs{font-size:.7857rem}
 .chipm{font-size:.7143rem}
@@ -1636,13 +1643,22 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 #statebar{display:flex;align-items:center;gap:.5714rem;height:var(--state-h);box-sizing:border-box;padding:0 .7143rem;overflow:hidden;white-space:nowrap;
   background:var(--bar);border-bottom:1px solid var(--ln);color:var(--tx2);font:700 .7143rem/1 var(--mono);letter-spacing:.04em;cursor:pointer}
 #statebar>*{flex:none}
-#statebar .sb-state{display:inline-flex;align-items:center;height:calc(var(--state-h) - 6px);padding:0 .5714rem;border:1px solid currentColor;border-radius:3px;letter-spacing:.1em}
+/* Left: show name + version (SAVE and HISTORY). Middle: output detail. Right: the LIVE / STANDBY / OUTPUT OFF badge. */
+#statebar{cursor:default}
+#statebar .showchip{height:calc(var(--state-h) - 4px);max-width:32ch;gap:.5714rem;padding:0 .4286rem;background:none;border:0;border-right:1px solid var(--ln2);border-radius:0;cursor:pointer}
+#statebar .showchip b{font:700 .7857rem var(--mono);letter-spacing:.04em}
+#statebar .showchip .ver,#statebar .showchip .pend{font-size:.7143rem;width:auto}
+#statebar .showchip .pend:empty{display:none}
+#statebar .sb-info{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:.5714rem;overflow:hidden;cursor:pointer}
+#statebar .sb-info>*{flex:none}
+#statebar .sb-state{display:inline-flex;align-items:center;height:calc(var(--state-h) - 6px);padding:0 .5714rem;border:1px solid currentColor;border-radius:3px;letter-spacing:.1em;
+  background:none;color:var(--tx2);font:700 .7143rem/1 var(--mono);cursor:pointer;min-height:0}
 #statebar[data-state="live"] .sb-state{color:var(--program);background:var(--program-fill)}
 #statebar[data-state="standby"] .sb-state{color:var(--preview);background:var(--preview-fill)}
 #statebar[data-state="off"]{background:var(--edited-fill);border-bottom-color:var(--edited)}
 #statebar[data-state="off"] .sb-state{color:#07090b;background:var(--edited);border-color:var(--edited)}
 #statebar .sb-reason{color:var(--edited)}
-#statebar .sb-who+.sb-who::before,#statebar .sb-pri::before,#statebar .sb-u::before,#statebar .sb-ctl::before{content:'·';margin-right:.5714rem;color:var(--ln2)}
+#statebar .sb-who+.sb-who::before,#statebar .sb-reason+.sb-who::before,#statebar .sb-pri::before,#statebar .sb-u::before,#statebar .sb-ctl::before{content:'·';margin-right:.5714rem;color:var(--ln2)}
 #statebar .sb-bad{color:var(--edited)}
 #statebar .sb-warn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--edited)}
 body.phone #statebar{gap:.4rem;padding:0 6px}

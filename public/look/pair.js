@@ -177,7 +177,7 @@
     if (!rootEl || !draft) return;
     statEl = h('div', {}, status());
     rootEl.replaceChildren(h('div', { class: 'pad' },
-      h('div', { class: 'hd', style: { marginBottom: '6px' } }, 'PAIR'),
+      h('div', { class: 'hd', style: { marginBottom: '6px' } }, 'FAILOVER'),
       statEl,
       h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'FAILOVER TEST'),
       simBlock(),

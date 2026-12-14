@@ -101,26 +101,31 @@ test('SETUP > OUTPUTS: priority table, other console warning, KILL fold, kill an
 test('full-time banner: state, primary / secondary or Eos as backup, priority, universes, warnings', () => {
   const src = fs.readFileSync('public/look/app.js', 'utf8');
   const body = src.slice(src.indexOf('  function renderStateBar() {'), src.indexOf('  Q.renderStateBar = renderStateBar;'));
+  // The bar (AC, Dec 14): show chip left (built once), output detail (#sbinfo), the state badge right (#sbstate).
   const bar = el('div'); bar.dataset = {};
+  const info = el('div'), badge = el('button');
   // As the browser's replaceChildren: null shows as "null", an array as "[object …]" (AC, Dec 13: "null PRIMARY …").
-  const fill = bar.replaceChildren;
-  bar.replaceChildren = function (...k) { assert.ok(k.every(x => x != null && x !== false && !Array.isArray(x)), 'no null or array reaches the DOM'); return fill.apply(this, k); };
+  const fill = info.replaceChildren;
+  info.replaceChildren = function (...k) { assert.ok(k.every(x => x != null && x !== false && !Array.isArray(x)), 'no null or array reaches the DOM'); return fill.apply(this, k); };
   const Q = {};
   new Function('Q', src.split('\n').find(l => l.includes('Q.put = ')))(Q);
-  const draw = new Function('Q', 'h', '$', `${body}\nreturn renderStateBar;`)(Q, h, () => bar);
+  const els = { '#statebar': bar, '#sbinfo': info, '#sbstate': badge };
+  const draw = new Function('Q', 'h', '$', `${body}\nreturn renderStateBar;`)(Q, h, sel => els[sel]);
+  // Reads left to right: detail, then the badge at the right-hand end.
+  const row = () => [text(info), badge.textContent].filter(Boolean).join(' ');
   draw();
-  assert.equal(text(bar), 'OUTPUT —');
+  assert.equal(row(), 'OUTPUT —');
   Q.state = { output: { state: 'live', label: 'LIVE', reason: '', paired: false, backup: { name: 'EOS', priority: 90 }, priority: '100', universes: '1-4', control: { text: 'QLX', kind: 'self' }, warnings: [] } };
   draw();
   assert.equal(bar.dataset.state, 'live');
-  assert.equal(text(bar), 'LIVE PRIMARY QLX (THIS) · UNPAIRED BACKUP EOS 90 sACN 100 U 1-4 RIG QLX');
+  assert.equal(row(), 'PRIMARY QLX (THIS) · UNPAIRED BACKUP EOS 90 sACN 100 U 1-4 RIG QLX LIVE');
   Q.state = { output: { state: 'standby', label: 'STANDBY', reason: '−10 BELOW SHOW', paired: true, role: 'follower', primary: { node: 'A', url: '10.0.0.5:8080', ok: true },
     secondary: { node: 'B', self: true, url: '10.0.0.6:8080', ok: true }, priority: '90', universes: '1-4', control: { text: 'QLX A', kind: 'peer' }, warnings: ['U 1-4: STANDBY 90 = EOS 90 · EOS TAKES THE RIG BEFORE THE BACKUP DOES'] } };
   draw();
-  assert.equal(text(bar), 'STANDBY −10 BELOW SHOW PRIMARY A 10.0.0.5:8080 SECONDARY B (THIS) 10.0.0.6:8080 sACN 90 U 1-4 RIG QLX A ⚠ U 1-4: STANDBY 90 = EOS 90 · EOS TAKES THE RIG BEFORE THE BACKUP DOES');
+  assert.equal(row(), '−10 BELOW SHOW PRIMARY A 10.0.0.5:8080 SECONDARY B (THIS) 10.0.0.6:8080 sACN 90 U 1-4 RIG QLX A ⚠ U 1-4: STANDBY 90 = EOS 90 · EOS TAKES THE RIG BEFORE THE BACKUP DOES STANDBY');
   Q.state = { output: { state: 'off', label: 'OUTPUT OFF', reason: 'KILLED · STOPPED', paired: false, priority: null, universes: '1-4', warnings: [] } };
   draw();
-  assert.equal(bar.dataset.state, 'off'); assert.match(text(bar), /^OUTPUT OFF KILLED · STOPPED/);
+  assert.equal(bar.dataset.state, 'off'); assert.match(row(), /^KILLED · STOPPED .* OUTPUT OFF$/);
   // Static: no animation or transition on the banner.
   const css = fs.readFileSync('public/look/look.css', 'utf8');
   const sb = css.slice(css.indexOf('#statebar'));

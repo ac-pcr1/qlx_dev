@@ -54,10 +54,10 @@ test('TAKE / BACK / RELEASE: one framed action group, TAKE outlined, nothing ani
 });
 
 test('phase 5: chrome text in rem, so it follows --ui-scale', () => {
-  for (const rule of ['#top .appmark{font-size:1.0714rem}', '#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}',
+  for (const rule of ['#top .appmark{font-size:1.0714rem}', '#chrome #top .modes button{min-height:var(--mode-h);font-size:.8571rem}',
     '#nav button,#nav .navlink,#nav .lock{font-size:.8571rem}', '.stat-slot,.stat-slot.pairchip{min-height:var(--chip-h);font-size:.6429rem}',
     '.chrome-tool{min-height:var(--tool-h);font-size:.7857rem}', '#linkchip{min-height:var(--tool-h);font-size:.7143rem}',
-    '#panelclock{font-size:.7143rem}']) {
+    '#panelclock{font-size:1rem;font-weight:700']) {
     assert.ok(css.includes(rule), rule);
   }
   // The top bar measures itself at each size: tabs fold, then the right-hand buttons shrink, then fold into MENU.

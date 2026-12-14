@@ -651,7 +651,7 @@
         h('span', { class: 'sp1' }),
         Q.full ? h('span', { class: 'fullstat m' },
           Q.connected ? null : h('span', { class: 'tag air' }, 'NO LINK'),
-          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) : null,
+          Q.clockText()) : null,
         Q.phone ? null : h('button', { class: 'fullbtn', title: Q.full ? 'Exit full screen (Escape)' : 'Full-screen playback', onclick: () => Q.setFull(!Q.full) },
           Q.full ? 'EXIT FULL SCREEN' : 'FULL SCREEN')].filter(Boolean));
       const box = $('#boards');

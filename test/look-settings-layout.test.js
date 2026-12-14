@@ -53,7 +53,7 @@ test('Q.put: flattens arrays and skips null / false, like h()', () => {
   Q.put({ replaceChildren: (...k) => got.push(...k) }, 'A', null, [1, [2, null]], false, undefined, 0, '');
   assert.deepEqual(got, ['A', 1, 2, 0, '']);
   // The places that showed it: status line, ADD LOCATION dialog body.
-  assert.match(src, /Q\.put\(el,\n\s+h\('b', \{ class: 'sb-state' \}/);
+  assert.match(src, /Q\.put\(info,\n\s+o\.reason/);
   assert.match(read('public/look/locations.js'), /Q\.put\(body,/);
 });
 
@@ -103,4 +103,27 @@ test('Q.menu places a menu with a point at that point, kept on screen', () => {
   const src = read('public/look/app.js');
   assert.match(src, /const at = anchor\.at;/);
   assert.match(src, /at\.x \+ w > innerWidth - 8 \? at\.x - w : at\.x/);
+});
+
+test('top bar reads MODE › SCOPE › TAB; show name left and state badge right in the status bar (AC, Dec 14)', () => {
+  const src = read('public/look/app.js'), css = read('public/look/look.css');
+  const top = src.slice(src.indexOf("h('div', { class: 'tb-left' }"), src.indexOf("h('nav', { id: 'nav'"));
+  assert.match(top, /Q\.mode === 'setup' \? \[h\('span', \{ class: 'lvl'[^\]]*scopeSwitch\(\)\]/, 'SETTINGS: chevron, then the scope switch');
+  assert.match(top, /nav\.length \? h\('span', \{ class: 'lvl'/, 'chevron into the tabs');
+  assert.doesNotMatch(top, /showchip/, 'the show is not in the top bar');
+  const bar = src.slice(src.indexOf("h('div', { id: 'statebar'"), src.indexOf("h('div', { id: 'page' })"));
+  assert.ok(bar.indexOf("id: 'showchip'") < bar.indexOf("id: 'sbinfo'") && bar.indexOf("id: 'sbinfo'") < bar.indexOf("id: 'sbstate'"), 'show, detail, badge');
+  assert.match(css, /#statebar \.sb-info\{flex:1 1 auto/, 'detail takes the middle, pushing the badge right');
+});
+
+test('clock: no leading zero, 12H default, 24H switch in USER > PREFERENCES (AC, Dec 14)', () => {
+  const src = read('public/look/app.js');
+  const store = {}, Q = { store: { get: k => store[k] ?? null } };
+  vm.runInNewContext(src.split('\n').filter(l => /Q\.clock24 = |Q\.clockText = /.test(l)).join('\n').replace(/store\.get/g, 'Q.store.get'), { Q });
+  const d = new Date(2026, 11, 14, 8, 5);
+  assert.match(Q.clockText(d), /^8:05\s?AM$/i);
+  store['qlx.clock'] = '24';
+  assert.equal(Q.clockText(d), '8:05');
+  assert.equal(Q.clockText(new Date(2026, 11, 14, 20, 5)), '20:05');
+  assert.match(read('public/look/settings.js'), /function clockRow\(\)/);
 });

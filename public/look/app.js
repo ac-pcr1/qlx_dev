@@ -10,7 +10,7 @@
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
 // EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
 // SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
-// DECKS) and SYSTEM (this machine: OUTPUTS, PAIR, LOCATIONS, MACHINE) are behind the shared Setup PIN; USER
+// DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
@@ -312,7 +312,7 @@
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
     setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
-      ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'], ['paths', 'PATHS'],
+      ['machine', 'SETUP'], ['outputs', 'OUTPUTS'], ['pair', 'FAILOVER'], ['locations', 'STORAGE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
   // SETUP is the one settings place (AC, Dec 13), in three scopes. SHOW: saved in the show file. SYSTEM: this
@@ -321,7 +321,9 @@
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
     ['show', 'SHOW', ['showinfo', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
-    ['system', 'SYSTEM', ['outputs', 'pair', 'locations', 'machine', 'paths']],
+    // SYSTEM order and names (AC, Dec 14): SETUP (page id 'machine') first, the one-time config, then OUTPUTS, FAILOVER
+    // (page id 'pair'), STORAGE (page id 'locations'), PATHS.
+    ['system', 'SYSTEM', ['machine', 'outputs', 'pair', 'locations', 'paths']],
     ['user', 'USER', ['settings']],
   ];
   const scopeOf = id => Q.SETUP_SCOPES.find(([, , ids]) => ids.includes(id))?.[0] || null;
@@ -346,6 +348,10 @@
 
   // ---------- server ----------
   // SETUP > USER > PREFERENCES > OPERATOR NAME: who this tablet is in the Trigger Log. A label, not a login.
+  // Clock (AC, Dec 14): no leading zero; 12H or 24H per browser (SETTINGS > USER > PREFERENCES > CLOCK), 12H default.
+  Q.clock24 = () => store.get('qlx.clock') === '24';
+  Q.setClock24 = on => { store.set('qlx.clock', on ? '24' : null); Q.feedback(`CLOCK · ${on ? '24H' : '12H'}`); Q.render(); };
+  Q.clockText = (d = new Date()) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hourCycle: Q.clock24() ? 'h23' : 'h12' }).replace(/^0(?=\d)/, '');
   Q.operator = () => store.get('qlx.operator') || '';
   Q.setOperator = name => {
     const clean = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
@@ -1255,7 +1261,7 @@
   const scopeSwitch = () => (Q.mode !== 'setup' ? null
     : h('div', { class: 'seg scopes', id: 'scopesel', role: 'group', 'aria-label': 'Settings scope' }, Q.SETUP_SCOPES.map(([id, l]) =>
       h('button', { 'data-g': id, class: scopeOf(Q.page) === id ? 'sel' : '', title: SCOPE_TITLE[id], onclick: () => Q.goScope(id) }, l))));
-  const SCOPE_TITLE = { show: 'Saved in the show file (Setup PIN)', system: 'This machine: outputs, pair, locations, HTTPS, PIN (Setup PIN)', user: 'This browser only' };
+  const SCOPE_TITLE = { show: 'Saved in the show file (Setup PIN)', system: 'This machine: setup, outputs, failover, storage, paths (Setup PIN)', user: 'This browser only' };
   let navLayoutQueued = false;
   let navLayoutObs;
   const queueNavLayout = () => {
@@ -1401,11 +1407,10 @@
             h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
             h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETTINGS']].map(([id, l]) =>
               h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
-            h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
-              h('b', {}, Q.show.name.toUpperCase()),
-              h('span', { class: 'ver', id: 'showver' }, 'v1'),
-              h('span', { class: 'pend', id: 'showpend' })),
-            scopeSwitch()),
+            // MODE › SCOPE › TAB (AC, Dec 14): each level steps down in weight (filled, outlined, text) and a chevron
+            // leads into the next, so SHOW / SYSTEM / USER read as the parent of their tabs. RUN and EDIT: MODE › TAB.
+            Q.mode === 'setup' ? [h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›'), scopeSwitch()] : null,
+            nav.length ? h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›') : null),
           h('nav', { id: 'nav', class: 'view-links', 'aria-label': `${modeLabel[Q.mode]} pages` },
             nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) }, l))),
           // Centre: status only; never shrinks. #topbanner is the slot for the LIVE / STANDBY / OUTPUT OFF banner.
@@ -1422,8 +1427,15 @@
             h('button', { type: 'button', class: 'chrome-tool', id: 'viewsbtn', hidden: true, 'aria-haspopup': 'menu', title: 'More views for this mode', onclick: e => openViewsMenu(e.currentTarget) }, 'VIEWS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'toolsbtn', 'aria-haspopup': 'menu', title: 'About, Help, Settings, Show file, Save, Labs, Lock', onclick: e => openToolsMenu(e.currentTarget) }, 'TOOLS ▾'),
             h('button', { type: 'button', class: 'chrome-tool', id: 'morebtn', hidden: topFit !== 'fold', 'aria-haspopup': 'menu', title: 'Diagnostics, Save, Viewer, Views and Tools', onclick: e => openMoreMenu(e.currentTarget) }, 'MENU ▾')))),
-      h('div', { id: 'statebar', role: 'status', 'aria-live': 'polite', 'data-state': 'off', title: 'SETUP > PAIR',
-        onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }),
+      // Status bar (AC, Dec 14): show name and version on the left (tap: SAVE and HISTORY), output detail in the
+      // middle (tap: SYSTEM > FAILOVER), LIVE / STANDBY / OUTPUT OFF on the right.
+      h('div', { id: 'statebar', 'data-state': 'off' },
+        h('button', { class: 'showchip', id: 'showchip', title: 'SAVE AND HISTORY', onclick: () => openShow() },
+          h('b', {}, Q.show.name.toUpperCase()),
+          h('span', { class: 'ver', id: 'showver' }, 'v1'),
+          h('span', { class: 'pend', id: 'showpend' })),
+        h('div', { id: 'sbinfo', class: 'sb-info', role: 'status', 'aria-live': 'polite', title: 'SYSTEM > FAILOVER', onclick: toPair }),
+        h('button', { id: 'sbstate', class: 'sb-state', title: 'SYSTEM > FAILOVER', onclick: toPair }, 'OUTPUT —')),
       h('div', { id: 'page' }),
       ...(Q.phone ? [] : [cmdBar()]),
       compactFeedback());
@@ -1433,10 +1445,11 @@
   // Output state bar (src/look/output-state.js): one full-width row under the chrome on every page and in FULL SCREEN.
   // LIVE / STANDBY / OUTPUT OFF, which copy is primary and secondary (or the console that backs QLX up), the sACN
   // priority this copy sent in its last frame, its universes, and who wins the rig on the wire. Tap: SETUP > PAIR.
+  const toPair = async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); };
   function renderStateBar() {
-    const el = $('#statebar'); if (!el) return;
+    const el = $('#statebar'), info = $('#sbinfo'), badge = $('#sbstate'); if (!el || !info || !badge) return;
     const o = Q.state?.output;
-    if (!o) { el.dataset.state = 'off'; el.replaceChildren(h('b', { class: 'sb-state' }, 'OUTPUT —')); return; }
+    if (!o) { el.dataset.state = 'off'; delete el.dataset.key; info.replaceChildren(); badge.textContent = 'OUTPUT —'; return; }
     const host = u => (u ? ` ${u}` : '');
     let who;
     if (o.paired) {
@@ -1455,9 +1468,9 @@
     el.dataset.state = o.state;
     const ctl = o.control && o.control.kind !== 'none' ? h('span', { class: 'sb-ctl' + (o.control.kind === 'self' || (o.control.kind === 'peer' && o.role === 'follower') ? '' : ' sb-bad') }, `RIG ${o.control.text}`) : null;
     const warn = (o.warnings || []).filter(w => !w.startsWith('RIG:'));
-    el.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
-    Q.put(el,
-      h('b', { class: 'sb-state' }, o.label),
+    info.title = badge.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
+    badge.textContent = o.label;
+    Q.put(info,
       o.reason && o.state !== 'live' ? h('span', { class: 'sb-reason' }, o.reason) : null,
       ...who.filter(Boolean),
       h('span', { class: 'sb-pri' }, `sACN ${o.priority ?? '—'}${o.artnet ? ' + ART-NET' : ''}`),
@@ -1512,13 +1525,13 @@
         onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } },
         `${pr.node} ${pr.role === 'leader' ? 'LEAD' : pr.role === 'follower' ? 'FOLLOW' : 'SYNC'} · ${pr.peer?.node || 'PEER'} ${pr.peer?.ok ? 'OK' : 'DOWN'}`)
       : pr?.ignored
-        ? h('button', { class: 'stat-slot pairchip warn', title: `${pr.ignored}. SETUP > PAIR.`,
+        ? h('button', { class: 'stat-slot pairchip warn', title: `${pr.ignored}. SYSTEM > FAILOVER.`,
           onclick: async () => { if (Q.mode !== 'setup' && !await Q.setMode('setup')) return; Q.go('pair'); } }, 'PAIR IGNORED · PEER IS THIS COPY')
         : null;
     el.replaceChildren(...[pairSlot, airSlot, workSlot, parkSlot, progSlot, manSlot, saveSlot].filter(Boolean));
     paintLinkDiagnostics();
     const clock = $('#panelclock');
-    if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (clock) clock.textContent = Q.clockText();
     for (const b of document.querySelectorAll('.modes button[data-mode]')) b.classList.toggle('sel', b.dataset.mode === Q.mode);
     document.getElementById('chrome')?.setAttribute('data-mode', Q.mode);
     document.getElementById('top')?.setAttribute('data-mode', Q.mode);
