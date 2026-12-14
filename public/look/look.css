@@ -1440,14 +1440,16 @@ html{font-size:calc(14px * var(--ui-scale,1))}
 /* chrome (design phase 5): sizes in rem. html is 14px x --ui-scale, so 1rem follows the density; the rem values are
    the COMPACT px sizes / 14 (15px 1.0714rem, 12px .8571rem, 11px .7857rem, 10px .7143rem, 9px .6429rem). */
 #top .appmark{font-size:1.0714rem}
-#chrome #top .modes button{min-height:var(--mode-h);font-size:.7857rem}
+#chrome #top .modes button{min-height:var(--mode-h);font-size:.8571rem}
 /* SETUP scope switch (SHOW / SYSTEM / USER) beside the mode buttons: the settings place's top level. */
 /* MODE › SCOPE › TAB (AC, Dec 14). Weight steps down a level at a time: MODE filled, SCOPE outlined, TAB text with an
    underline. The chevron leads from each level into its children. */
-#chrome #top .lvl{flex:none;color:var(--dim);font:700 1.1429rem/1 var(--mono);padding:0 1px;user-select:none}
+#chrome #top .lvl{flex:none;color:var(--mut);font:700 1.2857rem/1 var(--mono);padding:0 2px;user-select:none}
 #chrome #top .scopes{flex:none;display:flex;gap:0;padding:2px;border:1px solid var(--ln);border-radius:5px;background:#0d1014}
-#chrome #top .scopes button{min-height:calc(var(--mode-h) - 4px);padding:0 .5714rem;font:700 .7143rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:3px}
-#chrome #top .scopes button.sel{color:var(--tx);border-color:#8b97a3;background:#1c2229}
+#chrome #top .scopes button{min-height:calc(var(--mode-h) - 4px);padding:0 .6429rem;font:700 .8571rem var(--mono);letter-spacing:.08em;background:none;color:var(--mut);border:1px solid transparent;border-radius:3px}
+#chrome #top .scopes button.sel{color:#fff;border-color:#8b97a3;background:#2a323b}
+/* Tabs: same size as their parent scope, lighter weight, so the scope never reads smaller than what it holds. */
+#chrome[data-mode] #top #nav.view-links button{font-weight:600}
 #chrome #top .scopes button:hover{color:var(--tx)}
 #chrome[data-mode="setup"] #top #nav.view-links button.sel{border-bottom-color:#8b97a3}
 #chrome[data-mode="edit"] #top #nav.view-links button.sel{border-bottom-color:#f0b429}
@@ -1459,7 +1461,7 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 .showchip b,.showchip .ver,.showchip .pend{font-size:.7857rem}
 #linkchip{min-height:var(--tool-h);font-size:.7143rem}
 #linkchip::before{width:.5rem;height:.5rem}
-#panelclock{font-size:.7143rem}
+#panelclock{font-size:1rem;font-weight:700;color:var(--tx2,#c9d1d9);letter-spacing:.04em}
 #prog{font-size:.7857rem;padding:.2143rem .5714rem}
 .crumbs{font-size:.7857rem}
 .chipm{font-size:.7143rem}
