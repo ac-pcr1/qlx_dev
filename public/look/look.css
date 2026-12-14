@@ -495,19 +495,27 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .stage #sbar .plantool:last-child{border-radius:0 5px 5px 0}
 .stage #sbar .slayout:has(.plantool) .seg button:last-child{border-radius:0}
 .stage #sbar .plantool.sel{border-style:solid;border-color:var(--sel);color:#cfe4ff;background:#12263d}
+.stage #sbar a.plantool{display:inline-flex;align-items:center;border:1px dashed var(--ln);text-decoration:none}
+.stage #sbar a.plantool:hover{border-style:solid;border-color:var(--sel);color:#cfe4ff}
+/* STAGE corner label (AC, Dec 13): LIVE in RUN (read-only monitor), EDITING in EDIT. Static: no blink, no motion. */
+.stage #sbar .smode{flex:none;padding:.2143rem .7143rem;border:1px solid;border-radius:4px;font:800 .8571rem/1.2 var(--mono);letter-spacing:.12em}
+.stage #sbar .smode.live{color:var(--program);background:var(--program-fill);border-color:var(--program)}
+.stage #sbar .smode.editing{color:var(--edited);background:var(--edited-fill);border-color:var(--edited)}
+.stage.ro .smap .fx,.stage.ro .stile{cursor:default}
+.stage.ro .smap .fx:hover span{color:inherit}
 .smap{position:relative;width:100%;max-width:1400px;aspect-ratio:16/9;background:radial-gradient(ellipse at 50% 30%,#141a21,#090b0e);border:1px solid var(--ln);border-radius:8px;overflow:hidden}
-.smap .fx{position:absolute;transform:translate(-50%,-50%);width:58px;padding:4px 2px;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font:600 9px var(--mono);color:var(--dim)}
+.smap .fx{position:absolute;transform:translate(-50%,-50%);width:calc(58px * var(--ui-scale,1));padding:4px 2px;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;font:600 calc(9px * var(--ui-scale,1)) var(--mono);color:var(--dim)}
 /* Full level reads as a lit lamp, not a blown-out sun: the dot tops out below full opacity and the glow is small
    and half-transparent, so packed fixtures don't merge into one white blob. */
-.smap .fx i{width:22px;height:22px;border-radius:50%;background:var(--c,#e8e8e8);opacity:calc(.08 + .7 * var(--a,.1));box-shadow:0 0 calc(6px * var(--a,0)) color-mix(in srgb,var(--c,#fff) 40%,transparent);border:1px solid #39424c}
+.smap .fx i{width:calc(22px * var(--ui-scale,1));height:calc(22px * var(--ui-scale,1));border-radius:50%;background:var(--c,#e8e8e8);opacity:calc(.08 + .7 * var(--a,.1));box-shadow:0 0 calc(6px * var(--a,0)) color-mix(in srgb,var(--c,#fff) 40%,transparent);border:1px solid #39424c}
 .smap .fx.sel i{border:2px solid var(--grid);box-shadow:0 0 0 3px var(--grid-fill);opacity:1}
-.smap .fx b{font:700 12px var(--mono);color:var(--tx);line-height:1}
+.smap .fx b{font:700 calc(13px * var(--ui-scale,1)) var(--mono);color:var(--tx);line-height:1}
 .smap .fx span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.smap .fx em{font-style:normal;color:var(--intensity-ink,var(--mut));font-size:9px;min-height:10px;width:5ch;max-width:100%;overflow:hidden;text-align:center;white-space:nowrap}
+.smap .fx em{font-style:normal;color:var(--intensity-ink,var(--mut));font-size:calc(11px * var(--ui-scale,1));min-height:calc(11px * var(--ui-scale,1));width:5ch;max-width:100%;overflow:hidden;text-align:center;white-space:nowrap}
 .smap .fx:hover span{color:var(--tx)}
 .smap[hidden],.stiles[hidden]{display:none}
 /* STAGE GROUPS / TYPES: compact tiles in foldable sections, and PLAN's strip of fixtures not on the plan */
-.stiles{--tile-w:38px;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;margin-top:8px}
+.stiles{--tile-w:calc(46px * var(--ui-scale,1));display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;margin-top:8px}
 .ssec{flex:0 1 auto;max-width:100%;border:1px solid var(--ln);border-radius:6px;padding:4px 6px 6px;background:#0b0e12}
 .ssec.wide{flex-basis:100%}
 .ssec .hd{display:flex;align-items:center;gap:6px;min-height:22px;font:600 10px var(--mono);color:var(--dim);white-space:nowrap}
@@ -520,12 +528,20 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 .ssec .hd .sum::after{content:'24 LIT · AVG 100%';display:block;height:0;overflow:hidden;visibility:hidden}
 .ssec .hd .hint{color:var(--grid);margin-left:auto}
 .ssec.folded .hd{margin:0}
-.ssec .tiles{display:grid;gap:3px;margin-top:4px}
-.stile{width:var(--tile-w);height:30px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1px solid #2a323b;border-radius:3px;
+.ssec .tiles{display:grid;gap:calc(3px * var(--ui-scale,1));margin-top:4px}
+/* A tile reads as one unit: channel number on top, level under it, both large for the tile and white at any level
+   or colour (AC, Dec 13). No colour flip and no plate: an 8-way black outline plus a soft shadow keeps white text
+   readable on a full white tile. Tile, text and outline all scale with --ui-scale (COMPACT, STANDARD, CONTROL ROOM). */
+.stile{--o:calc(1px * var(--ui-scale,1));width:var(--tile-w);height:calc(40px * var(--ui-scale,1));padding:0 1px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2px * var(--ui-scale,1));
+  border:1px solid #2a323b;border-radius:calc(3px * var(--ui-scale,1));overflow:hidden;
   background:color-mix(in srgb,var(--c,#e8e8e8) calc(var(--a,.1) * 80%),#0b0e12)}
-.stile b{font:700 11px var(--mono);line-height:1;color:#fff;text-shadow:0 0 3px #000,0 0 1px #000}
-.stile em{font:600 9px var(--mono);font-style:normal;line-height:1;min-height:9px;color:#e8e8e8;text-shadow:0 0 3px #000}
-.stile.sel{outline:2px solid var(--grid);outline-offset:1px;border-color:var(--grid)}
+.stile :is(b,em){max-width:100%;overflow:hidden;white-space:nowrap;line-height:1;color:#fff;
+  text-shadow:calc(var(--o) * -1) 0 0 #000,var(--o) 0 0 #000,0 calc(var(--o) * -1) 0 #000,0 var(--o) 0 #000,
+    calc(var(--o) * -1) calc(var(--o) * -1) 0 #000,var(--o) var(--o) 0 #000,calc(var(--o) * -1) var(--o) 0 #000,var(--o) calc(var(--o) * -1) 0 #000,
+    0 0 calc(3px * var(--ui-scale,1)) #000}
+.stile b{font:800 calc(16px * var(--ui-scale,1)) var(--mono);letter-spacing:-.02em}
+.stile em{font:700 calc(13px * var(--ui-scale,1)) var(--mono);font-style:normal;min-height:calc(13px * var(--ui-scale,1));letter-spacing:-.03em}
+.stile.sel{outline:calc(2px * var(--ui-scale,1)) solid var(--grid);outline-offset:1px;border-color:var(--grid)}
 .smap.placing .fx,.stiles.placing .stile{cursor:grab;touch-action:none}
 .smap.placing{outline:1px dashed var(--grid);outline-offset:-1px}
 .stage-ghost{position:fixed;z-index:1000;transform:translate(-50%,-50%);pointer-events:none;padding:4px 8px;border-radius:12px;background:var(--grid);color:#000;font:700 11px var(--mono)}
@@ -1403,7 +1419,7 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 
 /* ---------- UI size (density.js, SETUP > USER > PREFERENCES > SIZE) ----------
    --ui-scale on <html>: SMALL 1, NORMAL 1.5, LARGE (CONTROL ROOM) 2. Scales the chrome, the command bar and the
-   PLAYBACK boards, small action buttons included; other pages keep compact sizes. Every size below is its SMALL size
+   PLAYBACK boards, small action buttons included; STAGE fixtures scale too (stage.js); other pages keep compact sizes. Every size below is its SMALL size
    times --ui-scale, so SMALL reproduces the pre-density sizes and the larger steps scale keys, tiles, tabs, pills
    and the TAKE row by the same factor. */
 :root{--ui-scale:1;--chrome-top:calc(40px * var(--ui-scale));--cmd-h:calc(86px * var(--ui-scale));--look-h:calc(56px * var(--ui-scale));--look-min:calc(150px * var(--ui-scale));--take-h:calc(38px * var(--ui-scale));--tile-h:calc(34px * var(--ui-scale));--tile-min:calc(128px * var(--ui-scale));--chip-h:calc(18px * var(--ui-scale));--mode-h:calc(26px * var(--ui-scale));--tool-h:calc(28px * var(--ui-scale));--play-gap:calc(8px * var(--ui-scale))}

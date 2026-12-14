@@ -77,6 +77,12 @@ export const TOPICS = [
     notes: 'LOOK, OVERLAY and FX accept a name or number; numbers are scoped to one kind and space. Quote a name with spaces. The LABEL text is the rest of the line, as typed. MOVE keeps the item ID; a taken number needs REPLACE.',
   },
   {
+    id: 'place', title: 'Place on the STAGE plan (EDIT)', words: ['PLACE'],
+    syntax: ['[selection] PLACE x y   (one fixture, x y 0-100 % of the plan)', '[selection] PLACE OFF   (off the plan)'],
+    examples: [['CH 101 PLACE 40 60', 'put channel 101 at 40 % across, 60 % down'], ['CH 101 THRU 110 PLACE OFF', 'take 101-110 off the plan'], ['CH 5 PLACE 50 50', 'channel 5 to the middle of the plan']],
+    notes: 'Same edit as STAGE > PLACE. 0 0 is the top left; the camera side is at the bottom. EDIT only.',
+  },
+  {
     id: 'undo', title: 'Undo and redo', words: ['UNDO', 'REDO'],
     syntax: ['UNDO   (Z, Ctrl+Z)', 'REDO   (Y, Ctrl+Y, Ctrl+Shift+Z)'],
     examples: [['UNDO', 'undo the last show edit'], ['Z', 'the same'], ['REDO', 'put it back']],

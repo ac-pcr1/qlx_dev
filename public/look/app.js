@@ -6,8 +6,9 @@
 // same parser as the terminal CLI (POST /api/cmd). The server prints each command back as the line it stands for,
 // and the bar shows it, so a button reads the same as typing it.
 //
-// RUN: operating the show only: PLAYBACK (and STAGE until AC decides). Typing on RUN pages goes into MANUAL.
-// EDIT: PROGRAMMER, LIBRARY (looks, overlays, FX), GROUPS, PALETTES, STAGE. Typing goes into the PROGRAMMER.
+// RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
+//   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
+// EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
 // SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: OUTPUTS, PAIR, LOCATIONS, MACHINE) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
@@ -281,10 +282,11 @@
     return out;
   };
   const NAV = {
-    // RUN is where the show runs: PLAYBACK, and STAGE until AC decides on it. The deck is the physical Stream Deck;
+    // RUN is where the show runs: PLAYBACK, and STAGE (read-only LIVE monitor). The deck is the physical Stream Deck;
     // its layout is SETTINGS > SHOW > DECKS (old links to the RUN deck view go there).
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
-    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX BUS'], ['stage', 'STAGE']],
+    // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
+    edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
     setup: [['showinfo', 'SHOW INFO'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
       ['outputs', 'OUTPUTS'], ['pair', 'PAIR'], ['locations', 'LOCATIONS'], ['machine', 'MACHINE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
