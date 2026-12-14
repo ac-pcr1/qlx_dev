@@ -210,6 +210,7 @@ export function checkCommand(show, cmd) {
       if (cmd.op === 'copy' && cmd.number != null && !numberOk(cmd)) return 'number must be above 0';
       if (cmd.op === 'label' && !(typeof cmd.name === 'string' && cmd.name.trim())) return 'label needs a name';
       if (cmd.op === 'fields' && !isObj(cmd.set)) return 'fields needs set: { ... }';
+      if (cmd.op === 'fields' && cmd.set.archived !== undefined && (cmd.kind !== 'look' || typeof cmd.set.archived !== 'boolean')) return 'archived is a look field: true or false';
       return null;
     }
     // The home palette (AC, Dec 6): a measured setpoint per fixture type, with per-fixture tweaks. A user setting,

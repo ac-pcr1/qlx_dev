@@ -397,8 +397,8 @@ export function housekeeping(show, doc, cmd) {
   return fields(show, doc, cmd);
 }
 
-// Object fields (CLI plan §2.7). set: { name, timing (null clears), tags, priority, merge, in, out, exclusive,
-// hit (null = not a hit), retrigger }.
+// Object fields (CLI plan §2.7). set: { name, timing (null clears), tags, archived (looks), priority, merge, in, out,
+// exclusive, hit (null = not a hit), retrigger }.
 export function fields(show, doc, cmd) {
   const sect = SECTION[cmd.kind];
   const next = structuredClone(doc);
@@ -410,6 +410,8 @@ export function fields(show, doc, cmd) {
     if (s.timing === null) delete o.timing;
     else if (s.timing) o.timing = { ...(o.timing || {}), ...s.timing };
     if (s.tags) o.tags = s.tags.map(String);
+    if (s.archived === true) o.archived = true;
+    else if (s.archived === false) delete o.archived;
   } else {
     for (const k of ['priority', 'merge', 'in', 'out']) if (s[k] != null) o[k] = s[k];
     if (s.exclusive !== undefined) { if (s.exclusive === null) delete o.exclusive; else o.exclusive = s.exclusive; }
