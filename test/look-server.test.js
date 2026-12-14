@@ -182,7 +182,7 @@ test('CLI says UNRECOGNIZED instead of BAD WORD for unknown tokens', async () =>
 });
 
 test('tablets and phones: the panel loads the touch styles and the phone view', async () => {
-  for (const p of ['/look/touch.css', '/look/phone.js']) assert.equal((await get(p)).status, 200, p);
+  for (const p of ['/look/touch.css', '/look/phone.js', '/look/keypad.js']) assert.equal((await get(p)).status, 200, p);
   const html = (await get('/')).body;
   assert.match(html, /interactive-widget=resizes-content/, 'Android shrinks the page for the on-screen keyboard');
   assert.ok(html.indexOf('/look/touch.css') > html.indexOf('/look/look.css'), 'touch.css after look.css');
