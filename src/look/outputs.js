@@ -18,6 +18,15 @@
 // RDM: a per-target switch, OFF by default, on RDM-capable protocols only. sACN never has one. Art-Net is capable
 // (ArtRdm) but the RDM engine is not built: ON is stored and shown as ARMED, nothing is sent.
 // Serial (USB Pro / Open DMX) targets and the Rust engine's multi-homing are later work.
+//
+// Priority (docs/PAIR.md, "QLX primary, Eos backup"): target.priority (0-200) overrides the show's per-universe sACN
+// priority on that target; null sends the show's. other: { name, priority } is the console that backs QLX up on the
+// same universes (e.g. EOS 90): priorityPlan() warns when this copy, live or standby, would not beat it.
+//
+// KILL: kill { how: 'stop' | 'terminate', at, by } stops every target. stop: nothing more is sent, receivers apply
+// their own data-loss setting (hold last look) after the sACN timeout. terminate: stream terminated (x3) first, so
+// receivers drop QLX at once. Kept in outputs.json until RELEASE (a restart stays killed). On a pair the leader's
+// kill is copied to the follower every poll (src/look/pair.js), so killing the leader never hands the rig to B.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,6 +50,23 @@ export const DEFAULT_KIND = 'tv-studio';
 export const profileFor = kind => ({ kind: PROFILES[kind] ? kind : DEFAULT_KIND, set: !!PROFILES[kind], ...(PROFILES[kind] || PROFILES[DEFAULT_KIND]) });
 
 const NAME_MAX = 24;
+export const KILL_HOW = Object.freeze(['stop', 'terminate']);
+const PRI_OK = v => Number.isInteger(v) && v >= 0 && v <= 200;
+// A priority field from the panel: '' / null -> null, else a whole number 0-200 (throws).
+export function parsePriority(v, what = 'PRIORITY') {
+  if (v == null || v === '' || (typeof v === 'string' && /^(show|none|-)$/i.test(v.trim()))) return null;
+  const n = Number(v);
+  if (!PRI_OK(n)) throw new Error(`${what}: 0-200`);
+  return n;
+}
+export function normKill(k) {
+  if (!k || typeof k !== 'object' || !KILL_HOW.includes(k.how)) return null;
+  return { how: k.how, at: typeof k.at === 'string' ? k.at.slice(0, 40) : null, by: typeof k.by === 'string' ? k.by.slice(0, 60) : null };
+}
+export function normOther(o) {
+  if (!o || typeof o !== 'object' || !PRI_OK(Number(o.priority))) return null;
+  return { name: cleanName(o.name) || 'OTHER', priority: Number(o.priority) };
+}
 const ROLES = new Set(['route', 'plant', 'control', 'optional']);
 const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().toUpperCase().slice(0, NAME_MAX);
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || 'x';
@@ -124,11 +150,12 @@ function normTarget(t, i) {
       ifname: typeof b.ifname === 'string' && b.ifname.trim() ? b.ifname.trim().slice(0, 64) : null,
     },
     dest: protocol === 'artnet' && isIPv4(t.dest) ? t.dest : null,
+    priority: PROTOCOLS[protocol].priority && PRI_OK(t.priority) ? t.priority : null,
   };
 }
 
-export const routeTarget = (enabled = true) => ({ id: 't_route', role: 'route', name: 'OS ROUTE', enabled, rdm: false, kind: 'net', protocol: 'sacn', universes: null, bind: { strategy: 'route' }, dest: null });
-const nicTarget = ip => ({ id: `t_nic_${slug(ip)}`, role: null, name: `NIC ${ip}`, enabled: true, rdm: false, kind: 'net', protocol: 'sacn', universes: null, bind: { strategy: 'ipv4', ipv4: ip, subnet: null, ifname: null }, dest: null });
+export const routeTarget = (enabled = true) => ({ id: 't_route', role: 'route', name: 'OS ROUTE', enabled, rdm: false, kind: 'net', protocol: 'sacn', universes: null, bind: { strategy: 'route' }, dest: null, priority: null });
+const nicTarget = ip => ({ id: `t_nic_${slug(ip)}`, role: null, name: `NIC ${ip}`, enabled: true, rdm: false, kind: 'net', protocol: 'sacn', universes: null, bind: { strategy: 'ipv4', ipv4: ip, subnet: null, ifname: null }, dest: null, priority: null });
 
 export function normalizeOutputs(c) {
   const seen = new Set(), names = new Set();
@@ -142,7 +169,7 @@ export function normalizeOutputs(c) {
     seen.add(t.id); names.add(t.name);
     targets.push(t);
   }
-  return { version: OUTPUTS_VERSION, mode: OUT_MODES.includes(c?.mode) ? c.mode : 'on', targets };
+  return { version: OUTPUTS_VERSION, mode: OUT_MODES.includes(c?.mode) ? c.mode : 'on', other: normOther(c?.other), kill: normKill(c?.kill), targets };
 }
 
 // No outputs.json yet: today's behaviour (OS route, or the --iface address), or the station's sacn-out.json.
@@ -200,7 +227,7 @@ export function senderTargets(cfg, adapters) {
   for (const t of cfg.targets) {
     const r = resolveTarget(t, adapters);
     if (r.state !== 'ok') continue;
-    out.push({ id: t.id, ip: r.ip, protocol: t.protocol, universes: t.universes ? new Set(t.universes) : null,
+    out.push({ id: t.id, ip: r.ip, protocol: t.protocol, universes: t.universes ? new Set(t.universes) : null, priority: t.priority ?? null,
       dest: t.protocol === 'artnet' ? (t.dest || directedBroadcast(r.ip, r.netmask)) : null });
   }
   return out;
@@ -246,7 +273,17 @@ export function editOutputs(cfg0, op, adapters = []) {
     let cfg = normalizeOutputs(cfg0);
     let message = 'SAVED';
     if (!op || typeof op !== 'object') throw new Error('NOTHING TO CHANGE');
-    if (op.mode != null) {
+    if (op.other !== undefined) {
+      if (op.other === null || op.other.priority == null || op.other.priority === '') { cfg.other = null; message = 'OTHER CONSOLE CLEARED'; }
+      else { cfg.other = { name: cleanName(op.other.name) || 'OTHER', priority: parsePriority(op.other.priority, 'OTHER CONSOLE PRIORITY') }; message = `OTHER CONSOLE ${cfg.other.name} ${cfg.other.priority}`; }
+    } else if (op.kill !== undefined) {
+      const how = String(op.kill?.how ?? 'stop').toLowerCase();
+      if (!KILL_HOW.includes(how)) throw new Error('KILL IS STOP OR TERMINATE');
+      cfg.kill = { how, at: new Date().toISOString(), by: typeof op.kill?.by === 'string' ? op.kill.by.slice(0, 60) : null };
+      message = `OUTPUT KILLED · ${how === 'stop' ? 'STOPPED' : 'STREAM TERMINATED'}`;
+    } else if (op.release !== undefined) {
+      cfg.kill = null; message = 'OUTPUT RELEASED';
+    } else if (op.mode != null) {
       const m = String(op.mode).toLowerCase();
       if (!OUT_MODES.includes(m)) throw new Error('MODE IS ON, BACKUP OR OFF');
       cfg.mode = m; message = `OUTPUT ${m.toUpperCase()}`;
@@ -288,8 +325,13 @@ export function editOutputs(cfg0, op, adapters = []) {
           t.protocol = p;
           if (!PROTOCOLS[p].rdmCapable) t.rdm = false;
           if (p !== 'artnet') t.dest = null;
+          if (!PROTOCOLS[p].priority) t.priority = null;
         }
         if ('universes' in s) t.universes = parseUniverses(s.universes);
+        if ('priority' in s) {
+          if (!PROTOCOLS[t.protocol].priority && s.priority != null && s.priority !== '') throw new Error(`PRIORITY: NOT ON ${PROTOCOLS[t.protocol].label}`);
+          t.priority = parsePriority(s.priority);
+        }
         if ('subnet' in s) {
           if (t.bind.strategy === 'route') throw new Error('OS ROUTE HAS NO ADAPTER');
           if (s.subnet && !parseCidr(s.subnet)) throw new Error(`BAD SUBNET ${s.subnet} (E.G. 10.0.0.0/8)`);
@@ -301,7 +343,8 @@ export function editOutputs(cfg0, op, adapters = []) {
           t.dest = s.dest || null;
         }
         setRdm(t, s.rdm);
-        message = s.rdm != null && Object.keys(s).length === 1 ? `${t.name} RDM ${t.rdm ? 'ON' : 'OFF'}`
+        message = 'priority' in s && Object.keys(s).length === 1 ? `${t.name} PRIORITY ${t.priority ?? 'SHOW'}`
+          : s.rdm != null && Object.keys(s).length === 1 ? `${t.name} RDM ${t.rdm ? 'ON' : 'OFF'}`
           : s.enabled != null && Object.keys(s).length === 1 ? `${t.name} ${t.enabled ? 'ON' : 'OFF'}` : `${t.name} SAVED`;
       } else throw new Error('NOTHING TO CHANGE');
     } else throw new Error('NOTHING TO CHANGE');
@@ -314,7 +357,7 @@ export function editOutputs(cfg0, op, adapters = []) {
   }
 }
 
-const STATE_TEXT = { ok: 'SENDING', disabled: 'OFF', down: 'DOWN', unbound: 'UNBOUND', ambiguous: 'AMBIGUOUS', held: 'HELD', off: 'MODE OFF' };
+const STATE_TEXT = { ok: 'SENDING', disabled: 'OFF', down: 'DOWN', unbound: 'UNBOUND', ambiguous: 'AMBIGUOUS', held: 'HELD', off: 'MODE OFF', killed: 'KILLED' };
 
 // The panel's view of the config: every target with where it binds now, what it sends and its counters.
 // stats: id -> { packets, errors, lastError }. held: the engine sends nothing (pair syncing, or --no-sacn).
@@ -323,14 +366,15 @@ export function outputsView(cfg, adapters, { stats = {}, showKind = '', held = f
   const targets = cfg.targets.map(t => {
     const r = resolveTarget(t, adapters);
     let state = r.state;
-    if (state === 'ok' && cfg.mode === 'off') state = 'off';
+    if (state === 'ok' && cfg.kill) state = 'killed';
+    else if (state === 'ok' && cfg.mode === 'off') state = 'off';
     else if (state === 'ok' && (held || (artnetHeld && t.protocol === 'artnet'))) state = 'held';
     const st = stats[t.id] || { packets: 0, errors: 0, lastError: null };
     const P = PROTOCOLS[t.protocol];
     return {
       id: t.id, role: t.role, name: t.name, enabled: t.enabled, kind: t.kind, protocol: t.protocol, protocolLabel: P.label,
       universes: t.universes, universesText: universesText(t.universes),
-      bind: t.bind, dest: t.dest,
+      bind: t.bind, dest: t.dest, priority: t.priority ?? null, priorityCapable: P.priority,
       resolved: { ip: r.ip, ifname: r.ifname, ...(t.protocol === 'artnet' && r.ip ? { dest: t.dest || directedBroadcast(r.ip, r.netmask) } : {}) },
       bindText: t.bind.strategy === 'route' ? 'OS ROUTE' : r.ip ? `${r.ip}${r.ifname ? ` · ${r.ifname}` : ''}` : t.bind.ipv4 || (t.bind.subnet ? `SUBNET ${t.bind.subnet}` : '—'),
       state, stateText: STATE_TEXT[state] || state.toUpperCase(),
@@ -343,13 +387,13 @@ export function outputsView(cfg, adapters, { stats = {}, showKind = '', held = f
   for (const t of targets) if (t.resolved.ip) used.set(t.resolved.ip, [...(used.get(t.resolved.ip) || []), t.name]);
   const sending = targets.filter(t => t.state === 'ok');
   return {
-    mode: cfg.mode,
+    mode: cfg.mode, other: cfg.other, kill: cfg.kill,
     profile: { kind: p.kind, set: p.set, plant: p.plant, control: p.control, optionalNet: p.optionalNet },
     optionalSlot: p.optionalNet && !cfg.targets.some(t => t.role === 'optional'),
     missingRoles: [['plant', p.plant], ['control', p.control]].filter(([role, label]) => label && !cfg.targets.some(t => t.role === role)).map(([role, label]) => ({ role, label })),
     targets,
     adapters: adapters.map(n => ({ name: n.name, ip: n.ip, netmask: n.netmask, usedBy: used.get(n.ip) || [] })),
-    summary: sending.length ? `SENDING ${sending.length} NET` : 'NONE',
+    summary: cfg.kill ? 'KILLED' : sending.length ? `SENDING ${sending.length} NET` : 'NONE',
   };
 }
 
@@ -403,6 +447,20 @@ export class OutputsHost {
     if (!this.out) return;
     this.out.setTargets(senderTargets(this.cfg, this.nics));
     this.out.backup = this.cfg.mode === 'backup';
+    const was = !!this.out.killed;
+    this.out.killed = !!this.cfg.kill;
+    if (!was && this.cfg.kill?.how === 'terminate') this.out.terminateAll();
+  }
+  get kill() { return this.cfg.kill; }
+  // The pair leader's kill, copied on the follower (src/look/pair.js). Saved, so a restart keeps it. true when changed.
+  adoptKill(k) {
+    const next = normKill(k);
+    if (JSON.stringify(next) === JSON.stringify(this.cfg.kill)) return false;
+    const cfg = { ...this.cfg, kill: next };
+    try { this._write(cfg); } catch (e) { this.warn(`outputs.json: ${e.message}`); }
+    this.cfg = cfg;
+    this.apply();
+    return true;
   }
   edit(op) {
     this.refresh();

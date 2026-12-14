@@ -166,7 +166,7 @@ dialog{background:color-mix(in srgb,var(--p2) var(--pop),transparent);backdrop-f
 /* STUDIO select: amber until the next command runs against the new home space. */
 #cmd #cmdspace.pending,#phspace.pending{border-color:var(--edited);color:var(--edited);background:var(--edited-fill);box-shadow:inset 0 0 0 1px var(--edited)}
 #cmd .cmdrow{display:flex;align-items:center;gap:10px;min-width:0}
-#page{height:calc(100% - var(--chrome-h) - var(--cmd-h))}
+#page{height:calc(100% - var(--chrome-h) - var(--state-h, 0px) - var(--cmd-h))}
 body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 #cmd #cmdlayer{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cmd #cmdlayer.onstage{color:var(--next)}
@@ -461,7 +461,7 @@ body.phone #chrome{--chrome-h:46px;--chrome-top:46px}
 .fullbtn{font:600 11px var(--mono);letter-spacing:.08em}
 .fullstat{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--dim)}
 body.full #chrome,body.full #cmd{display:none}
-body.full #page{height:calc(100% - var(--compact-feedback-height));overflow:hidden}
+body.full #page{height:calc(100% - var(--state-h, 0px) - var(--compact-feedback-height));overflow:hidden}
 body.full .playpage{height:100%;display:flex;flex-direction:column;padding:10px}
 body.full .playpage #pfilter{flex:0 0 auto;margin-bottom:10px}
 body.full #boards{flex:1 1 auto;min-height:0}
@@ -1419,19 +1419,31 @@ html:not([data-density="compact"]) #chrome #top #nav.view-links button{padding:0
 .board .lk button{min-height:var(--look-h);padding:calc(8px * var(--ui-scale,1)) calc(12px * var(--ui-scale,1));font-size:clamp(calc(14px * var(--ui-scale,1)),calc(1.5cqi * var(--ui-scale,1)),calc(20px * var(--ui-scale,1)))}
 .board .go{gap:calc(6px * var(--ui-scale,1))}
 .board .go button{min-height:var(--take-h);padding:calc(12px * var(--ui-scale,1));font-size:calc(13px * var(--ui-scale,1))}
+/* TAKE / BACK / RELEASE as one action group (AC, Dec 13): framed and set apart from the looks above it, RELEASE a step
+   further from TAKE. TAKE reads as the main action from a static outline in the board accent (theatre GO). Static:
+   no animation, pulse or glow. The outline is an inset shadow, so it takes no space and keyboard focus still shows. */
+.board .go{box-sizing:border-box;margin-top:var(--play-gap);padding:var(--play-gap);border:1px solid var(--ln);border-radius:calc(4px * var(--ui-scale,1));background:var(--p1)}
+.board .go .take{box-shadow:inset 0 0 0 calc(2px * var(--ui-scale,1)) var(--play-accent);border-color:var(--play-accent)}
+.board .go .take.armed{box-shadow:none}
+.board .go .danger{margin-left:calc(var(--play-gap) * 1.5)}
 /* zone D: OVERLAYS / FX / FX BUS tabs over one pane slot (panes stacked in one grid cell: switching never moves
    TAKE, the look grid, GM or the preview). */
 .play-layers{display:grid;gap:8px;min-width:0;border-top:1px solid var(--ln);padding-top:8px}
-.layer-tabs{display:flex;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
-.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:0;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
-.layer-tab.ov-tab{--layer-color:#e3ca72}
-.layer-tab.fx-tab{--layer-color:#c5aafb}
-.layer-tab.bus-tab{--layer-color:#5fd4c8}
-.layer-tab:hover{color:var(--tx);border-color:transparent;border-bottom-color:var(--ln2)}
-.layer-tab.sel{color:var(--layer-color);border-bottom-color:var(--layer-color)}
+.layer-tabs{display:flex;align-items:flex-end;gap:2px;min-width:0;border-bottom:1px solid var(--ln)}
+/* Folder tabs (AC, Dec 13): the selected tab is outlined top and sides in its layer colour and open at the bottom
+   into its pane; the line under the tabs takes the same colour, so the outline moves with the selection. Other tabs
+   have no outline. Static: no animation. */
+.layer-tab{display:inline-flex;align-items:center;gap:8px;min-height:calc(30px * var(--ui-scale,1));padding:0 calc(12px * var(--ui-scale,1));border:1px solid transparent;border-bottom:0;border-radius:calc(5px * var(--ui-scale,1)) calc(5px * var(--ui-scale,1)) 0 0;margin-bottom:-1px;background:none;color:var(--dim);font:700 calc(11px * var(--ui-scale,1)) var(--mono);letter-spacing:.08em;white-space:nowrap}
+.layer-tab.ov-tab,.play-layers[data-tab="ov"]{--layer-color:#e3ca72}
+.layer-tab.fx-tab,.play-layers[data-tab="fx"]{--layer-color:#c5aafb}
+.layer-tab.bus-tab,.play-layers[data-tab="bus"]{--layer-color:#5fd4c8}
+.play-layers[data-tab] .layer-tabs{border-bottom-color:var(--layer-color)}
+.layer-tab:hover{color:var(--tx);border-color:var(--ln2) var(--ln2) transparent}
+.layer-tab.sel,.layer-tab.sel:hover{color:var(--layer-color);border-color:var(--layer-color);border-width:calc(2px * var(--ui-scale,1)) 1px 0;background:var(--p1);box-shadow:0 1px 0 var(--p1)}
 .layer-tab .n{min-width:2ch;text-align:right;color:var(--mut)}
 .layer-tab.live .n{color:var(--tx)}
-/* Live layers on a hidden tab still show: a dot in the layer colour. Space is kept so the tab never resizes. */
+/* Live layers on a hidden tab (an overlay up, an FX running) still show: a dot in that tab's colour, never an outline.
+   Space is kept so the tab never resizes. */
 .layer-tab::after{content:'';width:calc(7px * var(--ui-scale,1));height:calc(7px * var(--ui-scale,1));border-radius:50%;background:var(--layer-color);visibility:hidden}
 .layer-tab.live:not(.sel)::after{visibility:visible}
 .layer-panes{display:grid;min-width:0}
@@ -1474,13 +1486,13 @@ body.full .layer-tab{min-height:clamp(32px,3cqi,44px);font-size:max(calc(11px * 
    #undersize (app.js Q.paintUndersize) names the window size below 1024x600. It takes no clicks. SETUP and EDIT have
    no minimum. */
 body.playback .playpage{min-width:1024px;box-sizing:border-box}
-#undersize{position:fixed;top:calc(var(--chrome-h) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
+#undersize{position:fixed;top:calc(var(--chrome-h) + var(--state-h, 0px) + 6px);left:50%;transform:translateX(-50%);z-index:190;max-width:calc(100vw - 24px);
   padding:.2857rem .7143rem;border:1px solid #6f5a3f;border-radius:4px;background:color-mix(in srgb,var(--p1) 92%,transparent);
   color:var(--warn);font:700 .7143rem/1.3 var(--mono);letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-body.full #undersize{top:6px}
+body.full #undersize{top:calc(var(--state-h, 0px) + 6px)}
 /* When a board's looks run past the bottom of the window (many looks, or a large DENSITY), the TAKE / BACK / RELEASE row
    stays pinned to the bottom of the page while the looks scroll under it. Its place in the board does not change. */
-body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;padding:var(--play-gap) 0;margin:calc(-1 * var(--play-gap)) 0;background:var(--p1);box-shadow:0 -1px 0 var(--ln)}
+body.playback:not(.full) .board .go{position:sticky;bottom:0;z-index:2;max-width:none;background:var(--p1)}
 body.playback:not(.full) .board .go button{max-width:calc(28rem / 3)}
 body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
 
@@ -1498,7 +1510,7 @@ body.playback:not(.full) .board .go .take{max-width:calc(28rem * .5)}
   .shot-badge{border-width:2px}
   .shot-badge.program{color:#000;background:#fff;border-color:#fff}
   .shot-badge.next{color:#fff}
-  .layer-tab.sel{color:#fff;border-bottom-width:3px}
+  .layer-tab.sel{color:#fff;border-top-width:3px}
   .layer-tab.live:not(.sel)::after{outline:1px solid #fff}
   .board .airbtn.on{outline:2px solid #fff;outline-offset:-2px}
 }
@@ -1520,3 +1532,28 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .locpage .loctable{margin-top:8px} .locpage .locwhere{word-break:break-all;max-width:392px}
 .locpage .locacts{white-space:nowrap} .locpage .locacts button{margin-left:4px}
 .locpage label input{vertical-align:middle}
+
+/* ---------- output state bar (app.js renderStateBar, src/look/output-state.js) ----------
+   Full time, every page and FULL SCREEN, one row under the chrome. Tally colours: LIVE program red, STANDBY preview
+   green, OUTPUT OFF amber across the whole row. Static: no animation. Scales with DENSITY (rem and --ui-scale). */
+:root{--state-h:calc(22px * var(--ui-scale,1))}
+#statebar{display:flex;align-items:center;gap:.5714rem;height:var(--state-h);box-sizing:border-box;padding:0 .7143rem;overflow:hidden;white-space:nowrap;
+  background:var(--bar);border-bottom:1px solid var(--ln);color:var(--tx2);font:700 .7143rem/1 var(--mono);letter-spacing:.04em;cursor:pointer}
+#statebar>*{flex:none}
+#statebar .sb-state{display:inline-flex;align-items:center;height:calc(var(--state-h) - 6px);padding:0 .5714rem;border:1px solid currentColor;border-radius:3px;letter-spacing:.1em}
+#statebar[data-state="live"] .sb-state{color:var(--program);background:var(--program-fill)}
+#statebar[data-state="standby"] .sb-state{color:var(--preview);background:var(--preview-fill)}
+#statebar[data-state="off"]{background:var(--edited-fill);border-bottom-color:var(--edited)}
+#statebar[data-state="off"] .sb-state{color:#07090b;background:var(--edited);border-color:var(--edited)}
+#statebar .sb-reason{color:var(--edited)}
+#statebar .sb-who+.sb-who::before,#statebar .sb-pri::before,#statebar .sb-u::before,#statebar .sb-ctl::before{content:'·';margin-right:.5714rem;color:var(--ln2)}
+#statebar .sb-bad{color:var(--edited)}
+#statebar .sb-warn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--edited)}
+body.phone #statebar{gap:.4rem;padding:0 6px}
+body.phone #statebar .sb-u,body.phone #statebar .sb-reason{display:none}
+
+/* SETUP > PAIR and OUTPUTS: warnings, the ADVANCED / KILL folds and the two danger buttons (FORCE FAILOVER, KILL OUTPUT). */
+td.warn,div.warn,span.warn,summary.warn{color:var(--warn)}
+details>summary.hd{cursor:pointer;list-style:revert;padding:6px 0}
+button.danger{color:#ffb4ae;border-color:#5a2a27}
+.pairstat td:first-child{color:var(--dim);white-space:nowrap}

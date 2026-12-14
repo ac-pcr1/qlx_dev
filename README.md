@@ -284,11 +284,13 @@ node src/server.js --node=B --peer=http://LX-A:8080
 ### Look server pair (SETUP > PAIR)
 
 The look server (`npm run look`, the desktop app, the SEA build) pairs the same way, set up in the panel:
-SETUP > PAIR, behind the Setup PIN. Steps: NODE (A primary, B backup), PEER (the other copy's address and a shared
-pair key: NEW KEY on one copy, paste it on the other, TEST LINK), TIMING (failover 1500 ms, poll 200 ms, backup sACN
-10 below the show priority), APPLY. Settings are per machine in `<show>.pair.json` beside the show, never in the
-show file, and take effect at once (no restart; a running copy keeps its output while it pairs). The top bar shows
-`A LEAD · B OK` / `B FOLLOW · A OK`; SETUP > PAIR shows the link and has HAND OVER and UNPAIR.
+SETUP > PAIR, behind the Setup PIN. The top of the page is the state: PRIMARY and SECONDARY (node, address, OK or
+DOWN, sACN priority), FAILOVER (armed, or why not) and one FORCE FAILOVER button with a confirm. The one-time setup
+sits under ADVANCED · PAIR SETUP (open until paired): THIS COPY (A primary, B backup), PEER ADDRESS, PAIR KEY (NEW KEY
+on A, COPY KEY, paste on B), FAILOVER 1500 ms, POLL 200 ms, STANDBY sACN 10 below the show priority, TEST LINK,
+SAVE · START PAIR. Settings are per machine in `<show>.pair.json` beside the show, never in the show file, and take
+effect at once (no restart; a running copy keeps its output while it pairs). Every page shows the output banner under
+the top bar: LIVE / STANDBY / OUTPUT OFF, primary and secondary, sACN priority, universes, who holds the rig.
 
 - The follower takes the leader's show (its own goes to SHOW > HISTORY first) and its live state every poll.
 - Panel, CLI, deck and kiosk commands on the follower run on the leader. A RossTalk line,
@@ -299,7 +301,8 @@ show file, and take effect at once (no restart; a running copy keeps its output 
 - `--node=A|B --peer=host[:port] --pair-key=…` (or `QLX_PAIR_KEY`) start a copy paired from the command line
   (headless, Docker); SETUP > PAIR is then read-only.
 - Stream Deck: on a paired copy the Companion exports reach whichever copy leads (PAIR STATUS and HAND OVER keys,
-  `pair_*` variables in `/api/companion`). Two-machine test: [docs/PAIR.md](docs/PAIR.md).
+  `pair_*` and `out_*` variables in `/api/companion`). Two-machine test and Eos-as-backup test: [docs/PAIR.md](docs/PAIR.md).
+- KILL (SETUP > OUTPUTS, Setup PIN) silences both copies; a killed leader stays leader, so the backup never takes over.
 
 ## Control room: tally, key feedback, status and the trigger log
 

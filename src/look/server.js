@@ -36,7 +36,8 @@ import { loadShowFile, writeJsonAtomic, readJson } from './showfile.js';
 import { loadShow } from './show.js';
 import { LookEngine } from './engine.js';
 import { allFrames, SacnOutput } from './output.js';
-import { OutputsHost, PROFILES, PROTOCOLS } from './outputs.js';
+import { OutputsHost, PROFILES, PROTOCOLS, KILL_HOW } from './outputs.js';
+import { outputStatus, outputText, priorityPlan, controlOf, selfAddress } from './output-state.js';
 import { handleRossTalkLine, handleClosureInput, execAll } from './triggers.js';
 import { startRossTalk, startClosureUdp } from '../inputs.js';
 import { CommandLine } from './cli/commandline.js';
@@ -407,6 +408,7 @@ export async function startLookServer(opts = {}) {
       tag: { get: () => docTag, adopt: t => { docTag = t; } },
       beforeCopy: doc => snapshot(doc, 'before pair copy'),
       onRole: (role, prev, reason) => { if (pair) applyRole(); if (prev) log(`Pair: ${pairCfg.node} ${prev} -> ${role} (${reason})`); },
+      kill: { get: () => outputs.kill, adopt: k => { if (outputs.adoptKill(k)) { outputCache = null; killLogged(k, `PAIR ${pair?.leaderLetter || 'LEADER'}`); } } },
     });
     if (out) out.sourceName = `${sourceName()} ${pairCfg.node}`.slice(0, 63);
     applyRole();
@@ -428,7 +430,65 @@ export async function startLookServer(opts = {}) {
     return { base, key: q.get('key') === '1', build: `qlx ${VERSION}`, ...(paired ? { pair: pairCfg.node === 'B' ? { A: peer, B: base } : { A: base, B: peer } } : {}) };
   };
   const pairView = (q, req) => ({ ok: true, ...pairStatus(), fromCli: pairFromCli, defaults: PAIR_DEFAULTS, limits: PAIR_LIMITS, version: VERSION, show: engine.show.name,
+    selfUrl: selfUrl(), output: outputState(), plan: plan(),
     config: { ...pairCfg, key: undefined, keySet: !!pairCfg.key, ...(q?.get?.('reveal') && isSetup(req) ? { key: pairCfg.key } : {}) } });
+
+  // ---- output state: the full-time banner, the priority plan, KILL / RELEASE (src/look/output-state.js) ----
+  const killLogged = (k, by) => {
+    const message = k ? `OUTPUT KILLED · ${k.how === 'terminate' ? 'STREAM TERMINATED' : 'STOPPED'}` : 'OUTPUT RELEASED';
+    log(`Outputs: ${message.toLowerCase()} (${by})`);
+    engine._log({ at: engine.now(), input: 'KILL', by, cmd: null, ok: true, message: `${message}${by ? ` · ${String(by).toUpperCase()}` : ''}`.slice(0, 160) });
+  };
+  const showPriorities = () => Object.values(engine.show.spaces).flatMap(S => Object.entries(S.universes).map(([u, o]) => ({ u: +u, priority: o.priority })));
+  const pairedOffset = () => (pairCfg.enabled && pairCfg.peer ? pairCfg.priorityOffset : null);
+  const plan = () => {
+    const cfg = outputs.cfg;
+    return priorityPlan({ universes: showPriorities(), mode: cfg.mode, backupOffset: out?.backupOffset ?? 10, pairOffset: pairedOffset(), other: cfg.other,
+      targets: outputs.view().targets.filter(t => t.enabled && t.protocol === 'sacn' && t.live).map(t => ({ name: t.name, priority: t.priority, universes: t.universes })) });
+  };
+  const selfUrl = () => {
+    const ip = selfAddress(outputs.nics, pairCfg.peer);
+    let pt = null;
+    try { pt = server.address()?.port ?? null; } catch {}   // not listening yet
+    return ip ? `http://${ip}${pt ? `:${pt}` : ''}` : null;
+  };
+  const control = () => {
+    if (!mon) return null;
+    const us = showUniverses(), own = {}, sources = [];
+    const fresh = out?.lastSend && Date.now() - out.lastSend.at <= 1500 && !out.killed && !out.hold;
+    for (const u of us) {
+      const ps = fresh ? (out.lastSend.universes[u] || []).filter(p => typeof p === 'number') : [];
+      if (ps.length) own[u] = Math.max(...ps);
+      for (const t of mon.live(u)) if (t.cid !== mon.ownCid) sources.push({ u, priority: t.priority ?? null, name: mon.sources.get(t.cid)?.name || '' });
+    }
+    const peerNode = pair?.status().peer?.node || (pairCfg.node === 'A' ? 'B' : 'A');
+    return controlOf({ universes: us, own, sources, self: pair ? `QLX ${pairCfg.node}` : 'QLX', names: pair ? { peer: `${sourceName()} ${peerNode}`.slice(0, 63), peerLabel: `QLX ${peerNode}` } : {} });
+  };
+  let outputCache = null, outputCacheAt = 0;
+  const outputState = () => {
+    const now = Date.now();
+    if (outputCache && now - outputCacheAt < 250) return outputCache;
+    const pl = plan();
+    outputCache = outputStatus({ sacn: !!out, hold: !!out?.hold, kill: outputs.kill, mode: outputs.cfg.mode, lastSend: out?.lastSend || null, now,
+      pair: pairStatus(), pairCfg, selfUrl: selfUrl(), other: outputs.cfg.other, control: control(), universes: showUniverses(), warnings: pl.warnings });
+    outputCacheAt = now;
+    return outputCache;
+  };
+  // KILL / RELEASE. Following with a leader answering: the leader sets it and this copy copies it back; applied here
+  // at once either way, so the stop never waits on the link.
+  const setKill = async (kill, by) => {
+    const op = kill ? { kill: { how: kill.how, by } } : { release: true };
+    let forwarded = false;
+    if (pair && !pair.leading) {
+      const f = await pair.sendKill(kill ? { how: kill.how, by } : null);
+      forwarded = !!f.ok;
+    }
+    const r = outputs.edit(op);
+    if (!r.ok) return r;
+    killLogged(outputs.kill, by);
+    outputCache = null;
+    return { ok: true, message: r.message + (pair ? (forwarded ? ' · BOTH COPIES' : pair.leading ? ' · FOLLOWER COPIES IT' : ' · THIS COPY ONLY (NO LEADER)') : ''), kill: outputs.kill };
+  };
 
   // ---- command lines: one bar per panel tab (selection, open object, history), plus RossTalk and OSC ----
   const bars = new Map();
@@ -536,7 +596,7 @@ export async function startLookServer(opts = {}) {
   const runtimeState = () => {
     const st = engine.status();
     for (const [id, rt] of Object.entries(engine.runtime.spaces)) st[id].back = rt.prev ? rt.prev.look : undefined;
-    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus() };
+    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus(), output: outputState() };
   };
   function showChanged() {
     showSeq++; summaryCache = null; docTag = crypto.randomUUID();
@@ -822,6 +882,8 @@ export async function startLookServer(opts = {}) {
         v[`bus_${id}`] = st[R.space].bus?.some(o => o.recipe === id) ? 1 : 0;
       }
       companionN = (companionN + 1) % 1e9;
+      const os = outputState();
+      v.out_state = os.label; v.out_live = os.state === 'live' ? 1 : 0; v.out_killed = os.kill ? 1 : 0; v.out_priority = os.priority ?? ''; v.out_text = outputText(os);
       return Object.assign(v, companionPairVars(pairStatus(), companionN, handoverArmed()));
     },
     'POST /api/command': (q, b, req) => {
@@ -1301,15 +1363,29 @@ export async function startLookServer(opts = {}) {
     'POST /api/setup/lock': (q, b, req) => { sessions.delete(req.headers['x-qlx-setup']); return { ok: true, message: 'LOCKED' }; },
     // TOOLS > SETTINGS > APP: anyone reads them (every tablet uses them), only Setup changes them.
     // SETUP > OUTPUTS. Reading is open (status); changes need the Setup PIN.
-    'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES }; },
+    'GET /api/outputs': (q) => { if (q.get('refresh') === '1') outputs.refresh(true); return { ok: true, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), protocols: PROTOCOLS, profiles: PROFILES, plan: plan(), pairOffset: pairedOffset(), backupOffset: out?.backupOffset ?? 10, output: outputState() }; },
+    // KILL: { how: 'stop' | 'terminate' }; RELEASE. Setup PIN. Pair-wide (see setKill).
+    'POST /api/outputs/kill': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      const how = String(b?.how ?? 'stop').toLowerCase();
+      if (!KILL_HOW.includes(how)) return { ok: false, message: 'KILL IS STOP OR TERMINATE' };
+      return setKill({ how }, `panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim());
+    },
+    'POST /api/outputs/release': async (q, b, req) => {
+      if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
+      if (!outputs.kill) return { ok: true, message: 'NOT KILLED' };
+      return setKill(null, `panel ${whoFor(req).operator || req.socket.remoteAddress || ''}`.trim());
+    },
     'GET /api/outputs/devices': () => { outputs.refresh(true); return { ok: true, adapters: outputs.nics }; },
     'GET /api/outputs/live': (q) => outputs.live(q.get('id') || ''),
     'POST /api/outputs': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP PIN' };
       const op = b?.set || {};
+      if (op.kill !== undefined || op.release !== undefined) return { ok: false, message: 'USE /api/outputs/kill OR /release' };
       const r = outputs.edit(op.applyProfile === true ? { applyProfile: engine.show.showKind || engine.doc?.showKind || '' } : op);
       if (r.ok) engine._log({ at: engine.now(), input: 'SETUP OUTPUTS', by: 'panel', cmd: null, ok: true, message: r.message });
-      return { ...r, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }) };
+      outputCache = null;
+      return { ...r, ...outputs.view({ showKind: engine.show.showKind || engine.doc?.showKind || '' }), plan: plan(), pairOffset: pairedOffset(), backupOffset: out?.backupOffset ?? 10 };
     },
     'GET /api/settings': () => ({ ok: true, settings: appSettings, defs: APP_SETTINGS }),
     'POST /api/settings': (q, b, req) => {
@@ -1363,6 +1439,14 @@ export async function startLookServer(opts = {}) {
       return { ok: true, node: pairCfg.node, role: pair?.role ?? null, version: VERSION, show: engine.show.name, peer: pairCfg.peer };
     },
     'POST /api/peer/sync': (q, b, req) => peerCall(req, () => pair.node.handleSync(b)),
+    'POST /api/peer/kill': (q, b, req) => peerCall(req, () => {
+      if (!pair.leading) return { ok: false, message: 'NOT LEADING' };
+      const k = b?.kill;
+      if (k && !KILL_HOW.includes(k.how)) return { ok: false, message: 'KILL IS STOP OR TERMINATE' };
+      const r = outputs.edit(k ? { kill: { how: k.how, by: `peer ${pair.status().peer?.node || ''} ${k.by || ''}`.trim() } } : { release: true });
+      if (r.ok) { killLogged(outputs.kill, `peer ${pair.status().peer?.node || ''}`.trim()); outputCache = null; }
+      return r;
+    }),
     'POST /api/peer/apply': (q, b, req) => peerCall(req, () => pair.node.handleApply(b)),
     'POST /api/peer/promote': (q, b, req) => peerCall(req, () => pair.node.handlePromote(b)),
     'POST /api/peer/handover': (q, b, req) => peerCall(req, async () => {
