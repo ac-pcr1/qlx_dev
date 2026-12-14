@@ -1645,6 +1645,7 @@
         h('span', { class: 'sf-name', title: doc.name || '' }, U(doc.name || 'UNTITLED')),
         h('span', { class: 'tag sf-kind' + (doc.showKind ? '' : ' unset'), title: 'Show type. Set on SHOW WIZARD.' },
           doc.showKind ? `SHOW TYPE: ${kindLabel(doc.showKind)}` : 'SHOW TYPE NOT SET'),
+        h('button', { class: 'act sf-info', title: 'Show name, show type, venue, site, note, notes. Also in SAVE AS.', onclick: () => Q.showInfo.edit() }, 'EDIT INFO…'),
         impBusy || opening ? h('span', { class: 'dim m' }, 'READING FILE…') : null),
       h('div', { class: 'showfile-actions' },
         h('button', { class: 'act' + (opening ? ' sel' : ''), disabled: opening, title: 'Open a QLX show file (.qlx.json) as the live show. Preview, then OPEN. Current show copied to HISTORY.', onclick: pickOpenShow }, 'OPEN SHOW…'),
@@ -1719,46 +1720,63 @@
   Q.pages.show.saved = () => redrawShow();
   Q.pages.show.openWizard = () => { showView = 'wizard'; wizardOpen = true; wizardStep = 0; wiz = kindDefaults(wiz.kind || 'tv-studio'); redrawShow(); };
 
-  // ---------- SHOW INFO (SETUP > SHOW): name, show type, location, notes. Saved in the show file. ----------
-  // The same fields the SHOW WIZARD sets (config section 'show'); here as a plain form.
-  const redrawShowInfo = page('showinfo', async root => {
-    const doc = await Q.loadDoc();
-    const L0 = doc.location && typeof doc.location === 'object'
-      ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
-      : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
-    const f = {
-      name: inp(doc.name || '', { maxlength: 80 }),
-      kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])]),
-      venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING' }), site: inp(L0.site, { placeholder: 'SITE / CITY' }), note: inp(L0.note, { placeholder: 'NOTE' }),
-      about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES' }, doc._about || ''),
-    };
-    const saveInfo = async () => {
-      const cur = await Q.loadDoc();
-      const steps = [];
-      if (f.name.value.trim() !== (cur.name || '')) steps.push(['name', f.name.value]);
-      if (f.kind.value !== (cur.showKind || '')) steps.push(['showKind', f.kind.value]);
-      const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
-      if (JSON.stringify(loc) !== JSON.stringify(L0)) steps.push(['location', loc]);
-      if (f.about.value.trim() !== (cur._about || '')) steps.push(['about', f.about.value.trim() ? f.about.value : null]);
-      if (!steps.length) return { ok: true };
-      let r = { ok: true };
-      for (const [key, value] of steps) {
-        r = await Q.send({ op: 'config', section: 'show', key, value });
-        if (!r.ok) break;
-      }
-      if (r.ok) { Q.toast('SAVED SHOW INFO'); Q.doc = null; }
-      return r;
-    };
-    const bar = h('div', { class: 'full row actbar' }, h('button', { class: 'on', onclick: () => guard.save() }, 'SAVE SHOW INFO'));
-    const form = h('div', { class: 'form' },
-      field('NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about), bar);
-    const guard = Q.watchForm({ id: 'showinfo', label: 'SHOW INFO', scope: form, bar, save: saveInfo });
-    root.replaceChildren(h('div', { class: 'pad setup2 showinfo' },
-      h('div', { class: 'panel' }, h('div', { class: 'hd' }, 'SHOW INFO', h('span', { class: 'r' }, 'SHOW FILE')),
-        h('p', { class: 'dim m' }, 'SHOW TYPE sets the SHOW WIZARD and OUTPUTS defaults. Open, import, export: TOOLS > SHOW FILE.'),
-        form)));
-  });
-  Q.pages.showinfo.saved = () => redrawShowInfo();
+  // ---------- SHOW INFO: name, show type, venue, site, note, notes. Saved in the show file. ----------
+  // AC, Dec 14: "show info should be rolled into the save". No tab of its own: the fields are in SAVE AS, and EDIT INFO…
+  // on the SHOW FILE overview and in the show chip opens them alone. Same fields the SHOW WIZARD sets; each change is
+  // one { op: 'config', section: 'show' } (Setup PIN). Without the PIN the fields show read-only.
+  Q.showInfo = {
+    async form() {
+      const doc = await Q.loadDoc();
+      const L0 = doc.location && typeof doc.location === 'object'
+        ? { venue: doc.location.venue || '', site: doc.location.site || '', note: doc.location.note || '' }
+        : { venue: typeof doc.location === 'string' ? doc.location : '', site: '', note: '' };
+      const ro = !Q.setupOk, off = ro ? { disabled: true } : {};
+      const f = {
+        name: inp(doc.name || '', { maxlength: 80, ...off }),
+        kind: sel(doc.showKind || '', [['', 'NOT SET'], ...SHOW_KINDS.map(K => [K.id, K.label])], off),
+        venue: inp(L0.venue, { placeholder: 'VENUE / BUILDING', ...off }), site: inp(L0.site, { placeholder: 'SITE / CITY', ...off }),
+        note: inp(L0.note, { placeholder: 'NOTE', ...off }),
+        about: h('textarea', { class: 'm', rows: 3, maxlength: 500, placeholder: 'NOTES', ...off }, doc._about || ''),
+      };
+      const steps = () => {
+        const out = [];
+        if (f.name.value.trim() !== (doc.name || '')) out.push(['name', f.name.value]);
+        if (f.kind.value !== (doc.showKind || '')) out.push(['showKind', f.kind.value]);
+        const loc = { venue: f.venue.value, site: f.site.value, note: f.note.value };
+        if (JSON.stringify(loc) !== JSON.stringify(L0)) out.push(['location', loc]);
+        if (f.about.value.trim() !== (doc._about || '')) out.push(['about', f.about.value.trim() ? f.about.value : null]);
+        return out;
+      };
+      const node = h('div', { class: 'form showinfo-form' },
+        field('SHOW NAME', f.name), field('SHOW TYPE', f.kind), field('VENUE', f.venue), field('SITE', f.site), field('NOTE', f.note), field('NOTES', f.about),
+        ro ? h('p', { class: 'full dim m' }, 'READ ONLY · SETUP PIN TO EDIT') : null);
+      // Send the changed fields; stops at the first refusal.
+      const apply = async () => {
+        if (ro) return { ok: true, changed: 0 };
+        const todo = steps();
+        let r = { ok: true };
+        for (const [key, value] of todo) { r = await Q.send({ op: 'config', section: 'show', key, value }); if (!r.ok) break; }
+        if (todo.length) Q.doc = null;
+        Q.actionResult('SHOW INFO', r);
+        return { ...r, changed: todo.length };
+      };
+      return { node, apply, ro, changed: () => !ro && steps().length > 0 };
+    },
+    // EDIT INFO…: the fields alone, for when nothing is being saved as.
+    async edit() {
+      const fm = await Q.showInfo.form();
+      const d = h('dialog', { class: 'showinfo-dlg' }, h('div', { class: 'hd' }, 'SHOW INFO'), fm.node,
+        h('menu', {}, h('button', { onclick: () => d.close('') }, fm.ro ? 'CLOSE' : 'CANCEL'), fm.ro ? null : h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE INFO')));
+      const res = await new Promise(res => { d.onclose = () => { res(d.returnValue); d.remove(); }; document.body.append(d); d.showModal(); });
+      if (res !== 'ok') return false;
+      const r = await fm.apply();
+      if (!r.ok) { Q.toast(r.message || 'SHOW INFO NOT SAVED', true); return false; }
+      if (r.changed) Q.toast('SAVED SHOW INFO');
+      Q.pages[Q.page]?.saved?.();
+      Q.render();
+      return true;
+    },
+  };
 
   // ---------- KIOSKS: locked-down playback pages for installs (/kiosk/<id>) ----------
   // A kiosk is one space and a short list of looks, overlays and FX it may fire (and optionally ALL OFF). Its key is

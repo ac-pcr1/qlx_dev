@@ -1634,6 +1634,10 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 .saveas .saveas-dest{word-break:break-all;margin:2px 0 6px}
 .saveas .saveas-dest .sel{user-select:all}
 .saveas .saveas-where{flex-wrap:wrap}
+.saveas .saveas-info{margin:6px 0 2px}
+.saveas .saveas-info>summary{cursor:pointer}
+.saveas .showinfo-form,.showinfo-dlg .showinfo-form{grid-template-columns:110px 1fr;margin-top:6px}
+.showinfo-dlg{min-width:min(520px,92vw)}
 .saveas input+.seg,.saveas .seg+input{margin-top:6px}
 
 /* ---------- output state bar (app.js renderStateBar, src/look/output-state.js) ----------

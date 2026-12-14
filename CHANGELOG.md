@@ -4,6 +4,10 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 
 ## 0.6.0 (2026-12-14)
 - SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
+- SHOW INFO (show name, show type, venue, site, note, notes) moves into the save: SAVE AS shows it under SHOW INFO
+  and writes changed fields to the show before the copy is made; EDIT INFO… on the SHOW FILE overview and in the show
+  chip opens it alone. The SHOW INFO tab is gone. Editing needs the Setup PIN (read only without it). SAVE AS's name
+  field reads FILE NAME.
 - Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
   this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
   TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.

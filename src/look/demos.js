@@ -70,7 +70,7 @@ export function readDemo(id, dir = EXAMPLES) {
 // What a show without fixtures and looks is: nothing in it to lose.
 export const isEmptyShow = doc => !count(doc?.fixtures) && !count(doc?.looks);
 
-// Show kinds offered on SETUP > SHOW INFO and the show wizard (ids match demos where possible).
+// Show kinds offered on SHOW INFO (SAVE AS, EDIT INFO…) and the show wizard (ids match demos where possible).
 export const SHOW_KINDS = [
   { id: 'tv-studio', label: 'TV studio', blurb: 'Broadcast studio: dayparts, hits, talent looks.', demoId: 'studio',
     spaces: [{ name: 'Studio 1', from: 1, to: 3 }, { name: 'Flash 1', from: 8, to: 8 }] },

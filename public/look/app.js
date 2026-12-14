@@ -9,7 +9,7 @@
 // RUN: operating the show only: PLAYBACK and STAGE. Typing on RUN pages goes into MANUAL. RUN > STAGE is a read-only
 //   monitor; STAGE is one page in both modes: LIVE monitor in RUN, EDITING in EDIT.
 // EDIT: PROGRAMMER, PLAYBACK (looks, overlays, FX), STAGE, TALENT, GROUPS, PALETTES, FX (the FX bus). Typing goes into the PROGRAMMER.
-// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW INFO, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
+// SETTINGS (mode id 'setup'): the settings place, three scopes. SHOW (show file: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS,
 // DECKS) and SYSTEM (this machine: SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS) are behind the shared Setup PIN; USER
 // (PREFERENCES, this browser) is not. TOOLS holds actions: SHOW FILE, SAVE, LABS, LOCK.
 (() => {
@@ -311,8 +311,9 @@
     run: [['playback', 'PLAYBACK'], ['stage', 'STAGE']],
     // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
     edit: [['programmer', 'PROGRAMMER'], ['library', 'PLAYBACK'], ['stage', 'STAGE'], ['talent', 'TALENT'], ['groups', 'GROUPS'], ['palettes', 'PALETTES'], ['bus', 'FX']],
-    // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays.
-    setup: [['showinfo', 'SHOW INFO'], ['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
+    // SHOW FILE (AC, Dec 14): also a SETTINGS > SHOW tab, where people look; TOOLS > SHOW FILE stays. SHOW INFO has no tab:
+    // it is edited with the save (SAVE AS, EDIT INFO… on the SHOW FILE overview and the show chip).
+    setup: [['show', 'SHOW FILE'], ['config', 'CONFIG'], ['triggers', 'TRIGGERS'], ['tsl', 'TSL'], ['patch', 'PATCH'], ['kiosks', 'KIOSKS'], ['decks', 'DECKS'],
       ['machine', 'SETUP'], ['outputs', 'OUTPUTS'], ['pair', 'FAILOVER'], ['locations', 'STORAGE'], ['paths', 'PATHS'],
       ['settings', 'PREFERENCES']],
   };
@@ -321,7 +322,7 @@
   // <show>.access.json). USER: this browser (localStorage). TOOLS holds actions only (SHOW FILE, LABS, LOCK).
   // SHOW and SYSTEM pages are behind the Setup PIN as before; USER needs none.
   Q.SETUP_SCOPES = [
-    ['show', 'SHOW', ['showinfo', 'show', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
+    ['show', 'SHOW', ['show', 'config', 'triggers', 'tsl', 'patch', 'kiosks', 'decks']],
     // SYSTEM order and names (AC, Dec 14): SETUP (page id 'machine') first, the one-time config, then OUTPUTS, FAILOVER
     // (page id 'pair'), STORAGE (page id 'locations'), PATHS.
     ['system', 'SYSTEM', ['machine', 'outputs', 'pair', 'locations', 'paths']],
@@ -1078,10 +1079,13 @@
       Q.locations ? OPTIONAL_KINDS.filter(([k]) => !kindsSet.has(k)).map(([, label]) => h('button', { type: 'button', disabled: true, title: 'ADD LOCATION… (SETUP PIN)' }, `${label} · NOT SET UP`)) : null);
     nameInp.addEventListener('input', drawDest);
     dirInp.addEventListener('input', drawDest);
+    // SHOW INFO rides with the save (AC, Dec 14): changed fields are written to the show before the copy is made.
+    const info = await Q.showInfo?.form();
     const d = h('dialog', { class: 'saveas' }, h('div', { class: 'hd' }, 'SAVE AS'),
-      h('div', { class: 'k' }, 'NAME'), nameInp,
+      h('div', { class: 'k' }, 'FILE NAME'), nameInp,
       h('div', { class: 'k' }, 'WHERE'), seg, extra,
       h('div', { class: 'k' }, 'FILE'), dest,
+      info ? h('details', { class: 'saveas-info', open: true }, h('summary', { class: 'k' }, 'SHOW INFO'), info.node) : null,
       h('menu', {},
         Q.locations ? h('button', { type: 'button', title: 'Folder, S3, Google Drive, OneDrive, Dropbox (Setup PIN)', onclick: () => d.close('add') }, 'ADD LOCATION…') : null,
         h('button', { onclick: () => d.close('') }, 'CANCEL'), h('button', { class: 'on', onclick: () => d.close('ok') }, 'SAVE')));
@@ -1092,6 +1096,10 @@
     const ok = res === 'ok';
     const name = nameInp.value.trim();
     if (!ok || !name) return;
+    if (info?.changed()) {
+      const ir = await info.apply();
+      if (!ir.ok) return Q.toast(`NOT SAVED · SHOW INFO: ${ir.message || 'REFUSED'}`, true);
+    }
     if (to.startsWith('loc:')) { const x = curLoc(); await Q.locations.saveTo(x.id, name, x.label); return; }
     if (to === 'computer') {
       if (compWay === 'folder') {
@@ -1155,7 +1163,8 @@
       h('div', { class: 'showchipline' }, h('b', {}, (Q.show?.name || '').toUpperCase()), h('span', { class: 'ver' }, `v${sv.rev ?? 1}`), sv.pending ? h('span', { class: 'pend' }, `+${sv.pending}`) : null),
       h('div', { class: 'row' },
         h('button', { class: 'on', onclick: async () => { await Q.saveShow(); d.close(); } }, 'SAVE'),
-        h('button', { onclick: async () => { d.close(); await Q.saveShowAs(); } }, 'SAVE AS…')),
+        h('button', { onclick: async () => { d.close(); await Q.saveShowAs(); } }, 'SAVE AS…'),
+        Q.showInfo ? h('button', { title: 'Show name, show type, venue, site, note, notes', onclick: async () => { d.close(); await Q.showInfo.edit(); } }, 'EDIT INFO…') : null),
       h('div', { class: 'k' }, 'HISTORY'),
       h('div', { class: 'histlist' }, hist.length ? hist.slice(0, 12).map(x => h('div', { class: 'histrow' },
         h('span', { class: 'm' }, x.at ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : x.file),
