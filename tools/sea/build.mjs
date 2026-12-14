@@ -39,6 +39,17 @@ for (const rel of tracked) {
   files[rel.split(path.sep).join('/')] = buf.toString('base64');
 }
 if (!files['src/look/server.js']) throw new Error('src/look/server.js is not tracked by git');
+// The app's own sign-in clients (src/look/locations.js builtinClients, docs/LOCATIONS.md), never in git: from
+// QLX_GDRIVE_CLIENT_ID + QLX_GDRIVE_CLIENT_SECRET at build time (a CI secret or variable), else this checkout's
+// config/oauth-clients.json. Without either, the build asks for a client under ADVANCED.
+{
+  const e = process.env, own = path.join(ROOT, 'config', 'oauth-clients.json');
+  const json = e.QLX_GDRIVE_CLIENT_ID && e.QLX_GDRIVE_CLIENT_SECRET
+    ? JSON.stringify({ gdrive: { clientId: e.QLX_GDRIVE_CLIENT_ID.trim(), clientSecret: e.QLX_GDRIVE_CLIENT_SECRET.trim() } })
+    : fs.existsSync(own) ? fs.readFileSync(own, 'utf8') : null;
+  if (json) { JSON.parse(json); files['config/oauth-clients.json'] = Buffer.from(json).toString('base64'); }
+  console.log(`built-in Google Drive sign-in: ${json ? 'yes' : 'no'}`);
+}
 fs.writeFileSync(path.join(work, 'app.json'), JSON.stringify(files));
 const build = { version: pkg.version, commit: git(['rev-parse', '--short', 'HEAD']), date: new Date().toISOString() };
 fs.writeFileSync(path.join(work, 'build.json'), JSON.stringify(build));

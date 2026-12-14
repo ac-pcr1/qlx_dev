@@ -79,6 +79,32 @@ mirrored), so the store is not listed again as a location. For another bucket, a
 
 ## Google Drive (API)
 
+### Built-in sign-in (one CONNECT)
+
+A QLX build can carry its own Google OAuth client, so ADD LOCATION > GOOGLE DRIVE is one button: CONNECT, enter the
+code on any phone or computer, allow. No Cloud console for the person signing in. The client is never in this repo.
+QLX reads it from, first found:
+
+- `QLX_GDRIVE_CLIENT_ID` and `QLX_GDRIVE_CLIENT_SECRET` (environment, at run time; Docker or a hosted deploy sets these);
+- the file named by `QLX_OAUTH_CLIENTS`;
+- `config/oauth-clients.json` in the app folder (git ignores it):
+
+```json
+{ "gdrive": { "clientId": "….apps.googleusercontent.com", "clientSecret": "…" } }
+```
+
+Builds: `tools/sea/build.mjs` puts it in the single-file build (and so the desktop app) from `QLX_GDRIVE_CLIENT_ID`
+and `QLX_GDRIVE_CLIENT_SECRET` set while it runs (a CI secret or variable), or from the checkout's
+`config/oauth-clients.json`. It prints `built-in Google Drive sign-in: yes` or `no`, never the values. The GitHub
+release workflow passes repository secrets of those names when they exist. A private build (another remote's CI)
+sets its own; an organization's client set to Internal lets only that organization's accounts sign in.
+
+The client is the kind below (TVs and Limited Input devices, scope `drive.file`). For an installed app Google does not
+treat its secret as secret. Without one, or to use another, fill CLIENT ID and CLIENT SECRET under ADVANCED: a
+location's own client wins. The panel is only told that a built-in client exists, never its values.
+
+### Own OAuth client
+
 1. Google Cloud console: a project, enable **Google Drive API**.
 2. OAuth consent screen: External (or Internal for a Workspace org). Scope `…/auth/drive.file` only. In
    **Testing**, refresh tokens expire after 7 days: publish the app (drive.file needs no Google review) or sign in again weekly.

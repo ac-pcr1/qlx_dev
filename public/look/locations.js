@@ -120,6 +120,13 @@
     const vals = { ...(existing || {}) };
     const body = h('div', {});
     const testLine = h('div', { class: 'm dim loctest' }, '');
+    // The app's own sign-in client (a build's): GOOGLE DRIVE is one CONNECT unless ADVANCED fields are filled.
+    const builtin = () => !!cfg.builtin?.[kind];
+    const advSet = () => (kinds[kind] || []).some(f => f.advanced && (vals[f.key] || existing?.secretSet?.[f.key]));
+    const quick = () => !existing && builtin() && !advSet();
+    let saveBtn = null;
+    const saveLabel = () => (quick() ? 'CONNECT' : 'SAVE');
+    const relabel = () => { if (saveBtn) saveBtn.textContent = saveLabel(); };
     const read = () => {
       const o = { kind, label: vals.label || '', probe: vals.probe || '' };
       for (const f of kinds[kind] || []) if (vals[f.key] != null) o[f.key] = vals[f.key];
@@ -127,22 +134,28 @@
     };
     const field = (key, label, { secret = false, set = false, ph = '', required = false } = {}) => {
       const inp = h('input', { class: 'm', type: secret ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', value: vals[key] || '',
-        placeholder: secret && set ? 'SAVED · BLANK KEEPS IT' : ph, oninput: e => { vals[key] = e.target.value; testLine.textContent = ''; } });
+        placeholder: secret && set ? 'SAVED · BLANK KEEPS IT' : ph, oninput: e => { vals[key] = e.target.value; testLine.textContent = ''; relabel(); } });
       return h('label', { class: 'locfield' }, h('span', { class: 'k' }, `${label}${required ? ' *' : ''}`), inp);
     };
+    const fieldFor = f => field(f.key, f.label, { secret: f.secret, set: existing?.secretSet?.[f.key], required: f.required && !f.unless && !(f.builtin && builtin()),
+      ph: { region: 'us-east-1', tenant: 'common', folder: kind === 'onedrive' ? 'APP FOLDER' : 'QLX', prefix: 'qlx/shows', endpoint: 'https://… (S3-COMPATIBLE)', profile: 'AWS PROFILE NAME',
+        keyFile: 'SERVICE ACCOUNT ONLY: FULL PATH TO THE .json KEY', folderId: 'SERVICE ACCOUNT ONLY: FROM THE FOLDER\'S URL' }[f.key] || '' });
     const draw = () => {
       const fs = kinds[kind] || [];
+      relabel();
       const sync = kind === 'folder' && !existing ? (cfg.detected || []) : [];
       Q.put(body,
         existing ? h('div', { class: 'k' }, `TYPE · ${KIND[kind]}`)
           : h('div', { class: 'seg loctypes' }, Object.keys(KIND).map(k => h('button', { type: 'button', class: k === kind ? 'sel' : '', onclick: () => { kind = k; testLine.textContent = ''; draw(); } }, KIND[k]))),
-        h('p', { class: 'dim m' }, KIND_HINT[kind]),
+        h('p', { class: 'dim m' }, kind === 'gdrive' && builtin() ? 'Google Drive: My Drive/QLX. Sign in with a code.' : KIND_HINT[kind]),
         sync.length ? h('div', { class: 'locsync' }, h('span', { class: 'k' }, 'FOUND ON THIS COMPUTER'),
           sync.map(s => h('button', { type: 'button', title: s.path, onclick: () => { vals.path = s.path; vals.label = vals.label || s.label; draw(); } }, `${U(s.label)} · ${s.path}`))) : null,
         field('label', 'LABEL', { ph: KIND[kind] }),
-        fs.map(f => field(f.key, f.label, { secret: f.secret, set: existing?.secretSet?.[f.key], required: f.required && !f.unless,
-          ph: { region: 'us-east-1', tenant: 'common', folder: kind === 'onedrive' ? 'APP FOLDER' : 'QLX', prefix: 'qlx/shows', endpoint: 'https://… (S3-COMPATIBLE)', profile: 'AWS PROFILE NAME',
-            keyFile: 'SERVICE ACCOUNT ONLY: FULL PATH TO THE .json KEY', folderId: 'SERVICE ACCOUNT ONLY: FROM THE FOLDER\'S URL' }[f.key] || '' })),
+        fs.filter(f => !f.advanced).map(fieldFor),
+        fs.some(f => f.advanced) ? h('details', { class: 'locadv', open: advSet() || !builtin() },
+          h('summary', { class: 'k' }, 'ADVANCED'),
+          builtin() ? h('p', { class: 'dim m' }, 'Own OAuth client, or a service account. Blank: built-in sign-in.') : null,
+          fs.filter(f => f.advanced).map(fieldFor)) : null,
         h('details', { class: 'locadv', open: !!vals.probe },
           h('summary', { class: 'k' }, 'ONLY WHEN REACHABLE'),
           field('probe', 'PROBE', { ph: 'tcp://host:443 · dns:host · https://…' }),
@@ -160,7 +173,7 @@
             testLine.textContent = `${U(r.message || (r.ok ? 'OK' : 'FAILED'))}${r.where ? ` · ${r.where}` : ''}`;
             testLine.className = `m loctest ${r.ok ? 'on' : 'warn'}`;
           } }, 'TEST'),
-          h('button', { class: 'on', onclick: () => close('save') }, 'SAVE'))], 'input');
+          saveBtn = h('button', { class: 'on', onclick: () => close('save') }, saveLabel()))], 'input');
       if (v !== 'save') return null;
       const r = await api.edit(existing ? { op: 'edit', id: existing.id, loc: read() } : { op: 'add', loc: read() });
       Q.actionResult(existing ? 'EDIT LOCATION' : 'ADD LOCATION', r);
@@ -177,7 +190,8 @@
     const id = await editDialog(cfg, null, kind);
     if (!id) return null;
     const x = ((await api.list()).items || []).find(i => i.id === id);
-    if (x && x.signin === 'oauth' && !x.auth?.connected && await Q.confirm(`${U(x.label)}: SIGN IN NOW?`, 'CONNECT')) await connect(x);
+    // The built-in client: CONNECT was the button pressed, so sign in now. Any other: ask.
+    if (x && x.signin === 'oauth' && !x.auth?.connected && (x.auth?.builtinClient || await Q.confirm(`${U(x.label)}: SIGN IN NOW?`, 'CONNECT'))) await connect(x);
     Q.pages.locations?.reload?.();
     return id;
   }
@@ -185,9 +199,10 @@
   // ---- SAVE AS ----
   async function saveTo(loc, name, label = loc) {
     let r = await api.save(loc, name);
-    if (!r.ok && r.code === 'EXISTS' && await Q.confirm(`${U(name)} IS ALREADY IN ${U(label)}. REPLACE IT?`, 'REPLACE', true)) r = await api.save(loc, name, true);
-    Q.actionResult('SAVE SHOW AS', r);
-    if (!r.ok) { if (r.code !== 'EXISTS') Q.toast(r.message || 'NOT SAVED', true); return r; }
+    const declined = !r.ok && r.code === 'EXISTS' && !await Q.confirm(`${U(name)} IS ALREADY IN ${U(label)}. REPLACE IT?`, 'REPLACE', true);
+    if (!r.ok && r.code === 'EXISTS' && !declined) r = await api.save(loc, name, true);
+    Q.saveResult(U(label), r, declined);
+    if (!r.ok) { if (!declined) Q.toast(r.message || 'NOT SAVED', true); return r; }
     Q.toast(`${r.message} · ${showName(r.file)}`);
     return r;
   }

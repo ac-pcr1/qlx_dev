@@ -3,6 +3,15 @@
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
 ## Unreleased
+- Google Drive: a build can carry QLX's own sign-in client (`QLX_GDRIVE_CLIENT_ID` / `_SECRET` or
+  `config/oauth-clients.json`, never in git), so ADD LOCATION > GOOGLE DRIVE is one CONNECT. Own client and service
+  account fields are under ADVANCED. docs/LOCATIONS.md.
+- SAVE AS: the status line says where the copy went (SAVE AS · SAVED TO GOOGLE DRIVE) or why not
+  (NOT SAVED · <reason>). A name already there with REPLACE not pressed reads NOT SAVED · NAME ALREADY IN <place>,
+  not REFUSED. Panel status lines no longer start with "UI · ". SAVE and SAVE AS to the shows folder answer
+  SAVED: <NAME> again (the message came back empty).
+- Locations: an API error says the service's reason and, for common ones, what to do (FOLDER: 403 SERVICE_DISABLED:
+  TURN ON THE GOOGLE DRIVE API IN THE CLOUD PROJECT) instead of 403 403.
 - SETTINGS: the status line and ADD LOCATION no longer show "null" or "[object HTMLLabelElement]" in place of a part
   that is off or a list of fields (Q.put flattens and skips them, as h() does). SETTINGS > USER rows wrap instead of
   overlapping at NORMAL and LARGE size. SYSTEM > MACHINE and LABS lay their panels in columns, without gaps under the

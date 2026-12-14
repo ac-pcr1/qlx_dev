@@ -191,7 +191,7 @@ export async function startLookServer(opts = {}) {
     } catch (e) { saveInfo = { ...saveInfo, ok: false, message: `NOT SAVED: ${e.code || e.message}` }; lastState = -1; return { ok: false, message: saveInfo.message }; }
     const kept = snapshot(engine.doc, why);
     lastState = -1;
-    return { ok: true, message: name ? `SAVED: ${name.toUpperCase()}` : 'SAVED', file: showPath, savedTo: name ? path.join(libDir, `${name}.qlx.json`) : showPath, ...saveInfo, kept };
+    return { ...saveInfo, ok: true, message: name ? `SAVED: ${name.toUpperCase()}` : 'SAVED', file: showPath, savedTo: name ? path.join(libDir, `${name}.qlx.json`) : showPath, kept };
   };
   let lastDoc = loaded.doc;
   // The show's identity for a pair: new on every change here, the leader's after this copy takes the leader's show.
