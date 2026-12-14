@@ -15,6 +15,10 @@ Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A
 - TEST FAILOVER (SETUP > PAIR, or CLI `TEST FAILOVER [seconds]`): with a paired copy answering, hands the lead to the
   other copy with real output for a set time (default 10 s), then hands it back. Shows and logs both handover times and
   whether output levels matched. Setup PIN, confirm, refused while ON AIR. SIMULATE FAILOVER stays as it is.
+- STORAGE: LOCAL FOLDER sets where SAVE AS > THIS COMPUTER > FOLDER starts on this machine (default Documents;
+  machine config, `localFolder` / `QLX_LOCAL_FOLDER`). AUTOSAVE ALSO TO writes every change to one chosen location
+  too (sync folder, network folder, S3, Google Drive, OneDrive, Dropbox) as `<show> (autosave)`; TOOLS > SHOW FILE
+  shows the last write or the error.
 - Settings in one place: SETTINGS (was SETUP) with SHOW / SYSTEM / USER. SHOW is saved in the show file, SYSTEM is
   this machine (SETUP, OUTPUTS, FAILOVER, STORAGE, PATHS), USER is this browser (12H/24H clock in PREFERENCES).
   TOOLS > LABS holds unfinished pages. Top bar reads MODE › SCOPE › TAB; show name in the status bar.

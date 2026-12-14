@@ -4,7 +4,7 @@
 //   files(loc)                  -> { items: [{ name, size, modified }] }
 //   save(loc, name, replace)    -> { file, label } or { ok: false, code: 'EXISTS' }
 //   open(loc, file)             -> replaces the show at once (Setup PIN); OPEN SHOW uses /api/show/open/read {loc, file}
-//   connect / finish / disconnect, config(), edit({op, loc, id, detect}), test(loc, id)   (Setup PIN)
+//   connect / finish / disconnect, config(), edit({op, loc, id, detect, syncFolder, localFolder, autosave}), test(loc, id)   (Setup PIN)
 // UI (Q.locations):
 //   saveTo(loc, name)           SAVE AS to a location (EXISTS -> REPLACE?)
 //   openSection(pick)           OPEN SHOW block: one list per location; pick({ loc, file, name, size })
@@ -295,6 +295,31 @@
         (view.locations || []).length ? view.locations.map(L => row(L, false)) : h('tr', {}, h('td', { class: 'dim m', colspan: 5 }, 'NONE ADDED.')),
         (view.fromEnv || []).map(L => row(L, true))),
       (view.fromEnv || []).length ? h('p', { class: 'dim m' }, 'Rows without EDIT come from QLX_LOCATIONS (environment): read only here.') : null,
+      h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'ON THIS MACHINE'),
+      h('div', { class: 'row locsub' },
+        h('span', { class: 'k' }, 'LOCAL FOLDER'),
+        h('b', { class: 'm', title: 'Where SAVE AS > THIS COMPUTER > FOLDER starts' }, view.localFolder || 'DOCUMENTS'),
+        view.localFolderFromEnv ? h('span', { class: 'dim m' }, 'QLX_LOCAL_FOLDER') : null,
+        h('button', { type: 'button', onclick: () => act(async () => {
+          const v = await Q.prompt('LOCAL FOLDER: FULL PATH WHERE SAVE AS > THIS COMPUTER STARTS (BLANK: DOCUMENTS):', view.localFolder || '');
+          if (v == null) return;
+          const r = await api.edit({ op: 'localFolder', localFolder: v }); Q.actionResult('LOCAL FOLDER', r); Q.toast(r.message || (r.ok ? 'SAVED' : 'NOT SAVED'), !r.ok);
+        }) }, 'CHANGE…')),
+      h('div', { class: 'row locsub' },
+        h('span', { class: 'k' }, 'AUTOSAVE ALSO TO'),
+        (() => {
+          const ids = [...(view.locations || []), ...(view.fromEnv || [])].map(L => String(L.id).toLowerCase());
+          const opts = [...new Map([...live.filter(x => ids.includes(x.id) || x.sync), ...live].map(x => [x.id, x])).values()];
+          const sel = h('select', { class: 'm', disabled: !!view.autosaveFromEnv, title: 'Every change is also written there as <show> (autosave)' },
+            h('option', { value: '' }, 'NONE · SHOW FILE ONLY'),
+            opts.map(x => h('option', { value: x.id, selected: view.autosave === x.id }, `${U(x.label)}${x.available ? '' : ` · ${U(x.reason || 'NOT READY')}`}`)),
+            view.autosave && !opts.some(x => x.id === view.autosave) ? h('option', { value: view.autosave, selected: true }, `${U(view.autosave)} · NOT FOUND`) : null);
+          sel.onchange = () => act(async () => {
+            const r = await api.edit({ op: 'autosave', autosave: sel.value }); Q.actionResult('AUTOSAVE', r); Q.toast(r.message || (r.ok ? 'SAVED' : 'NOT SAVED'), !r.ok);
+          });
+          return sel;
+        })(),
+        view.autosaveFromEnv ? h('span', { class: 'dim m' }, 'QLX_AUTOSAVE_LOCATION') : h('span', { class: 'dim m' }, 'AS <SHOW> (AUTOSAVE), A FEW SECONDS AFTER EACH CHANGE')),
       h('div', { class: 'hd', style: { margin: '16px 0 6px' } }, 'SYNC FOLDERS ON THIS COMPUTER'),
       h('label', { class: 'm' }, h('input', { type: 'checkbox', checked: !!view.detect, onchange: e => act(async () => {
         const r = await api.edit({ op: 'detect', detect: e.target.checked }); Q.actionResult('SYNC FOLDERS', r); if (!r.ok) Q.toast(r.message, true);

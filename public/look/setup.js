@@ -1780,10 +1780,13 @@
   let savedKey = '';
   const savedLine = (force = false) => {
     const el = document.getElementById('savedline'), au = document.getElementById('autosaveline'), s = Q.state?.saved; if (!el || !s) return;
-    const key = `${s.at}|${s.ok}|${s.message}|${s.rev}|${s.pending}|${s.savedAs}|${s.savedAt}`; if (!force && key === savedKey) return; savedKey = key;
+    const t = s.autoTo;
+    const key = `${s.at}|${s.ok}|${s.message}|${s.rev}|${s.pending}|${s.savedAs}|${s.savedAt}|${t ? `${t.label}|${t.ok}|${t.at}|${t.message}` : ''}`; if (!force && key === savedKey) return; savedKey = key;
     if (au) {
-      au.className = `sf-auto m ${s.ok === false ? 'bad' : 'ok'}`;
-      au.textContent = s.ok === false ? `AUTOSAVE FAILED · ${s.message}` : `AUTOSAVE ON${au.dataset.remote ? ` · ${au.dataset.remote}` : ''}${s.at ? ` · ${fmtSavedAt(s.at)}` : ''}`;
+      // AUTOSAVE ALSO TO (STORAGE): the location's copy, when one is set.
+      const also = t ? (t.ok ? ` · ALSO ${U(t.label)}${t.at ? ` ${fmtSavedAt(t.at)}` : ''}` : ` · ${U(t.label)} FAILED: ${t.message}`) : '';
+      au.className = `sf-auto m ${s.ok === false || t?.ok === false ? 'bad' : 'ok'}`;
+      au.textContent = s.ok === false ? `AUTOSAVE FAILED · ${s.message}${also}` : `AUTOSAVE ON${au.dataset.remote ? ` · ${au.dataset.remote}` : ''}${s.at ? ` · ${fmtSavedAt(s.at)}` : ''}${also}`;
     }
     const name = s.savedAs ? U(s.savedAs) : null;
     const st = !name ? 'pend' : s.pending ? 'pend' : 'ok';

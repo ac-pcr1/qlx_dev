@@ -1025,7 +1025,8 @@
   };
   // SAVE AS: name + place (AC, Dec 13: the line under WHERE is the full destination, file name included).
   //   SHOWS FOLDER: the station's shows folder; SAVE then writes there too (mirrored when the station has a store).
-  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered), or BROWSE… where the
+  //   THIS COMPUTER: a copy. In a browser on the QLX machine: a folder typed here (remembered; first time, STORAGE's
+  //     LOCAL FOLDER, else Documents), or BROWSE… where the
   //     browser has a save dialog. Elsewhere: BROWSE…, or the browser's download folder. The station is unchanged.
   //   Locations (public/look/locations.js): every one the server lists; not ready ones greyed with the reason; kinds
   //     not set up greyed NOT SET UP. A location whose network check fails is not listed at all. More kinds can be added.
@@ -1039,7 +1040,7 @@
     const picker = typeof window.showSaveFilePicker === 'function';
     let handle = null;
     const nameInp = h('input', { class: 'm', value: lib.savedAs || showSlug(Q.show?.name), style: { width: '100%' } });
-    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
+    const dirInp = h('input', { class: 'm', value: localStorage.getItem('qlx.saveas.dir') || lib.localFolder || (lib.home ? join(lib.home, 'Documents') : ''), style: { width: '100%' }, placeholder: 'FULL FOLDER PATH' });
     let to = 'folder', compWay = lib.local ? 'folder' : 'download';
     const dest = h('div', { class: 'm saveas-dest' });
     const extra = h('div', {});

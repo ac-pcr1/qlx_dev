@@ -181,7 +181,10 @@ export async function startLookServer(opts = {}) {
   const forgetSavedAs = () => { if (revInfo.name) { revInfo.name = null; writeRev(); saveInfo = { ...saveInfo, ...revFields() }; } };
   // The remote copy of the data folder (QLX_STORE), named from config, only when the store is usable.
   const remote = () => { const st = store?.status(); return st && st.mode !== 'local-only' ? { label: st.title || st.store, mode: st.mode, lastSync: st.lastSync, pending: st.pending, error: st.error } : null; };
-  const autosaveInfo = () => ({ on: true, file: showPath, at: saveInfo?.at || null, remote: remote() });
+  // AUTOSAVE ALSO TO (SETTINGS > SYSTEM > STORAGE): a location that gets every change too, a few seconds after the
+  // last one, as "<show> (autosave).qlx.json". Status: { id, label, at, ok, message, file }.
+  let autoLoc = null;
+  const autosaveInfo = () => ({ on: true, file: showPath, at: saveInfo?.at || null, remote: remote(), ...(autoLoc ? { location: autoLoc } : {}) });
   const saveShowTo = (name, why) => {
     try {
       writeJsonAtomic(showPath, engine.doc);
@@ -243,6 +246,34 @@ export async function startLookServer(opts = {}) {
   // sign-in tokens beside the data folder (or the show). opts.locations: false (off), a Locations, or its options.
   const locations = opts.locations === false ? null : opts.locations instanceof Locations ? opts.locations
     : new Locations({ dir: opts.data || path.dirname(showPath), log, warn, ...(opts.locations || {}) });
+  const AUTOSAVE_DELAY_MS = opts.autosaveDelayMs ?? 3000;
+  let autoTimer = null, autoBusy = false, autoAgain = false;
+  const autosaveName = () => `${revInfo.name || engine.doc?.name || 'show'} (autosave)`;
+  function autosaveSoon() {
+    if (!locations?.autosave) { if (autoLoc && !locations?.autosave) autoLoc = null; return; }
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(autosaveNow, AUTOSAVE_DELAY_MS);
+    autoTimer.unref?.();
+  }
+  async function autosaveNow() {
+    const id = locations?.autosave;
+    if (!id) { autoLoc = null; return; }
+    if (autoBusy) { autoAgain = true; return; }
+    autoBusy = true;
+    const label = locations.get(id)?.label || id.toUpperCase();
+    try {
+      const r = await locations.save(id, autosaveName(), engine.doc, { replace: true });
+      autoLoc = { id, label: r.label, at: new Date().toISOString(), ok: true, message: null, file: r.file };
+    } catch (e) {
+      const message = String(e.message || e).toUpperCase().slice(0, 120);
+      if (autoLoc?.message !== message) warn(`Autosave to ${label}: ${e.message}`);
+      autoLoc = { id, label, at: autoLoc?.at || null, ok: false, message, file: autoLoc?.file || null };
+    } finally {
+      autoBusy = false;
+      lastState = -1;
+      if (autoAgain) { autoAgain = false; autosaveSoon(); }
+    }
+  }
   const histFile = f => (typeof f === 'string' && /^[\w.-]+\.qlx\.json$/.test(f) && fs.existsSync(path.join(histDir, f)) ? f : null);
   // kind: AUTOSAVE (before an edit, one a minute: older copies only, no longer made), SAVE (SAVE / SAVE AS), VERSION
   // (named), COPY (QLX start, before OPEN, IMPORT, RESTORE, NEW SHOW, a pair copy, a big delete). show/savedAs: the show it was a copy of; recorded false = read from the copy.
@@ -301,6 +332,7 @@ export async function startLookServer(opts = {}) {
       revInfo.rev++; writeRev();
       try { writeJsonAtomic(showPath, d); saveInfo = { at: new Date().toISOString(), ok: true, message: null, ...revFields() }; }
       catch (e) { warn(`Show not saved: ${e.message}`); saveInfo = { ...saveInfo, ok: false, message: `NOT SAVED: ${e.code || e.message}` }; }
+      autosaveSoon();
       showChanged();
     },
   });
@@ -793,7 +825,7 @@ export async function startLookServer(opts = {}) {
   const runtimeState = () => {
     const st = engine.status();
     for (const [id, rt] of Object.entries(engine.runtime.spaces)) st[id].back = rt.prev ? rt.prev.look : undefined;
-    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: saveInfo, pair: pairStatus(), output: outputState() };
+    return { seq: engine.runtime.seq, showSeq, spaces: st, saved: autoLoc ? { ...saveInfo, autoTo: autoLoc } : saveInfo, pair: pairStatus(), output: outputState() };
   };
   function showChanged() {
     showSeq++; summaryCache = null; docTag = crypto.randomUUID();
@@ -1229,7 +1261,7 @@ export async function startLookServer(opts = {}) {
     'GET /api/show/saved': () => ({ ok: true, file: showPath, library: libDir, autosave: autosaveInfo(), ...saveInfo }),
     // local: the browser is on this machine (SAVE AS > THIS COMPUTER can then write to a folder typed here).
     'GET /api/show/library': (q, b, req) => { const local = isLocal(req); return { ok: true, dir: libDir, sep: path.sep, remote: remote(), autosave: autosaveInfo(), items: listLibrary(), savedAs: revInfo.name || null,
-      local, ...(local ? { home: os.homedir() } : {}) }; },
+      local, ...(local ? { home: os.homedir(), localFolder: locations?.localFolder || null } : {}) }; },
     // SAVE AS > THIS COMPUTER > FOLDER: a copy of the show into a folder on this machine, for a browser on this machine
     // only (anyone else gets a download). The live show and where SAVE writes are unchanged.
     'POST /api/show/saveto': (q, b, req) => {
@@ -1288,8 +1320,11 @@ export async function startLookServer(opts = {}) {
     'POST /api/locations/config': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       return locCall(async () => {
-        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect, syncFolder: b.syncFolder });
-        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN', syncFolder: `SYNC SUBFOLDER ${String(r.syncFolder || '').toUpperCase()}` }[b.op];
+        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect, syncFolder: b.syncFolder, localFolder: b.localFolder, autosave: b.autosave });
+        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN', syncFolder: `SYNC SUBFOLDER ${String(r.syncFolder || '').toUpperCase()}`,
+          localFolder: r.localFolder ? `LOCAL FOLDER ${r.localFolder}` : 'LOCAL FOLDER · DOCUMENTS',
+          autosave: r.autosave ? `AUTOSAVE ALSO TO ${String(locations.get(r.autosave)?.label || r.autosave).toUpperCase()}` : 'AUTOSAVE · SHOW FILE ONLY' }[b.op];
+        if (b.op === 'autosave') { autoLoc = null; if (r.autosave) autosaveNow(); }
         return { ...r, message: r.id ? `${what} ${String(r.id).toUpperCase()}` : what, problems: locations.problems };
       });
     },
@@ -1963,7 +1998,7 @@ export async function startLookServer(opts = {}) {
     } catch (e) { tlsError = e.message; secure = null; warn(`HTTPS off: ${e.message}`); }
   }
   const close = () => new Promise(ok => {
-    clearInterval(pump); clearInterval(housekeeping); updates.stop(); saveState(); locations?.stop(); if (pair) { pair.close(); pair = null; }
+    clearInterval(pump); clearInterval(housekeeping); clearTimeout(autoTimer); updates.stop(); saveState(); locations?.stop(); if (pair) { pair.close(); pair = null; }
     const stored = store ? store.flush() : Promise.resolve();
     rt?.close(); cc?.close(); osc?.close(); outputs.stop(); out?.close(); mon?.close(); tsl?.close();
     for (const c of hub.clients) c.socket.destroy();
