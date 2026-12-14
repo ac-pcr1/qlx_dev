@@ -45,6 +45,9 @@
     bar: null,
     pages: {},
   };
+  // replaceChildren for a list built with h()'s rules: arrays flatten, null and false are skipped. The DOM's own
+  // replaceChildren writes null as the text "null" and an array as "[object HTMLElement],…".
+  Q.put = (el, ...kids) => { el.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); return el; };
   window.QLX = Q;
   // Tablets and phones (AC, Dec 6). touch: a finger, not a mouse (bigger targets in touch.css, no focus that pops
   // the on-screen keyboard unasked). phone: a phone-size screen, which gets the small PLAYBACK view in phone.js
@@ -656,8 +659,12 @@
     const r = anchor.getBoundingClientRect();
     document.body.append(m);
     const w = m.offsetWidth, hgt = m.offsetHeight;
-    m.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
-    m.style.top = `${r.bottom + 4 + hgt > innerHeight - 8 ? r.top - hgt - 4 : r.bottom + 4}px`;
+    // anchor.at { x, y }: a right-click or long press. The menu opens at that point (flipped to stay on screen);
+    // without it, under the button, right-aligned to it.
+    const at = anchor.at;
+    m.style.left = `${Math.max(8, Math.min(at ? (at.x + w > innerWidth - 8 ? at.x - w : at.x) : r.right - w, innerWidth - w - 8))}px`;
+    m.style.top = at ? `${Math.max(8, at.y + 2 + hgt > innerHeight - 8 ? at.y - hgt - 2 : at.y + 2)}px`
+      : `${r.bottom + 4 + hgt > innerHeight - 8 ? r.top - hgt - 4 : r.bottom + 4}px`;
     const away = e => { if (!m.contains(e.target)) close(); };
     const key = e => { if (e.key === 'Escape') close(); };
     function close() { m.remove(); removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); removeEventListener('scroll', close, true); Q.menu.close = null; }
@@ -1024,11 +1031,11 @@
       const x = curLoc();
       return x ? [join(x.where || x.label, locFile(nameInp.value) || 'NAME.qlx.json'), 'A COPY. SAVE STILL WRITES THE SHOWS FOLDER'] : ['', ''];
     };
-    const drawDest = () => { const [p, n] = destText(); dest.replaceChildren(h('div', { class: 'sel' }, p), n ? h('div', { class: 'dim' }, n) : null); };
+    const drawDest = () => { const [p, n] = destText(); Q.put(dest, h('div', { class: 'sel' }, p), n ? h('div', { class: 'dim' }, n) : null); };
     const drawExtra = () => {
       if (to !== 'computer') { extra.replaceChildren(); return; }
       const way = (id, label, ok = true) => h('button', { type: 'button', class: compWay === id ? 'sel' : '', disabled: !ok, onclick: () => { compWay = id; drawExtra(); drawDest(); } }, label);
-      extra.replaceChildren(h('div', { class: 'seg' },
+      Q.put(extra, h('div', { class: 'seg' },
         lib.local ? way('folder', 'FOLDER') : null,
         picker ? way('browse', 'BROWSE…') : null,
         way('download', 'DOWNLOADS')),
@@ -1432,7 +1439,7 @@
     const ctl = o.control && o.control.kind !== 'none' ? h('span', { class: 'sb-ctl' + (o.control.kind === 'self' || (o.control.kind === 'peer' && o.role === 'follower') ? '' : ' sb-bad') }, `RIG ${o.control.text}`) : null;
     const warn = (o.warnings || []).filter(w => !w.startsWith('RIG:'));
     el.title = [o.label, o.reason, ...(o.warnings || [])].filter(Boolean).join('\n');
-    el.replaceChildren(
+    Q.put(el,
       h('b', { class: 'sb-state' }, o.label),
       o.reason && o.state !== 'live' ? h('span', { class: 'sb-reason' }, o.reason) : null,
       ...who.filter(Boolean),
@@ -1886,7 +1893,7 @@
         h('div', { class: 'dim m' }, 'NOTHING IS DOWNLOADED OR INSTALLED AUTOMATICALLY.'));
       const saved = Q.state?.saved ? (Q.state.saved.ok ? (Q.state.saved.at ? new Date(Q.state.saved.at).toLocaleString() : 'YES') : Q.state.saved.message) : null;
       const filePath = a.show?.file || '';
-      $('#abshow').replaceChildren(h('div', { class: 'hd' }, 'SHOW'),
+      Q.put($('#abshow'), h('div', { class: 'hd' }, 'SHOW'),
         h('div', { class: 'toolbar showpath-bar about-showpath' }, h('span', { class: 'ttl' }, 'ON DISK'),
           h('span', { class: 'count m path-clip', title: filePath }, filePath || '—')),
         h('div', { class: 'kv' },

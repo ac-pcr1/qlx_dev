@@ -113,7 +113,7 @@
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.classList.toggle('empty', !ids.length);
-    box.replaceChildren(
+    Q.put(box,
       h('div', { class: 'hd' }, 'IN PROGRAMMER',
         h('span', { class: 'r' }, ids.length ? `${ids.length} CH` : 'EMPTY',
           h('span', { class: 'tag prev' + (ids.length && st.onStage ? '' : ' ghost') }, st.onAir ? 'HELD' : 'LIVE'))),

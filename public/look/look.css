@@ -1394,7 +1394,15 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 .safecfg .hd .r.warn{color:var(--warn)}
 .safecfg .t{display:block;overflow-x:auto}
 .safecfg button.warn{color:var(--warn);border-color:var(--warn)}
-.setrow{display:grid;grid-template-columns:minmax(0,1fr) 190px 72px;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--ln)}
+/* A row: label, control, source (DEFAULT / USE DEFAULT / TABLET / BUILT-IN). Flex that wraps, not fixed columns:
+   at NORMAL and LARGE the SIZE buttons and USE DEFAULT are wider than a fixed 190px / 72px track and ran into each
+   other (AC, Dec 13). Too narrow for one line: the control and source drop under the label, never on top of it. */
+.setrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--ln)}
+.setrow>.setlab{flex:1 1 14em}
+.setrow>:nth-child(2){flex:0 1 auto;min-width:min(190px,100%);max-width:100%}
+.setrow>.setsrc{flex:0 0 auto;min-width:8ch;margin-left:auto}
+.setrow .seg{flex-wrap:wrap;row-gap:4px}
+.setrow>input{width:190px}
 .setlab{display:flex;flex-direction:column;gap:2px;min-width:0}
 .setlab b{font:700 12px var(--mono);letter-spacing:.06em}
 .setlab span{font-size:12px}
@@ -1402,13 +1410,17 @@ button.tap{filter:brightness(1.4);transform:translateY(1px)}
 .setrange input{flex:1;min-width:0}
 .setval{width:5ch;text-align:right}
 .setsrc{display:flex;justify-content:flex-end}
-.setsrc .tag{width:8ch;text-align:center}
+.setsrc .tag{min-width:8ch;text-align:center;white-space:nowrap}
+.setsrc .mini{white-space:nowrap}
+/* SYSTEM > MACHINE and LABS: panels of very different heights. Columns, not grid rows, so a short panel is not
+   followed by the gap left by a tall one beside it (AC, Dec 13). */
+.setgrid.setcols{display:block;columns:2 420px;column-gap:12px}
+.setgrid.setcols>.panel{break-inside:avoid;margin:0 0 12px}
 .setlock{gap:8px;margin-bottom:10px}
 .setlock input{width:140px}
 @media(max-width:640px){
   .setgrid{grid-template-columns:1fr}
-  .setrow{grid-template-columns:1fr 72px}
-  .setrow .setlab{grid-column:1/-1}
+  .setrow>.setlab{flex-basis:100%}
 }
 
 /* SETUP > OUTPUTS: LIVE grid, 512 slots per universe (32 x 16), opacity = level */
@@ -1588,6 +1600,7 @@ dialog.locdlg .locfield{display:grid;grid-template-columns:126px minmax(0,1fr);g
 dialog.locdlg .locfield input{width:100%}
 dialog.locdlg .loctypes{flex-wrap:wrap;margin:0 0 6px}
 dialog.locdlg .locsync{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px}
+.locpage .locsub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 dialog.locdlg .locadv{margin-top:8px} dialog.locdlg .locadv summary{cursor:pointer}
 dialog.locdlg .loctest{min-height:1.4em;margin-top:8px;word-break:break-word}
 dialog.locdlg .locsteps{margin:8px 0;padding-left:1.4em;line-height:1.7}
@@ -1600,7 +1613,8 @@ dialog.locdlg .loccode{display:flex;gap:12px;align-items:center;font-size:24px;f
 /* SETUP > USER > SIZE: each button shows its scale; LARGE also reads CONTROL ROOM. */
 .density-seg button{display:inline-flex;align-items:baseline;gap:6px}
 .density-seg .dscale{font-size:.85em;color:var(--dim)}
-.density-seg .dnote{font-size:.8em;letter-spacing:.06em;color:var(--dim)}
+.density-seg .dnote{font-size:.8em;letter-spacing:.06em;color:var(--dim);margin-top:0}
+.density-seg button{white-space:nowrap}
 .density-seg button.sel .dscale,.density-seg button.sel .dnote{color:inherit;opacity:.8}
 
 /* SETUP > SYSTEM > PATHS */

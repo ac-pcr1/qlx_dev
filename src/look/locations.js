@@ -7,8 +7,14 @@
 //             copy; QLX only reads and writes files. Sync folders on this computer are found by detectSyncFolders().
 //   s3        an S3 or S3-compatible bucket and prefix (SigV4 from store.js). The remote store (QLX_STORE) is not
 //             listed here: the station's shows folder already lives in it (TOOLS > SHOW FILE).
-//   gdrive    Google Drive API v3, scope drive.file (QLX sees only files it made), folder "QLX" in My Drive.
-//             Sign-in: OAuth device flow (code shown in SETUP, entered on any phone or computer).
+//   gdrive    Google Drive API v3. Two ways in:
+//             - a person's account: OAuth device flow (code shown in SETUP, entered on any phone or computer), scope
+//               drive.file (QLX sees only files it made), folder "QLX" in My Drive. Needs clientId + clientSecret.
+//             - a service account: keyFile (the JSON key, a file on this machine; never in locations.json, the show or
+//               the repo) + folderId. No sign-in. A service account has no Drive storage of its own, so folderId is a
+//               folder in a Shared Drive the account is a member of (Content manager); a My Drive folder shared with
+//               it can be listed and read, but new files there fail (no storage quota). Scope: drive (it sees only
+//               what is shared with it), or "scope" in the entry.
 //   onedrive  Microsoft Graph, scope Files.ReadWrite.AppFolder (Apps/<app name>) or Files.ReadWrite + a folder.
 //             Sign-in: OAuth device flow. Personal and work/school accounts; a work tenant may need admin consent.
 //   dropbox   Dropbox API v2, an "App folder" app (Apps/<app name>). Sign-in: OAuth with PKCE and no redirect: SETUP
@@ -22,8 +28,11 @@
 //       { "id": "net", "kind": "s3", "label": "NETWORK STORE", "bucket": "…", "prefix": "qlx/shows", "region": "us-west-2",
 //         "profile": "qlx", "probe": "tcp://host.example:443" },
 //       { "id": "gdrive", "kind": "gdrive", "clientId": "…", "clientSecret": "env:QLX_GDRIVE_SECRET" },
+//       { "id": "team-drive", "kind": "gdrive", "keyFile": "C:\\QLX-keys\\qlx-drive.json", "folderId": "…" },
 //       { "id": "onedrive", "kind": "onedrive", "clientId": "…", "tenant": "common" },
 //       { "id": "dropbox", "kind": "dropbox", "appKey": "…" } ] }
+// syncFolder: the folder QLX uses inside each sync client's folder found here (default "QLX"; "a/b" or "a\\b" for
+// a nested one), or QLX_SYNC_FOLDER. It has to be inside the sync client's folder: only that is uploaded.
 // probe: the location exists only while that answers (tcp://host:port, dns:host, or an http(s) URL: any HTTP status
 // counts). While it doesn't answer the location is absent everywhere: SAVE AS, OPEN, SETUP > LOCATIONS, the API and
 // the log. Nothing in the app names what the probe is for.
@@ -76,20 +85,36 @@ export function locationsConfig({ env = process.env, dir = null } = {}) {
     seen.add(id); out.push({ ...L, id });
   }
   const detect = conf.detect ?? (env.QLX_LOCATIONS_DETECT ? env.QLX_LOCATIONS_DETECT !== '0' : true);
-  return { file, locations: out, detect: !!detect, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
+  const wantSub = conf.syncFolder ?? env.QLX_SYNC_FOLDER ?? null;
+  if (wantSub != null && !syncFolderParts(wantSub)) problems.push(`syncFolder ${JSON.stringify(wantSub)}: 1 to 4 folder names, no drive or ..`);
+  const syncFolder = wantSub != null && syncFolderParts(wantSub) ? String(wantSub).trim() : SYNC_FOLDER_DEFAULT;
+  return { file, locations: out, detect: !!detect, syncFolder, problems, fromEnv: new Set(env.QLX_LOCATIONS ? out.map(l => l.id).filter(id => !(Array.isArray(conf) ? conf : conf.locations || []).some(x => String(x?.id || '').toLowerCase() === id)) : []) };
 }
 
 // ---- desktop sync folders on this computer ----
 
+export const SYNC_FOLDER_DEFAULT = 'QLX';
+// The folder inside each sync root: 1 to 4 names, / or \ between them, no drive, no .. , nothing Windows refuses.
+// Returns the names, or null when the text can't be used.
+export function syncFolderParts(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s || s.length > 200 || /^[a-z]:|^[\\/]/i.test(s)) return null;
+  const parts = s.split(/[\\/]+/).map(x => x.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 4) return null;
+  for (const x of parts) if (x === '.' || x === '..' || x.length > 64 || /[<>:"|?*\u0000-\u001f]/.test(x) || /[. ]$/.test(x)) return null;
+  return parts;
+}
+
 // { id, kind: 'folder', sync, label, root, path }: root is the sync client's folder, path its QLX subfolder.
-export function detectSyncFolders({ env = process.env, platform = process.platform, home = env.HOME || env.USERPROFILE || os.homedir(), exists = p => fs.existsSync(p), readFile = p => fs.readFileSync(p, 'utf8'), readdir = p => fs.readdirSync(p), sub = 'QLX' } = {}) {
+export function detectSyncFolders({ env = process.env, platform = process.platform, home = env.HOME || env.USERPROFILE || os.homedir(), exists = p => fs.existsSync(p), readFile = p => fs.readFileSync(p, 'utf8'), readdir = p => fs.readdirSync(p), sub = SYNC_FOLDER_DEFAULT } = {}) {
   const P = platform === 'win32' ? path.win32 : path.posix;
+  const subParts = syncFolderParts(sub) || [SYNC_FOLDER_DEFAULT];
   const found = [], roots = new Set();
   const add = (sync, label, root) => {
     if (!root || roots.has(root) || !exists(root)) return;
     roots.add(root);
     const n = found.filter(f => f.sync === sync).length;
-    found.push({ id: `${sync}-sync${n ? `-${n + 1}` : ''}`, kind: 'folder', sync, label, root, path: P.join(root, sub) });
+    found.push({ id: `${sync}-sync${n ? `-${n + 1}` : ''}`, kind: 'folder', sync, label, root, path: P.join(root, ...subParts) });
   };
   const cloud = platform === 'darwin' ? (() => { try { return readdir(P.join(home, 'Library', 'CloudStorage')); } catch { return []; } })() : [];
   const acct = n => n.replace(/^[^-]+-?/, '').toUpperCase();
@@ -265,23 +290,80 @@ class OAuthBackend {
   stop() { clearTimeout(this.poller); this.poller = null; }
 }
 
+// A service account's JSON key (keyFile): read when first needed, only client_email, private_key and token_uri kept.
+// Errors name the problem, never the file's contents.
+export function readServiceAccountKey(file, { readFile = p => fs.readFileSync(p, 'utf8') } = {}) {
+  let j;
+  try { j = JSON.parse(readFile(file)); } catch (e) { throw err(e.code === 'ENOENT' ? 'KEY FILE NOT FOUND' : 'KEY FILE CAN\'T BE READ', 'KEY_FILE'); }
+  if (j?.type !== 'service_account' || !j.client_email || !j.private_key) throw err('NOT A SERVICE ACCOUNT KEY', 'KEY_FILE');
+  try { crypto.createPrivateKey(j.private_key); } catch { throw err('KEY FILE: PRIVATE KEY UNREADABLE', 'KEY_FILE'); }
+  return { email: String(j.client_email), key: j.private_key, tokenUri: j.token_uri || null };
+}
+
+// The signed JWT a service account trades for an access token (RFC 7523, Google's jwt-bearer grant).
+export function serviceAccountJwt({ email, key }, { scope, aud, now = Date.now() }) {
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const iat = Math.floor(now / 1000);
+  const head = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: email, scope, aud, iat, exp: iat + 3600 })}`;
+  return `${head}.${crypto.sign('RSA-SHA256', Buffer.from(head), key).toString('base64url')}`;
+}
+
 class GoogleDriveBackend extends OAuthBackend {
   constructor(L, o) {
     super(L, o);
     this.auth2 = L.authUrl || 'https://oauth2.googleapis.com';
     this.base = L.apiUrl || 'https://www.googleapis.com';
     this.folderName = L.folder || 'QLX';
+    // Service account: no sign-in, no token file; the access token lives in memory only.
+    this.sa = L.keyFile ? { file: L.keyFile, folderId: L.folderId || null, scope: L.scope || 'https://www.googleapis.com/auth/drive' } : null;
+    if (this.sa) this.tokens = {};
+    this.noSignin = !!this.sa;
   }
-  missing() { return !this.L.clientId ? 'NO CLIENT ID' : !this.L.clientSecret ? 'NO CLIENT SECRET' : null; }
-  where() { return `Google Drive: My Drive/${this.folderName}`; }
-  tokenUrl() { return `${this.auth2}/token`; }
+  saKey() {
+    if (!this.sa.key) this.sa.key = readServiceAccountKey(this.sa.file);
+    return this.sa.key;
+  }
+  missing() {
+    if (this.sa) {
+      try { this.saKey(); } catch (e) { return e.message; }
+      return this.sa.folderId ? null : 'NO FOLDER ID';
+    }
+    return !this.L.clientId ? 'NO CLIENT ID' : !this.L.clientSecret ? 'NO CLIENT SECRET' : null;
+  }
+  connected() { return this.sa ? !this.missing() : super.connected(); }
+  authInfo() { return this.sa ? { connected: this.connected(), account: this.sa.key?.email || null, serviceAccount: true } : super.authInfo(); }
+  where() { return this.sa ? `Google Drive: folder ${this.sa.folderId || '?'} (service account)` : `Google Drive: My Drive/${this.folderName}`; }
+  tokenUrl() { return this.sa && !this.L.authUrl ? (this.saKey().tokenUri || `${this.auth2}/token`) : `${this.auth2}/token`; }
   refreshParams() { return { client_id: this.L.clientId, client_secret: this.L.clientSecret, refresh_token: this.tokens.refresh, grant_type: 'refresh_token' }; }
+  async accessToken(force = false) {
+    if (!this.sa) return super.accessToken(force);
+    if (!force && this.tokens.access && this.tokens.expiresAt - Date.now() > 60_000) return this.tokens.access;
+    const k = this.saKey(), aud = this.tokenUrl();
+    const r = await this.post(aud, { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: serviceAccountJwt(k, { scope: this.sa.scope, aud }) });
+    if (!r.ok || !r.j.access_token) { const code = r.j.error || `HTTP${r.status}`; throw err(`SERVICE ACCOUNT TOKEN ${code}`.toUpperCase(), code); }
+    this.tokens = { access: r.j.access_token, expiresAt: Date.now() + (Number(r.j.expires_in) || 3600) * 1000 };
+    return this.tokens.access;
+  }
+  saveTokens() { if (!this.sa) super.saveTokens(); }
+  disconnect() { if (this.sa) { this.tokens = {}; return; } super.disconnect(); }
+  // Shared Drive items need these on every call (harmless for My Drive).
+  q(o = {}) { return new URLSearchParams({ ...o, ...(this.sa ? { supportsAllDrives: 'true' } : {}) }); }
   connect() {
+    if (this.sa) throw err('SERVICE ACCOUNT: NO SIGN-IN NEEDED');
     return this.deviceStart(`${this.auth2}/device/code`, { client_id: this.L.clientId, scope: 'https://www.googleapis.com/auth/drive.file' },
       { client_id: this.L.clientId, client_secret: this.L.clientSecret, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
   }
   async json(url, init, what) { const r = await this.api(url, init); if (!r.ok) await this.fail(r, what); return r.json(); }
   async folder() {
+    if (this.sa) {
+      if (this.checked) return this.sa.folderId;
+      const r = await this.api(`${this.base}/drive/v3/files/${encodeURIComponent(this.sa.folderId)}?${this.q({ fields: 'id,trashed,mimeType' })}`);
+      if (!r.ok) await this.fail(r, 'FOLDER');
+      const j = await r.json();
+      if (j.trashed || j.mimeType !== 'application/vnd.google-apps.folder') throw err('FOLDER ID IS NOT A FOLDER', 'NOT_FOUND');
+      this.checked = true;
+      return this.sa.folderId;
+    }
     if (this.tokens.folderId && this.checked) return this.tokens.folderId;
     if (this.tokens.folderId) {
       const r = await this.api(`${this.base}/drive/v3/files/${encodeURIComponent(this.tokens.folderId)}?fields=id,trashed`);
@@ -302,7 +384,8 @@ class GoogleDriveBackend extends OAuthBackend {
     const parent = await this.folder(), out = [];
     let page = null;
     do {
-      const q = new URLSearchParams({ q: `'${parent}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,size,modifiedTime)', pageSize: '1000', spaces: 'drive' });
+      const q = this.q({ q: `'${parent}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,size,modifiedTime)', pageSize: '1000', spaces: 'drive',
+        ...(this.sa ? { includeItemsFromAllDrives: 'true', corpora: 'allDrives' } : {}) });
       if (page) q.set('pageToken', page);
       const j = await this.json(`${this.base}/drive/v3/files?${q}`, {}, 'LIST');
       out.push(...(j.files || []));
@@ -314,18 +397,18 @@ class GoogleDriveBackend extends OAuthBackend {
   async read(name) {
     const f = (await this.files()).find(x => x.name === name);
     if (!f) throw err('NO SUCH FILE', 'NOT_FOUND');
-    const r = await this.api(`${this.base}/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+    const r = await this.api(`${this.base}/drive/v3/files/${encodeURIComponent(f.id)}?${this.q({ alt: 'media' })}`);
     if (!r.ok) await this.fail(r, 'READ');
     return Buffer.from(await r.arrayBuffer());
   }
   async write(name, body) {
     const f = (await this.files()).find(x => x.name === name);
-    if (f) return void await this.json(`${this.base}/upload/drive/v3/files/${encodeURIComponent(f.id)}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body }, 'WRITE');
+    if (f) return void await this.json(`${this.base}/upload/drive/v3/files/${encodeURIComponent(f.id)}?${this.q({ uploadType: 'media', fields: 'id' })}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body }, 'WRITE');
     const b = `qlx-${crypto.randomUUID()}`;
     const multipart = Buffer.concat([
       Buffer.from(`--${b}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [await this.folder()], mimeType: 'application/json' })}\r\n--${b}\r\ncontent-type: application/json\r\n\r\n`),
       body, Buffer.from(`\r\n--${b}--\r\n`)]);
-    await this.json(`${this.base}/upload/drive/v3/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${b}` }, body: multipart }, 'WRITE');
+    await this.json(`${this.base}/upload/drive/v3/files?${this.q({ uploadType: 'multipart', fields: 'id' })}`, { method: 'POST', headers: { 'content-type': `multipart/related; boundary=${b}` }, body: multipart }, 'WRITE');
   }
 }
 
@@ -452,7 +535,9 @@ export const FIELDS = {
   folder: [{ key: 'path', label: 'PATH', required: true }],
   s3: [{ key: 'bucket', label: 'BUCKET', required: true }, { key: 'prefix', label: 'PREFIX' }, { key: 'region', label: 'REGION' }, { key: 'endpoint', label: 'ENDPOINT' },
     { key: 'profile', label: 'AWS PROFILE' }, { key: 'accessKeyId', label: 'ACCESS KEY ID' }, { key: 'secretAccessKey', label: 'SECRET ACCESS KEY', secret: true }],
-  gdrive: [{ key: 'clientId', label: 'CLIENT ID', required: true }, { key: 'clientSecret', label: 'CLIENT SECRET', secret: true, required: true }, { key: 'folder', label: 'FOLDER' }],
+  // Either clientId + clientSecret (a person signs in) or keyFile + folderId (a service account): checked in clean().
+  gdrive: [{ key: 'clientId', label: 'CLIENT ID', required: true, unless: 'keyFile' }, { key: 'clientSecret', label: 'CLIENT SECRET', secret: true, required: true, unless: 'keyFile' },
+    { key: 'folder', label: 'FOLDER' }, { key: 'keyFile', label: 'SERVICE ACCOUNT KEY FILE' }, { key: 'folderId', label: 'FOLDER ID', requiredWith: 'keyFile' }],
   onedrive: [{ key: 'clientId', label: 'APPLICATION ID', required: true }, { key: 'tenant', label: 'TENANT' }, { key: 'folder', label: 'FOLDER' }],
   dropbox: [{ key: 'appKey', label: 'APP KEY', required: true }, { key: 'folder', label: 'FOLDER' }],
 };
@@ -475,7 +560,8 @@ export class Locations {
     for (const p of c.problems) this.warn(`locations: ${p}`);
     const configured = c.locations.map(L => this.make(L)).filter(Boolean);
     const taken = new Set(configured.map(x => x.id));
-    const found = c.detect && this.detectFn ? this.detectFn({ env: this.env }).filter(L => !taken.has(L.id)).map(L => this.make(L)).filter(Boolean) : [];
+    this.syncFolder = c.syncFolder;
+    const found = c.detect && this.detectFn ? this.detectFn({ env: this.env, sub: c.syncFolder }).filter(L => !taken.has(L.id)).map(L => this.make(L)).filter(Boolean) : [];
     this.items = [...configured, ...found];
     this.problems = c.problems;
     this.probes = new Map();
@@ -506,7 +592,7 @@ export class Locations {
     const why = x.backend.ready();
     const auth = x.backend.authInfo ? x.backend.authInfo() : null;
     return { id: x.id, kind: x.kind, label: x.label, sync: x.sync, where: x.backend.where(),
-      available: !why, reason: why, signin: x.kind in BACKENDS ? (x.backend.missing() ? 'config' : 'oauth') : null, ...(auth ? { auth } : {}) };
+      available: !why, reason: why, signin: x.kind in BACKENDS ? (x.backend.missing() ? 'config' : x.backend.noSignin ? null : 'oauth') : null, ...(auth ? { auth } : {}) };
   }
   // Every location that can be used or set up here. One whose probe isn't answering is left out.
   async list() { return (await Promise.all(this.items.map(x => this.info(x)))).filter(i => !i.hidden); }
@@ -578,9 +664,10 @@ export class Locations {
     const set = L => Object.fromEntries(secretKeys(L.kind).filter(k => L[k]).map(k => [k, true]));
     const fileIds = new Set(j.locations.map(L => String(L?.id || '').toLowerCase()));
     return { file, detect: j.detect ?? (this.env.QLX_LOCATIONS_DETECT ? this.env.QLX_LOCATIONS_DETECT !== '0' : true), kinds: FIELDS,
+      syncFolder: this.syncFolder || SYNC_FOLDER_DEFAULT, syncFolderDefault: SYNC_FOLDER_DEFAULT, syncFolderFromEnv: j.syncFolder == null && !!this.env.QLX_SYNC_FOLDER,
       locations: j.locations.filter(L => L && typeof L === 'object').map(L => ({ ...mask(L), secretSet: set(L) })),
       fromEnv: this.items.filter(x => !x.sync && !fileIds.has(x.id)).map(x => ({ id: x.id, kind: x.kind, label: x.label })),
-      detected: this.detectFn ? this.detectFn({ env: this.env }).map(L => ({ id: L.id, sync: L.sync, label: L.label, path: L.path })) : [] };
+      detected: this.detectFn ? this.detectFn({ env: this.env, sub: this.syncFolder }).map(L => ({ id: L.id, sync: L.sync, label: L.label, path: L.path })) : [] };
   }
   // A config entry from the panel: known fields only, trimmed; a blank secret keeps the one already saved.
   clean(raw, prev = null) {
@@ -589,16 +676,28 @@ export class Locations {
     const keep = allowed(kind), L = { kind };
     for (const [k, v] of Object.entries(raw || {})) if (keep.has(k) && k !== 'kind' && v != null && String(v).trim() !== '') L[k] = String(v).trim().slice(0, 500);
     for (const k of secretKeys(kind)) if (!L[k] && prev?.[k] && !raw?.clear?.includes?.(k)) L[k] = prev[k];
-    for (const f of FIELDS[kind]) if (f.required && !L[f.key]) throw err(`${f.label} REQUIRED`);
+    for (const f of FIELDS[kind]) {
+      if (f.required && !L[f.key] && !(f.unless && L[f.unless])) throw err(`${f.label} REQUIRED`);
+      if (f.requiredWith && L[f.requiredWith] && !L[f.key]) throw err(`${f.label} REQUIRED`);
+    }
     if (L.probe && !/^(tcp:\/\/[^/\s]+:\d+|dns:\S+|https?:\/\/\S+)$/i.test(L.probe)) throw err('PROBE: tcp://host:port, dns:host OR http(s)://…');
     if (L.label) L.label = L.label.slice(0, 40);
     delete L.id;
     return L;
   }
-  editConfig({ op, loc, id, detect } = {}) {
+  editConfig({ op, loc, id, detect, syncFolder } = {}) {
     const { j } = this.readConfig();
     const idx = i => j.locations.findIndex(L => String(L?.id || '').toLowerCase() === i);
     if (op === 'detect') { j.detect = !!detect; this.writeConfig(j); return { ok: true }; }
+    // The folder inside each sync root. Blank or the default: the default again (key removed).
+    if (op === 'syncFolder') {
+      const v = String(syncFolder ?? '').trim();
+      if (!v || v === SYNC_FOLDER_DEFAULT) delete j.syncFolder;
+      else if (!syncFolderParts(v)) throw err('FOLDER: 1 TO 4 NAMES, NO DRIVE LETTER OR ..', 'BAD_FOLDER');
+      else j.syncFolder = v;
+      this.writeConfig(j);
+      return { ok: true, syncFolder: this.syncFolder };
+    }
     if (op === 'remove') {
       const i = idx(String(id || '')); if (i < 0) throw err('NO SUCH LOCATION');
       const x = this.get(j.locations[i].id); if (x?.backend.disconnect) x.backend.disconnect();

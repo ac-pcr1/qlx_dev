@@ -694,7 +694,7 @@
     }
     const shown = ids.slice(0, TARGET_CHIP_CAP);
     const more = ids.length - shown.length;
-    box.replaceChildren(
+    Q.put(box,
       h('span', { class: 'k bustarget-count' }, `${ids.length} FIXTURE${ids.length === 1 ? '' : 'S'}`),
       ...shown.map(id => {
         const label = Q.show.fixtures[id]?.label || id;

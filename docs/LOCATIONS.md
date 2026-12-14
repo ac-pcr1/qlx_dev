@@ -38,11 +38,13 @@ registration. Headless or hosted installs (Docker, a cloud host): use the API ki
 ```json
 {
   "detect": true,
+  "syncFolder": "QLX",
   "locations": [
     { "id": "share", "kind": "folder", "label": "SHOW SHARE", "path": "\\\\fileserver\\lighting\\qlx" },
     { "id": "minio", "kind": "s3", "label": "BACKUP", "bucket": "qlx", "prefix": "shows", "endpoint": "http://nas:9000",
       "accessKeyId": "env:QLX_MINIO_KEY", "secretAccessKey": "env:QLX_MINIO_SECRET" },
     { "id": "gdrive", "kind": "gdrive", "clientId": "….apps.googleusercontent.com", "clientSecret": "env:QLX_GDRIVE_SECRET" },
+    { "id": "team-drive", "kind": "gdrive", "label": "TEAM DRIVE", "keyFile": "C:\\QLX-keys\\qlx-drive.json", "folderId": "<folder id>" },
     { "id": "onedrive", "kind": "onedrive", "clientId": "<application id>", "tenant": "common" },
     { "id": "dropbox", "kind": "dropbox", "appKey": "<app key>" }
   ]
@@ -54,11 +56,17 @@ registration. Headless or hosted installs (Docker, a cloud host): use the API ki
 - `probe`: `tcp://host:port`, `dns:host` or an `http(s)://` URL. The location exists only while it answers (checked at
   most once a minute); otherwise it is left out of every list, panel and API answer. The entry stays in `locations.json`.
 - `detect`: `false` hides the sync folders found on this computer. `QLX_LOCATIONS_DETECT=0` does the same.
+- `syncFolder`: the folder QLX uses inside each sync folder found (default `QLX`). One to four names separated by `\`
+  or `/` (`Apps\QLX`), never a drive or `..`: it is always inside the sync client's own folder, because only that
+  folder is uploaded. `QLX_SYNC_FOLDER` sets it too; `locations.json` wins. SETUP > LOCATIONS > CHANGE… edits it.
 - `POST /api/locations/reload` (Setup PIN) reads the config again without a restart.
 
 Sync folders found: Google Drive for desktop (`G:\My Drive`, macOS `~/Library/CloudStorage/GoogleDrive-*/My Drive`),
 OneDrive (`%OneDrive%`, `%OneDriveCommercial%`, macOS `~/Library/CloudStorage/OneDrive-*`), Dropbox
-(`info.json`: personal and business). QLX writes to a `QLX` subfolder, made on first save.
+(`info.json`: personal and business). QLX writes to the `syncFolder` subfolder (`QLX` unless set), made on first
+save. The sync client decides where its own folder is: OneDrive and SharePoint libraries sit under the user's folder
+(`C:\Users\<name>\…`), Google Drive for desktop on a drive letter. A folder outside it, such as `C:\QLX`, is not
+uploaded; for a plain local or network folder add a `folder` location instead.
 
 ## S3
 
@@ -80,6 +88,21 @@ mirrored), so the store is not listed again as a location. For another bucket, a
 
 QLX sees only the files it made (drive.file), in a `QLX` folder in My Drive. A show copied into that folder by hand
 is not visible to QLX; save it from QLX instead.
+
+### Google Drive with a service account
+
+No sign-in: QLX signs a token request with the service account's key.
+
+1. Same project, Drive API enabled. IAM > Service accounts > create one, then Keys > Add key > JSON.
+2. Put the key file on the QLX machine, outside the repo and outside a data folder that `QLX_STORE` mirrors
+   (for example `C:\QLX-keys\`). Only its path goes in `locations.json` (`keyFile`); QLX reads the file and never
+   copies, logs or sends it.
+3. A service account has no Drive storage of its own. Use a **Shared Drive**: add the account's email as a member
+   (Content manager), make a folder there and copy its id from the folder's URL (`…/folders/<id>`) into `folderId`.
+   A folder in someone's My Drive shared with the account can be listed and read, but Google refuses new files there.
+4. TEST in SETUP > LOCATIONS lists the folder. The row shows the account's email; there is no CONNECT.
+
+Scope: `drive` (the account sees only what is shared with it). `"scope"` in the entry overrides it.
 
 ## OneDrive (API)
 

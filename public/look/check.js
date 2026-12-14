@@ -367,7 +367,7 @@ function openHelp(word = '') {
     const list = hit ? [hit] : w ? TOPICS.filter(t => (t.title + ' ' + t.words.join(' ') + ' ' + t.syntax.join(' ')).toUpperCase().includes(w.toUpperCase())) : TOPICS;
     const catalog = commandCatalog().filter(r => r.kind === 'command');
     const filteredCatalog = !w ? catalog : catalog.filter(r => `${r.command} ${r.topic} ${r.example} ${r.meaning}`.toUpperCase().includes(w.toUpperCase()));
-    body.replaceChildren(
+    Q.put(body,
       filteredCatalog.length ? catalogSection(filteredCatalog) : null,
       ...(list.length ? list.map(topic) : filteredCatalog.length ? [] : [h('p', { class: 'dim m' }, `NO HELP FOR ${w.toUpperCase()}`)]),
       !w ? h('section', {}, h('h3', {}, 'SHORT FORMS'), h('table', { class: 't' }, SHORT.map(([a, b]) => h('tr', {}, h('td', { class: 'm' }, a), h('td', { class: 'dim' }, b))))) : null,

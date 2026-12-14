@@ -1189,8 +1189,8 @@ export async function startLookServer(opts = {}) {
     'POST /api/locations/config': (q, b, req) => {
       if (!isSetup(req, true)) return { ok: false, setup: false, message: 'SETUP LOCKED' };
       return locCall(async () => {
-        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect });
-        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN' }[b.op];
+        const r = locations.editConfig({ op: b.op, loc: b.loc, id: b.id != null ? String(b.id).toLowerCase() : undefined, detect: b.detect, syncFolder: b.syncFolder });
+        const what = { add: 'ADDED', edit: 'SAVED', remove: 'REMOVED', detect: b.detect ? 'SYNC FOLDERS SHOWN' : 'SYNC FOLDERS HIDDEN', syncFolder: `SYNC SUBFOLDER ${String(r.syncFolder || '').toUpperCase()}` }[b.op];
         return { ...r, message: r.id ? `${what} ${String(r.id).toUpperCase()}` : what, problems: locations.problems };
       });
     },
