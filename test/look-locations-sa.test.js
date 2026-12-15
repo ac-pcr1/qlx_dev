@@ -13,7 +13,7 @@ import { startLookServer } from '../src/look/server.js';
 
 const quiet = { log: () => {}, warn: () => {} };
 const tmp = name => fs.mkdtempSync(path.join(os.tmpdir(), `qlx-sa-${name}-`));
-const SHOW = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const SHOW = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 
 function makeKey(dir) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -140,7 +140,7 @@ test('sync folder: QLX by default, a nested folder from locations.json or QLX_SY
 test('server: SETUP > LOCATIONS sets and resets the folder inside each sync folder (Setup PIN)', async () => {
   const dir = tmp('subsrv');
   const showFile = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const seen = [];
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234',
     locations: { env: {}, detect: ({ sub }) => { seen.push(sub); return []; } } });

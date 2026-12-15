@@ -9,7 +9,7 @@ import { LookEngine } from '../src/look/engine.js';
 import { allFrames } from '../src/look/output.js';
 import fs from 'node:fs';
 
-const { show } = loadShowFile('examples/sample-show.qlx.json');
+const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
 function rig(s = show) { let t = 1_000_000; const e = new LookEngine(s, { now: () => t }); return { e, at: ms => { t = 1_000_000 + ms; }, now: () => t }; }
 const near = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b} (+/- ${eps})`);
 const dmx = (e, space, u) => allFrames(e.show, e.resolved())[space][u];
@@ -63,7 +63,7 @@ test('golden DMX frame: Day fully up on the interview universe', () => {
 
 // ---------- base looks ----------
 test('base looks are absolute: what the next look does not set goes home', () => {
-  const s2 = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const s2 = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   s2.looks.keysonly = { space: 'interview', set: { keys: { intensity: 50 } } };
   const { e, at } = rig(loadShow(s2).show);
   e.exec({ op: 'fire', look: 'day' }); at(10_000);
@@ -111,7 +111,7 @@ test('a fade time on the command overrides the look', () => {
 });
 
 test('looks follow their presets: change the preset, every look using it changes', () => {
-  const s2 = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const s2 = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   s2.presets['key-day'].values.keys.intensity = 40;
   const { e, at } = rig(loadShow(s2).show);
   e.exec({ op: 'fire', look: 'day' }); at(10_000);
@@ -170,7 +170,7 @@ test('hit retrigger: restart picks up from where it is; ignore and stack', () =>
   at(3000); assert.equal(e.space('interview')['bg-1'].intensity, 100);
   at(4500); assert.equal(e.space('interview')['bg-1'].intensity, 100, 'hold restarted');
 
-  const s2 = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const s2 = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   s2.overlays.goal.hit.retrigger = 'ignore';
   const r2 = rig(loadShow(s2).show);
   r2.e.exec({ op: 'overlay', overlay: 'goal', on: true }); r2.at(1000);
@@ -241,7 +241,7 @@ test('reloading the show keeps what is up, and drops what no longer exists', () 
   const { e, at } = rig();
   e.exec({ op: 'fire', look: 'night', fade: 0 });
   e.exec({ op: 'overlay', overlay: 'bg-red', on: true }); at(1000);
-  const s2 = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const s2 = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   delete s2.overlays['bg-red']; delete s2.triggers.gpi['3']; delete s2.triggers.gpi['4'];
   e.setShow(loadShow(s2).show);
   assert.equal(e.rt('interview').base.look, 'night');
@@ -261,7 +261,7 @@ test('home is a palette: by fixture type, then measured tweaks per fixture; look
 });
 
 test('home palette: a space can pick its own, its home block wins, and a missing setpoint is a warning', () => {
-  const raw = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const raw = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   raw.presets['home-3200'] = { name: 'Home 3200', profiles: { 'bicolour-panel': { cct: 3200 } } };
   raw.spaces.flash1.homePalette = 'home-3200';
   raw.spaces.interview.home = { 'key-l': { cct: 4000 } };

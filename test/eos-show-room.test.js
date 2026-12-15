@@ -52,7 +52,7 @@ test('writePack keeps the files it replaces in .prev', () => {
 
 const start = async (tmp, extra = {}) => {
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234', viewerPack: '', ...extra });
   const base = `http://127.0.0.1:${s.port}`;
   const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };

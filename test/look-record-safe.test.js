@@ -11,7 +11,7 @@ import { previewLine } from '../src/look/cli/preview.js';
 
 const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
 function rig(edit) {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   edit?.(doc);
   const { show, doc: d } = loadShow(doc);
   let t = 1_000_000;
@@ -23,7 +23,7 @@ function rig(edit) {
 const safeOf = e => e.doc.spaces.interview.safe;
 
 test('parse: RECORD SAFE, UPDATE SAFE, REPLACE and a selection on the line; print gives the line back', () => {
-  const { show } = loadShowFile('examples/sample-show.qlx.json');
+  const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const one = line => { const p = parse(line, ctx, show); assert.equal(p.ok, true, `${line}: ${p.message}`); return p.commands; };
   assert.deepEqual(one('RECORD SAFE'), [{ op: 'record', space: 'interview', kind: 'safe', mode: 'record' }]);
   assert.deepEqual(one('UPDATE SAFE'), [{ op: 'record', space: 'interview', kind: 'safe', mode: 'update' }]);
@@ -38,7 +38,7 @@ test('parse: RECORD SAFE, UPDATE SAFE, REPLACE and a selection on the line; prin
 });
 
 test('checkCommand: a safe record needs record or update, and good targets', () => {
-  const { show } = loadShowFile('examples/sample-show.qlx.json');
+  const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
   assert.equal(checkCommand(show, { op: 'record', space: 'interview', kind: 'safe', mode: 'record' }), null);
   assert.match(checkCommand(show, { op: 'record', space: 'interview', kind: 'safe', mode: 'stage' }), /mode/);
   assert.match(checkCommand(show, { op: 'record', space: 'nowhere', kind: 'safe', mode: 'record' }), /no space/);
@@ -99,7 +99,7 @@ test('RECORD SAFE: nothing in the programmer, and UPDATE with no work lights yet
 });
 
 test('preview: the DOES panel names the work lights and the space', () => {
-  const { show } = loadShowFile('examples/sample-show.qlx.json');
+  const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const text = previewLine(show, parse('RECORD SAFE', ctx, show));
   assert.match(text, /WORK LIGHTS \(SAFE\)/);
   assert.match(text, /INTERVIEW/);

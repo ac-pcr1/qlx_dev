@@ -8,7 +8,7 @@ import { startLookServer } from '../src/look/server.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-diag-'));
 const showFile = path.join(tmp, 'show.qlx.json');
-fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
 const logFile = path.join(tmp, 'show.log.jsonl');
 const OPTS = { show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: logFile, setupPin: '1234' };
 

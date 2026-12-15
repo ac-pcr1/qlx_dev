@@ -52,7 +52,7 @@ test('tablet: keypad typing joins numbers and spaces words', () => {
 });
 
 test('tablet: every keypad word is a command-line word', () => {
-  const { show } = loadShowFile('examples/sample-show.qlx.json');
+  const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
   for (const line of [typed(['CH', '1', 'THRU', '3', 'AT', '5', '0']), typed(['CH', '1', 'AT', '/', '5', '0']), typed(['CH', '1', 'FULL']), typed(['CH', '1', 'OUT']),
     'GM 50', 'UNDO', 'BACK', 'RELEASE', 'SAFE', 'BLACKOUT']) {

@@ -37,7 +37,7 @@ test('profileCatalog lists non-private profiles and modes from a show document',
 
 test('inspectShowMode runs qlx-profile against a show mode without mutating the file', async (t) => {
   if (!hasBuilt) { t.skip('native/target/release/qlx-profile not built'); return; }
-  const show = path.join(ROOT, 'examples/sample-show.qlx.json');
+  const show = path.join(ROOT, 'test/fixtures/sample-show.qlx.json');
   const before = fs.readFileSync(show);
   const result = await inspectShowMode({
     showPath: show,
@@ -56,7 +56,7 @@ test('inspectShowMode runs qlx-profile against a show mode without mutating the 
 
 test('inspectShowMode reports missing binary and unknown selection cleanly', async () => {
   const missing = await inspectShowMode({
-    showPath: path.join(ROOT, 'examples/sample-show.qlx.json'),
+    showPath: path.join(ROOT, 'test/fixtures/sample-show.qlx.json'),
     profileId: 'dimmer',
     modeId: '1ch',
     bin: '/no/such/qlx-profile',
@@ -67,7 +67,7 @@ test('inspectShowMode reports missing binary and unknown selection cleanly', asy
 
   if (!hasBuilt) return;
   const bad = await inspectShowMode({
-    showPath: path.join(ROOT, 'examples/sample-show.qlx.json'),
+    showPath: path.join(ROOT, 'test/fixtures/sample-show.qlx.json'),
     profileId: 'dimmer',
     modeId: 'nope',
     bin: BUILT,
@@ -79,7 +79,7 @@ test('inspectShowMode reports missing binary and unknown selection cleanly', asy
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-profile-api-'));
 const showFile = path.join(tmp, 'show.qlx.json');
-fs.copyFileSync(path.join(ROOT, 'examples/sample-show.qlx.json'), showFile);
+fs.copyFileSync(path.join(ROOT, 'test/fixtures/sample-show.qlx.json'), showFile);
 const server = await startLookServer({
   show: showFile,
   port: 0,

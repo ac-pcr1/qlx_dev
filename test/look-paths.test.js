@@ -10,7 +10,7 @@ import { sameMachine, hasDesktop, checkNewPath } from '../src/look/paths.js';
 
 const start = async (dir, extra = {}) => {
   const showFile = path.join(dir, 'show.qlx.json');
-  if (!fs.existsSync(showFile)) fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  if (!fs.existsSync(showFile)) fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const opened = [];
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, setupPin: '1234', openFolder: d => opened.push(d), ...extra });
   const base = `http://127.0.0.1:${s.port}`;

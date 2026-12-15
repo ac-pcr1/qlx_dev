@@ -87,6 +87,27 @@ export function keyLive(show, status, key) {
   }
 }
 
+// A key's action as URL query (Companion press URLs carry it, Dec 15): "do=look&id=main.am", "do=release&kspace=main".
+// Only keys that map to one engine command; page, line and pair keys still go by deck/page/key.
+export const KEY_QUERY_DOS = new Set(['look', 'overlay', 'fx', 'fxstop', 'release', 'onair', 'blackout', 'safe']);
+export function keyQuery(key) {
+  if (!key || !KEY_QUERY_DOS.has(key.do)) return '';
+  return SECT[key.do] ? `do=${encodeURIComponent(key.do)}&id=${encodeURIComponent(key.id)}` : `do=${encodeURIComponent(key.do)}&kspace=${encodeURIComponent(key.space)}`;
+}
+// The key a press URL describes ({ do, id } or { do, space }), or { error } when it names nothing on this show.
+// null when the URL carries no action (an older Companion export): the caller uses the saved deck key.
+export function keyFromQuery(show, q) {
+  const what = q.get('do');
+  if (!what) return null;
+  if (!KEY_QUERY_DOS.has(what)) return { error: `UNKNOWN KEY ACTION ${String(what).toUpperCase().slice(0, 20)}` };
+  if (SECT[what]) {
+    const id = q.get('id') || '';
+    return show[SECT[what]]?.[id] ? { do: what, id } : { error: `NO ${what.toUpperCase()} ${id.toUpperCase().slice(0, 40)} ON THIS SERVER` };
+  }
+  const space = q.get('kspace') || ''; // not "space": RUN > DECK sends that for the echo
+  return show.spaces?.[space] ? { do: what, space } : { error: `NO SPACE ${space.toUpperCase().slice(0, 40)} ON THIS SERVER` };
+}
+
 // The command a press sends (null for "page" and "line", which the caller handles). Toggles read what is live now.
 export function keyCommand(show, status, key) {
   const sp = keySpace(show, key), st = status?.[sp] || {}, live = keyLive(show, status, key);
@@ -337,7 +358,7 @@ export function companionSheet(show, id, d, base) {
     L.push(`## Page ${n + 1}: ${p.name || ''}`, '', '| Row | Key | Label | Press (GET) | Lit when |', '|---|---|---|---|---|');
     for (let k = 0; k < M.cols * M.rows; k++) {
       const key = p.keys?.[k]; if (!key) continue;
-      const press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}\``;
+      const kq = keyQuery(key), press = key.do === 'page' ? `Companion: go to page ${key.page + 1}` : `\`${base}/api/deck/press?deck=${id}&page=${n}&key=${k}${kq ? `&${kq}` : ''}\``;
       const lit = key.do === 'look' ? `look_${key.id}` : key.do === 'overlay' ? `overlay_${key.id}` : key.do === 'fx' ? `fx_${key.id}`
         : ['onair', 'blackout', 'safe'].includes(key.do) ? `${key.space}_${key.do}` : key.do === 'fxstop' ? `${key.space}_fx_running`
         : key.do === 'handover' ? 'pair_armed' : key.do === 'pair' ? 'pair_peer_ok' : '';

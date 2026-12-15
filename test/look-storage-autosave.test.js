@@ -44,7 +44,7 @@ test('config ops: localFolder and autosave saved in locations.json; removing the
 test('server: AUTOSAVE ALSO TO writes each change to the location; status in the state; LOCAL FOLDER in the library', async () => {
   const dir = tmp('srv'), share = tmp('srvshare');
   const showFile = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234',
     autosaveDelayMs: 50, data: dir, locations: { env: { QLX_LOCAL_FOLDER: '/srv/qlx-shows' }, detect: null } });
   const base = `http://127.0.0.1:${s.port}`;

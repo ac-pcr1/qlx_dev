@@ -8,7 +8,7 @@ import { startLookServer } from '../src/look/server.js';
 async function fixture(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qlx-grid-'));
   const file = path.join(dir, 'show.qlx.json');
-  await fs.copyFile(new URL('../examples/sample-show.qlx.json', import.meta.url), file);
+  await fs.copyFile(new URL('../test/fixtures/sample-show.qlx.json', import.meta.url), file);
   const server = await startLookServer({ show: file, host: '127.0.0.1', port: 0, rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, viewer: false, quiet: true, log: false });
   t.after(async () => { await server.close(); await fs.rm(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.port}`;

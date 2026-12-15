@@ -51,7 +51,7 @@ test('sACN: a follower sends below the show priority; a syncing copy sends nothi
 async function copy(name, edit = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `qlx-pair-${name}-`));
   const show = path.join(dir, 'show.qlx.json');
-  const doc = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const doc = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   edit?.(doc);
   fs.writeFileSync(show, JSON.stringify(doc));
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
@@ -135,7 +135,7 @@ test('pair: set up through the API, follow, forward, one run per wire input, han
 test('pair: --node/--peer/--pair-key start a copy paired, read-only in SETUP > PAIR', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-cli-'));
   const show = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false,
     node: 'b', peer: '127.0.0.1:9', pairKey: 'k'.repeat(24) });
   try {
@@ -170,7 +170,7 @@ test('pair: a peer address that is this copy is refused in SETUP > PAIR and TEST
 test('pair: a pair file pointing at this copy is ignored at start; it runs alone, says so, and CLEAR sticks', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-self-'));
   const show = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const port = await freePort();
   fs.writeFileSync(path.join(dir, 'show.pair.json'), JSON.stringify({ enabled: true, node: 'A', peer: `127.0.0.1:${port}`, key: 'k'.repeat(24) }));
   const start = () => startLookServer({ show, port, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
@@ -245,7 +245,7 @@ test('pair: SIMULATE FAILOVER runs an in-memory pair, PIN only, and leaves the l
 test('pair: with no leader answering, a command is refused, not reported as sent', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-pair-noleader-'));
   const show = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false,
     node: 'b', peer: '127.0.0.1:9', pairKey: 'k'.repeat(24) });
   try {

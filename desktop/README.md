@@ -6,12 +6,31 @@ Uses **Tauri 2** (WKWebView on Mac, WebView2 on Windows) — lighter than Electr
 
 ## What it does
 
-1. Starts the SEA look-server binary (`qlx-engine` next to the app, or `QLX_ENGINE`)
+1. Starts the SEA look-server binary (`qlx-engine` next to the app, or `QLX_ENGINE`), unless a network server is
+   set (see Network server below)
 2. Waits until `http://127.0.0.1:8080/api/look` answers
 3. Shows the panel **inside this window**
 4. On quit, stops the engine it started
 
 If an engine is already running on the port, the shell attaches without spawning another.
+
+## Network server
+
+The app can open a QLX on the network (the failover pair) instead of starting one on this PC. No engine runs here
+then; the window is just the panel of that server.
+
+| How | What it does |
+|---|---|
+| `QLX.exe --server=10.0.0.140:8080` | Opens that server, and keeps it for every later start |
+| `QLX.exe --server=local` | Back to this PC's own engine (kept) |
+| `QLX.exe --choose-server` (Start menu: **QLX - Choose server**) | The CONNECT page: type an address, CONNECT or THIS PC |
+| `QLX_SERVER=http://10.0.0.140:8080` | That server for this run only, nothing kept |
+
+The choice is kept in `server.json` in the app config folder (Windows: `%APPDATA%\io.wds.qlx.desktop`). If the kept
+server doesn't answer within 3 s at start, the CONNECT page opens with the error, so CONNECT (again, or to another address) or THIS PC is one click.
+Use the server's `http://` address (port 8080): its HTTPS port has a certificate the webview doesn't trust until the
+QLX CA is installed on this PC (docs/INSTALL.md). A paired server: point at the address that leads, or at either
+copy (a follower passes commands to the leader).
 
 ## Window
 

@@ -66,7 +66,7 @@ test('xy out at the fixture: CCT units clamp to their range and tint, colour uni
 });
 
 test('XY on the command line: parse, print and run against the selection', () => {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const loaded = loadShow(doc); assert.deepEqual(loaded.errors, []);
   const e = new LookEngine(loaded.show, { now: () => 0, doc: loaded.doc });
   const p = parse('GROUP keys XY 0.4476 0.4074', { space: 'interview', mode: 'edit', selection: [], open: null }, e.show);
@@ -80,7 +80,7 @@ test('XY on the command line: parse, print and run against the selection', () =>
 });
 
 test('a palette edit sets xy and clears other colour in one step, keeps the gel label, and UNDO takes it back', () => {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const loaded = loadShow(doc);
   const e = new LookEngine(loaded.show, { now: () => 0, doc: loaded.doc, onShowChange: () => {} });
   const [x, y] = GELS.find(g => g[0] === 'L201').slice(4, 6);
@@ -103,7 +103,7 @@ test('a palette edit sets xy and clears other colour in one step, keeps the gel 
 });
 
 test('xy beats colour values a palette gives a fixture by type or group', () => {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const d = structuredClone(doc);
   d.presets['home-white'].values['key-l'] = { x: 0.3127, y: 0.329 };
   const { show, errors } = loadShow(d); assert.deepEqual(errors, []);

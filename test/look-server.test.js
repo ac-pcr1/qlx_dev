@@ -11,7 +11,7 @@ import { swatch, spaceSwatches } from '../src/look/swatch.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-m4-'));
 const showFile = path.join(tmp, 'show.qlx.json');
-fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
 const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
 const base = `http://127.0.0.1:${s.port}`;
 test.after(() => s.close());
@@ -56,7 +56,7 @@ test('Library exposes numbered items and readable programmed channels and FX ste
 
 test('Library reports the actual winning source per attribute, including palette misses and HTP', async t => {
   const sourceFile = path.join(tmp, 'sources.qlx.json');
-  const raw = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const raw = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   raw.presets['key-day'].number = 18;
   raw.presets['key-day'].gel = 'Test gel';
   raw.looks.day.set.talent = { intensity: 83 };
@@ -86,7 +86,7 @@ test('Library reports the actual winning source per attribute, including palette
 
 test('the panel command bar refuses stale contextual deletion and asks for on-air edits', async t => {
   const commandFile = path.join(tmp, 'channel-commands.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', commandFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', commandFile);
   const isolated = await startLookServer({ show: commandFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0,
     sacn: false, tsl: false, quiet: true, log: false });
   t.after(() => isolated.close());
@@ -115,7 +115,7 @@ test('the panel command bar refuses stale contextual deletion and asks for on-ai
 
 test('Library Grid posts noun-only targets and saves selected stored intensities separately', async t => {
   const commandFile = path.join(tmp, 'library-grid-commands.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', commandFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', commandFile);
   const isolated = await startLookServer({ show: commandFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0,
     sacn: false, tsl: false, quiet: true, log: false });
   t.after(() => isolated.close());

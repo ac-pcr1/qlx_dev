@@ -30,7 +30,7 @@ impl Clock {
 
 fn sample_path() -> std::path::PathBuf {
     let mut p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    p.push("../examples/sample-show.qlx.json");
+    p.push("../test/fixtures/sample-show.qlx.json");
     p
 }
 

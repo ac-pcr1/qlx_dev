@@ -11,7 +11,7 @@ import { MODELS, autoFill, autoFillDeck } from '../src/look/deck.js';
 import { companionPageExport, companionDeckExport, companionPollExport, gridPos, dialPos, litVar, COMPANION_FILE_VERSION, KEY_HEADER, URL_VAR, PAIR_VARS, PAIR_MISS_LIMIT } from '../src/look/companion-export.js';
 import { startLookServer } from '../src/look/server.js';
 
-const sample = () => JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = () => JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 const COMPANION_5_1_4_VERSION = 17; // targetVersion in Companion v5.1.4 (16 upgrade steps + 1)
 const GET_OPTIONS = ['url', 'header', 'jsonResultDataVariable', 'result_stringify', 'statusCodeVariable'];
 const STYLE_KEYS = ['text', 'textExpression', 'size', 'alignment', 'pngalignment', 'color', 'bgcolor', 'show_topbar', 'png64'];
@@ -110,7 +110,7 @@ test('page files: where keys and dials land, what they send, how they light', ()
   const f = companionPageExport(show, 'pcr', d, 0, { base: 'http://10.0.0.20:8080' });
   const first = f.page.controls[0][1];
   assert.equal(first.style.bgcolor, 0x203040);
-  assert.equal(first.steps[0].action_sets.down[0].options.url.value, '/api/deck/press?deck=pcr&page=0&key=0');
+  assert.equal(first.steps[0].action_sets.down[0].options.url.value, `/api/deck/press?deck=pcr&page=0&key=0&do=look&id=${encodeURIComponent(d.pages[0].keys[0].id)}`);
   assert.equal(first.steps[0].action_sets.up[0].options.url.value, '/api/companion', 'release re-reads the tally');
   assert.equal(first.steps[0].action_sets.up[0].options.jsonResultDataVariable.value, 'qlx');
   assert.equal(first.steps[0].action_sets.up[0].options.result_stringify.value, false, 'stored as an object');
@@ -321,7 +321,7 @@ test('pair: keys and dials go to $(custom:qlx_url); HAND OVER and PAIR keys; var
   const page = f.pages['1'];
   checkPageFile({ type: 'page', version: f.version, companionBuild: f.companionBuild, oldPageNumber: 1, page, instances: f.instances }, 'mk2');
   const [look, handover, pairKey] = [0, 1, 2].map(k => { const p = gridPos('mk2', k); return page.controls[p.row][p.column]; });
-  assert.equal(look.steps['0'].action_sets.down[0].options.url.value, `$(custom:${URL_VAR})/api/deck/press?deck=pcr&page=0&key=0`);
+  assert.equal(look.steps['0'].action_sets.down[0].options.url.value, `$(custom:${URL_VAR})/api/deck/press?deck=pcr&page=0&key=0&do=look&id=day`);
   assert.equal(look.steps['0'].action_sets.up[0].options.url.value, `$(custom:${URL_VAR})/api/companion`);
   assert.equal(handover.style.text, 'HAND OVER');
   assert.equal(handover.steps['0'].action_sets.down[0].options.url.value, `$(custom:${URL_VAR})/api/deck/press?deck=pcr&page=0&key=1`);
@@ -335,7 +335,7 @@ test('pair: keys and dials go to $(custom:qlx_url); HAND OVER and PAIR keys; var
   assert.equal(f.custom_variables[PAIR_VARS.B.url].defaultValue, PAIR.B);
   // Unpaired files are unchanged: relative URLs, no pair variables.
   const one = companionDeckExport(show, 'pcr', d, { base: PAIR.A });
-  assert.equal(one.pages['1'].controls[0][0].steps['0'].action_sets.down[0].options.url.value, '/api/deck/press?deck=pcr&page=0&key=0');
+  assert.equal(one.pages['1'].controls[0][0].steps['0'].action_sets.down[0].options.url.value, '/api/deck/press?deck=pcr&page=0&key=0&do=look&id=day');
   assert.equal(one.custom_variables[URL_VAR], undefined);
 });
 
@@ -406,7 +406,7 @@ test('server: a paired copy exports both copies; pair=0 and peer= override; /api
     const peer = await get('/api/deck/companion-export-all?deck=pcr&peer=10.0.0.11');
     assert.equal(peer.custom_variables[PAIR_VARS.A.url].defaultValue, 'http://10.0.0.11:8080');
     const single = await get('/api/deck/companion-export?deck=pcr&page=0&pair=0');
-    assert.equal(single.page.controls[0][0].steps['0'].action_sets.down[0].options.url.value, '/api/deck/press?deck=pcr&page=0&key=0');
+    assert.equal(single.page.controls[0][0].steps['0'].action_sets.down[0].options.url.value, '/api/deck/press?deck=pcr&page=0&key=0&do=look&id=day');
     const poll = await fetch(`${base}/api/deck/companion-poll`);
     assert.match(poll.headers.get('content-disposition') || '', /qlx-tally-poll-pair/);
     const v = await get('/api/companion');

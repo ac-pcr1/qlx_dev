@@ -10,7 +10,7 @@ import { wizardShow, wizardSpacesProblem, universesFromRange, emptyShow } from '
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-wiz-'));
 const ex = path.join(tmp, 'examples'), shows = path.join(tmp, 'shows');
 fs.mkdirSync(ex);
-const sample = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 fs.writeFileSync(path.join(ex, 'studio.qlx.json'), JSON.stringify({
   ...sample, name: 'Demo: Studio', showKind: 'tv-studio',
   _about: 'Demo show: studio. Two spaces and a key light rig. More text.',

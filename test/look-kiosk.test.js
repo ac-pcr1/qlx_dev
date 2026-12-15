@@ -9,7 +9,7 @@ import { startLookServer } from '../src/look/server.js';
 import { loadShow } from '../src/look/show.js';
 
 test('show file: a kiosk names a space and items in it; anything else is refused', () => {
-  const doc = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const doc = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   doc.kiosks = { lobby: { name: 'Lobby', space: 'interview', items: [{ look: 'day' }, { overlay: 'bg-red' }, { fx: 'win' }], release: true } };
   const ok = loadShow(doc);
   assert.deepEqual(ok.errors, []);
@@ -23,7 +23,7 @@ test('show file: a kiosk names a space and items in it; anything else is refused
 test('server: key per kiosk, only its items, locked on air, revoke, and the page', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-kiosk-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
   try {
     const base = `http://127.0.0.1:${s.port}`;

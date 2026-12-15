@@ -111,7 +111,7 @@ test('watch range and the 512-slot snapshot', () => {
 test('server: SACN and VIEWER pages, /api/sacn with the output tap, watch, viewer pack files only', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-sacn-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const pack = path.join(tmp, 'pack');
   fs.mkdirSync(pack);
   fs.writeFileSync(path.join(pack, 'rig.json'), JSON.stringify({ qlxViewerPack: 1, name: 'Test', units: 'm', fixtures: { a: { pos: [0, 4, 0], target: [0, 1, 2] } } }));
@@ -196,7 +196,7 @@ test('server: SACN and VIEWER pages, /api/sacn with the output tap, watch, viewe
 test('server: --no-viewer leaves the studio viewer out', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-noviewer-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false,
     updateCheck: false, https: false, viewer: false });
   const base = `http://127.0.0.1:${s.port}`;
@@ -265,7 +265,7 @@ test('show map: trim and aim on fixtures.<id>.map', () => {
 test('server: KGO-bound pack skipped without --station=kgo', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-kgo-pack-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const pack = path.join(tmp, 'pack');
   fs.mkdirSync(pack);
   fs.writeFileSync(path.join(pack, 'rig.json'), JSON.stringify({ qlxViewerPack: 1, name: 'KGO Studio 1', station: 'kgo', units: 'ft', fixtures: { a: { pos: [0, 14, 0] } } }));

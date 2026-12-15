@@ -10,7 +10,7 @@ import { oscRequest } from '../src/look/osc.js';
 import { parse } from '../src/look/cli/parse.js';
 import { printCommand } from '../src/look/cli/print.js';
 
-const SAMPLE = 'examples/sample-show.qlx.json';
+const SAMPLE = 'test/fixtures/sample-show.qlx.json';
 const { show } = loadShowFile(SAMPLE);
 const sample = () => JSON.parse(fs.readFileSync(SAMPLE, 'utf8'));
 const T0 = 1_000_000;

@@ -9,7 +9,7 @@ import { SHORT, KEYS, findTopic } from '../src/look/cli/help.js';
 
 // The sample show with numbers: CP 1 key-day, CP 2 key-night, GROUP 1 keys, GROUP 2 talent, LOOK 1 day, LOOK 2 night.
 function engine() {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const d = structuredClone(doc);
   d.presets['key-day'].number = 1; d.presets['key-night'].number = 2;
   for (const id of ['key-day', 'key-night']) d.presets[id].palette = 'color';
