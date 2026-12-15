@@ -203,7 +203,7 @@ test('multi-homed sender: per-target sockets and universes; a target taken off h
 test('API: profile rows, remap, RDM refused on sACN, LIVE for one target, Setup PIN for changes', async () => {
   const dir = tmp();
   const show = path.join(dir, 'show.qlx.json');
-  const doc = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const doc = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   doc.showKind = 'tv-studio';
   fs.writeFileSync(show, JSON.stringify(doc));
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, unicast: '127.0.0.1', sacnMonitor: false, tsl: false, quiet: true, log: false,

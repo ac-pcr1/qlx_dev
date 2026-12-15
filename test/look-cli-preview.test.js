@@ -5,7 +5,7 @@ import { loadShowFile } from '../src/look/showfile.js';
 import { parse } from '../src/look/cli/parse.js';
 import { previewLine, fixtureCount, needsSecondEnter } from '../src/look/cli/preview.js';
 
-const { show } = loadShowFile('examples/sample-show.qlx.json');
+const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
 const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
 const say = (line, c = ctx) => previewLine(show, parse(line, c, show));
 

@@ -29,7 +29,7 @@
 // Behind a sign-in proxy: `key` puts {"x-qlx-companion-key":"$(custom:qlx_key)"} in every GET header. The key
 // itself goes in that Companion custom variable on the Companion machine, never in a show file or this repo.
 
-import { MODELS, keyLabel } from './deck.js';
+import { MODELS, keyLabel, keyQuery } from './deck.js';
 
 export const COMPANION_FILE_VERSION = 12; // Companion 4.3 page format; 5.1.4 upgrades it on import (to 17)
 export const COMPANION_TARGET = 'v5.1.4';
@@ -214,7 +214,10 @@ function pageContent(show, deckId, d, n, opts, id) {
       ], false, true));
       continue;
     }
-    const press = httpGet(id, at(opts, `/api/deck/press?deck=${q(deckId)}&page=${n}&key=${k}`), opts);
+    // The key's action rides in the URL (keyQuery), so the press works on any server with the same looks, even one
+    // whose saved deck layout has moved on or doesn't have this deck (Dec 15: a studio deck pointed at .140).
+    const kq = keyQuery(key);
+    const press = httpGet(id, at(opts, `/api/deck/press?deck=${q(deckId)}&page=${n}&key=${k}${kq ? `&${kq}` : ''}`), opts);
     const lit = litVar(key);
     put(gridPos(d.model, k), button(text, bg, { down: [press], up: [refresh(id, opts)] }, lit ? [litFeedback(id, lit, LIT[key.do])] : []));
   }

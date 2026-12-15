@@ -7,7 +7,7 @@ import { parse } from '../src/look/cli/parse.js';
 import { CommandLine } from '../src/look/cli/commandline.js';
 import { mergeShow } from '../src/look/importers.js';
 
-const sample = () => JSON.parse(readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = () => JSON.parse(readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 const ctx = { space: 'interview', mode: 'edit', selection: [] };
 const engine = raw => {
   const { show, doc, errors } = loadShow(raw);

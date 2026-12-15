@@ -70,7 +70,7 @@ test('SAVE AS to a location: REPLACE saves, CANCEL is NOT SAVED (no REFUSED)', a
 
 test('POST /api/show/saveas answers SAVED: <NAME> (message was null)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-saveas-'));
-  const show = path.join(dir, 'show.qlx.json'); fs.copyFileSync('examples/sample-show.qlx.json', show);
+  const show = path.join(dir, 'show.qlx.json'); fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, locations: false });
   try {
     const r = await (await fetch(`http://127.0.0.1:${s.port}/api/show/saveas`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'test save' }) })).json();

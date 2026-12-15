@@ -83,7 +83,7 @@ test('Eos ASCII: patch, types, groups with Eos numbers, palettes, and the cue li
 });
 
 test('NEW SHOW: a show made of the import alone, named after the Eos show', () => {
-  const cur = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const cur = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   const imp = readImport({ name: 'mini.asc', buf: fs.readFileSync('test/fixtures/mini-show.asc'), options: { space: 'studio', lists: ['1'] }, current: cur });
   const next = mergeShow(cur, imp, { mode: 'new', spaces: imp.spaces });
   assert.equal(next.name, 'Mini Show');
@@ -213,7 +213,7 @@ test('MVR: fixtures, absolute addresses, modes and positions, with the GDTF type
 test('server: export, IMPORT behind the Setup PIN (read, review, apply), history and RESTORE', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-imp-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
   try {
     const base = `http://127.0.0.1:${s.port}`;
@@ -247,12 +247,12 @@ test('server: export, IMPORT behind the Setup PIN (read, review, apply), history
 test('server: OPEN SHOW takes a QLX show file (read, preview, take); IMPORT takes console exports only', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-open-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
   try {
     const base = `http://127.0.0.1:${s.port}`;
     const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+    const other = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
     other.name = 'Other show';
     const data = Buffer.from(JSON.stringify(other)).toString('base64');
     assert.equal((await post('/api/show/open/read', { name: 'other.qlx.json', data })).status, 403, 'OPEN SHOW needs the Setup PIN');
@@ -297,7 +297,7 @@ test('server: OPEN SHOW takes a QLX show file (read, preview, take); IMPORT take
 test('server: HISTORY rows name the file, its full path, AUTOSAVE / SAVE / COPY and the show each copy was of', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-hist-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   // A copy from before the index (no record): its show name is read from the file.
   const histDir = path.join(tmp, 'show.history');
   fs.mkdirSync(histDir);
@@ -316,7 +316,7 @@ test('server: HISTORY rows name the file, its full path, AUTOSAVE / SAVE / COPY 
     const sa = await post('/api/show/saveas', { name: 'Studio A' });
     assert.equal(sa.body.ok, true, sa.body.message);
     // OPEN another show: the outgoing one (Studio A) is copied first, so the list now holds two shows.
-    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8')); other.name = 'Other show';
+    const other = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8')); other.name = 'Other show';
     const read = await post('/api/show/open/read', { name: 'other.qlx.json', data: Buffer.from(JSON.stringify(other)).toString('base64') }, key);
     const take = await post('/api/show/open', { id: read.body.id }, key);
     assert.equal(take.body.ok, true, take.body.message);
@@ -357,7 +357,7 @@ test('server: HISTORY rows name the file, its full path, AUTOSAVE / SAVE / COPY 
 test('server: HISTORY skips copies of an unchanged show and folds a burst of SAVEs; edits are left to UNDO', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-hist2-'));
   const showFile = path.join(tmp, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
   try {
     const base = `http://127.0.0.1:${s.port}`;
@@ -380,7 +380,7 @@ test('server: HISTORY skips copies of an unchanged show and folds a burst of SAV
 
 test('server --data (Docker / hosted): OPEN SHOW replaces <data>/show.qlx.json; shows folder is <data>/shows', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-data-'));
-  fs.copyFileSync('examples/sample-show.qlx.json', path.join(data, 'show.qlx.json'));
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', path.join(data, 'show.qlx.json'));
   const s = await startLookServer({ data, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234' });
   try {
     const base = `http://127.0.0.1:${s.port}`;
@@ -388,7 +388,7 @@ test('server --data (Docker / hosted): OPEN SHOW replaces <data>/show.qlx.json; 
     const key = { 'x-qlx-setup': (await post('/api/setup/unlock', { pin: '1234' })).body.key };
     const lib = await (await fetch(`${base}/api/show/library`)).json();
     assert.equal(lib.dir, path.join(data, 'shows'));
-    const other = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+    const other = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
     other.name = 'Data show';
     const read = await post('/api/show/open/read', { name: 'd.qlx.json', data: Buffer.from(JSON.stringify(other)).toString('base64') }, key);
     assert.equal(read.body.ok, true, read.body.message);

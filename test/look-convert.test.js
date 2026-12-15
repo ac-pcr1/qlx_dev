@@ -9,7 +9,7 @@ import { parse } from '../src/look/cli/parse.js';
 import { printCommand } from '../src/look/cli/print.js';
 import { checkCommand } from '../src/look/commands.js';
 
-const sample = () => JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = () => JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
 const engine = doc => {
   const { show, doc: d, errors } = loadShow(doc);

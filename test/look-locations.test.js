@@ -16,7 +16,7 @@ import { startLookServer } from '../src/look/server.js';
 
 const quiet = { log: () => {}, warn: () => {} };
 const tmp = name => fs.mkdtempSync(path.join(os.tmpdir(), `qlx-loc-${name}-`));
-const SHOW = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const SHOW = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 const until = async (fn, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise(r => setTimeout(r, 10)); } return false; };
 
 async function listen(handler) {
@@ -310,7 +310,7 @@ test('config without client id: location shown, sign-in refused with the missing
 test('server: /api/locations, SAVE with no PIN, OPEN behind the Setup PIN, show replaced and kept in HISTORY', async () => {
   const dir = tmp('srv'), share = tmp('srvshare');
   const showFile = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234',
     locations: { env: { QLX_LOCATIONS: JSON.stringify([{ id: 'share', kind: 'folder', label: 'Show share', path: share }]) }, detect: null } });
   const base = `http://127.0.0.1:${s.port}`;
@@ -341,7 +341,7 @@ test('server: /api/locations, SAVE with no PIN, OPEN behind the Setup PIN, show 
 test('server: SETUP > LOCATIONS config (PIN, secrets never sent back, blank keeps), TEST, OPEN SHOW preview from a location', async () => {
   const dir = tmp('cfgsrv'), share = tmp('cfgshare'), nas = tmp('cfgnas');
   const showFile = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
   const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, setupPin: '1234',
     locations: { env: { QLX_LOCATIONS: JSON.stringify([{ id: 'share', kind: 'folder', label: 'Show share', path: share }]) }, detect: () => [{ id: 'dropbox-sync', kind: 'folder', sync: 'dropbox', label: 'Dropbox (sync)', path: share }] } });
   const base = `http://127.0.0.1:${s.port}`;

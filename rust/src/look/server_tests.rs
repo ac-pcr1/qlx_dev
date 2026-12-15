@@ -8,7 +8,7 @@ use serde_json::json;
 use super::server::{start_look_server, LookServerOpts};
 
 fn sample_copy() -> PathBuf {
-    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/sample-show.qlx.json");
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/sample-show.qlx.json");
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("qlx-look-srv-{}-{n}", std::process::id()));

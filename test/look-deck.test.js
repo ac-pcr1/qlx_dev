@@ -9,7 +9,7 @@ import { MODELS, autoFill, autoFillPage, autoFillOne, autoFillDeck, autoFillDeck
 import { loadShow } from '../src/look/show.js';
 import { startLookServer } from '../src/look/server.js';
 
-const sample = () => JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = () => JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 
 test('show file: decks are checked (model, keys on the deck, what each key names)', () => {
   const doc = sample();
@@ -344,6 +344,25 @@ test('server: presses (look, toggle, page, command line), dials, the Companion s
     assert.equal((await get('/api/deck/press?deck=pcr&page=0&key=3')).ok, true);
     assert.equal(s.engine.status().interview.look, 'day', 'the command line key ran');
     assert.equal((await get('/api/deck/press?deck=pcr&page=0&key=9')).ok, false);
+    // Companion keys carry their action (Dec 15): they work on a server whose deck layout differs or is missing,
+    // and a key that names nothing here answers 404 and is logged, never silently dropped.
+    const raw = async p => { const r = await fetch(`http://127.0.0.1:${s.port}${p}`); return { status: r.status, body: await r.json() }; };
+    let r = await raw('/api/deck/press?deck=other&page=4&key=7&do=look&id=night');
+    assert.equal(r.status, 200); assert.equal(r.body.echo, 'TAKE LOOK night', 'no such deck here: the URL action runs');
+    assert.equal(s.engine.status().interview.look, 'night');
+    r = await raw('/api/deck/press?deck=pcr&page=0&key=1&do=look&id=day');
+    assert.equal(r.body.echo, 'TAKE LOOK day', 'the URL action wins over a saved key that has moved on');
+    r = await raw('/api/deck/press?deck=pcr&page=1&key=0&do=onair&kspace=interview');
+    assert.equal(r.body.ok, true); assert.equal(s.engine.status().interview.onAir, true);
+    await raw('/api/deck/press?deck=pcr&page=1&key=0&do=onair&kspace=interview');
+    r = await raw('/api/deck/press?deck=pcr&page=0&key=0&do=look&id=nope');
+    assert.equal(r.status, 404); assert.match(r.body.message, /NO LOOK NOPE ON THIS SERVER/);
+    assert.equal(s.engine.status().interview.look, 'day', 'a key naming nothing here never falls back to the saved key');
+    r = await raw('/api/deck/press?deck=gone&page=0&key=0');
+    assert.equal(r.status, 404); assert.match(r.body.message, /NO DECK GONE ON THIS SERVER/);
+    const logged = (await get('/api/log')).filter(e => e.ok === false && /ON THIS SERVER/.test(e.message));
+    assert.ok(logged.length >= 2, 'refused presses are in the log');
+    await get('/api/deck/press?deck=pcr&page=0&key=3');
     // dial: turn shows, push takes
     const t = await get('/api/deck/dial?deck=pcr&dial=0&step=1');
     assert.equal(t.ok, true);

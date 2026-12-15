@@ -11,7 +11,7 @@ import { loadShowFile } from '../src/look/showfile.js';
 import { parse } from '../src/look/cli/parse.js';
 import { printCommand } from '../src/look/cli/print.js';
 
-const { show } = loadShowFile('examples/sample-show.qlx.json');
+const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
 
 test('CLEAR [PROGRAMMER | MANUAL] ALL parses to space all and prints back', () => {
   const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
@@ -27,7 +27,7 @@ test('CLEAR [PROGRAMMER | MANUAL] ALL parses to space all and prints back', () =
 
 async function server(dir) {
   const show = path.join(dir, 'show.qlx.json');
-  if (!fs.existsSync(show)) fs.copyFileSync('examples/sample-show.qlx.json', show);
+  if (!fs.existsSync(show)) fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
   const line = async (l, space = 'interview', mode = 'edit') => (await fetch(`http://127.0.0.1:${s.port}/api/cmd`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ client: 't', mode, space, line: l }) })).json();

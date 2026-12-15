@@ -11,7 +11,7 @@ import { listDemos, describe } from '../src/look/demos.js';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-demo-'));
 const ex = path.join(tmp, 'examples'), shows = path.join(tmp, 'shows');
 fs.mkdirSync(ex);
-const sample = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 fs.writeFileSync(path.join(ex, 'studio.qlx.json'), JSON.stringify({ ...sample, name: 'Demo: Studio', _about: 'Demo show: studio. Two spaces and a key light rig. More text.' }));
 const base = { shows, examples: ex, port: 0, host: '127.0.0.1', quiet: true, sacn: false, tsl: false, rosstalk: 0, closures: 0, osc: 0, log: false, updateCheck: false, setupPin: '1234' };
 

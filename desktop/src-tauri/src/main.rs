@@ -1,9 +1,12 @@
 // QLX desktop shell — native window (WKWebView / WebView2) around the local look server.
 // Spawns the SEA engine as a child (`qlx-engine` next to this app, or QLX_ENGINE), then loads the panel.
+// Or, with a server set (Dec 15), opens the panel of a QLX on the network (the failover pair at .140) and starts
+// no engine here: `QLX.exe --server=http://10.0.0.140:8080` (kept for later starts), `--server=local` (back to
+// this PC), `--choose-server` (the CONNECT page), or QLX_SERVER for one run. Kept in <app config>/server.json.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -11,10 +14,22 @@ use std::thread;
 use std::time::Duration;
 
 use tauri::webview::{DownloadEvent, NewWindowResponse};
-use tauri::{AppHandle, LogicalSize, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 struct EngineState(Mutex<Option<Child>>);
+// What the CONNECT page shows: the server in use or tried, and why it is showing (no answer, bad address).
+#[derive(Default, Clone, serde::Serialize)]
+struct ServerInfo {
+  server: Option<String>,
+  error: Option<String>,
+  version: &'static str,
+}
+struct ServerState(Mutex<ServerInfo>);
+
+const SERVER_FILE: &str = "server.json";
+const CONNECT_PAGE: &str = "server.html";
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 const DEFAULT_PORT: u16 = 8080;
 const HTTPS_PORT: u16 = 8443;
@@ -227,6 +242,83 @@ fn apply_window_guardrails(win: &WebviewWindow, first_run: bool) {
   }
 }
 
+
+// ---- remote server (Dec 15) ----
+
+// A server address as typed: "10.0.0.140:8080", "http://qlx-b:8080/", "https://..." -> "http://10.0.0.140:8080/".
+// Blank or "local" -> None (this PC's own engine).
+fn normalize_server(raw: &str) -> Result<Option<String>, String> {
+  let t = raw.trim();
+  if t.is_empty() || t.eq_ignore_ascii_case("local") {
+    return Ok(None);
+  }
+  let with_scheme = if t.contains("://") { t.to_string() } else { format!("http://{t}") };
+  let u: url::Url = with_scheme.parse().map_err(|_| format!("NOT AN ADDRESS: {t}"))?;
+  if !BROWSER_SCHEMES.contains(&u.scheme()) {
+    return Err(format!("USE http:// OR https://: {t}"));
+  }
+  let host = u.host_str().filter(|h| !h.is_empty()).ok_or_else(|| format!("NO HOST: {t}"))?;
+  let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+  let host = if host.contains(':') && !host.starts_with('[') { format!("[{host}]") } else { host.to_string() };
+  Ok(Some(format!("{}://{host}{port}/", u.scheme())))
+}
+
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+  let eq = format!("{name}=");
+  let mut it = args.iter();
+  while let Some(a) = it.next() {
+    if let Some(v) = a.strip_prefix(&eq) {
+      return Some(v.to_string());
+    }
+    if a == name {
+      return it.next().cloned().or(Some(String::new()));
+    }
+  }
+  None
+}
+
+fn read_saved_server(dir: &Path) -> Option<String> {
+  let raw = std::fs::read_to_string(dir.join(SERVER_FILE)).ok()?;
+  let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+  normalize_server(v.get("server")?.as_str()?).ok().flatten()
+}
+
+fn save_server(dir: &Path, server: Option<&str>) -> Result<(), String> {
+  std::fs::create_dir_all(dir).map_err(|e| format!("CAN'T SAVE THE SERVER: {e}"))?;
+  let body = serde_json::json!({ "server": server.unwrap_or("local") });
+  std::fs::write(dir.join(SERVER_FILE), format!("{body:#}\n")).map_err(|e| format!("CAN'T SAVE THE SERVER: {e}"))
+}
+
+// Something answers on the server's host and port (a TCP connect, any of its addresses, 3 s each).
+fn server_answers(server: &str) -> bool {
+  let Ok(u) = server.parse::<url::Url>() else { return false };
+  let (Some(host), Some(port)) = (u.host_str(), u.port_or_known_default()) else { return false };
+  let host = host.trim_start_matches('[').trim_end_matches(']');
+  match (host, port).to_socket_addrs() {
+    Ok(addrs) => addrs.into_iter().any(|a| TcpStream::connect_timeout(&a, CONNECT_TIMEOUT).is_ok()),
+    Err(_) => false,
+  }
+}
+
+#[tauri::command]
+fn server_info(state: tauri::State<ServerState>) -> ServerInfo {
+  state.0.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+// CONNECT: check the server answers, keep it, and start again on it. "local" goes back to this PC's engine.
+#[tauri::command]
+fn connect_server(app: AppHandle, server: String) -> Result<(), String> {
+  let target = normalize_server(&server)?;
+  if let Some(url) = &target {
+    if !server_answers(url) {
+      return Err(format!("NO ANSWER FROM {url}"));
+    }
+  }
+  let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+  save_server(&dir, target.as_deref())?;
+  app.restart();
+}
+
 fn main() {
   tauri::Builder::default()
     .plugin(
@@ -235,6 +327,8 @@ fn main() {
         .build(),
     )
     .manage(EngineState(Mutex::new(None)))
+    .manage(ServerState(Mutex::new(ServerInfo { version: SHELL_VERSION, ..Default::default() })))
+    .invoke_handler(tauri::generate_handler![server_info, connect_server])
     .setup(|app| {
       let handle = app.handle().clone();
       let port: u16 = std::env::var("QLX_PORT")
@@ -242,9 +336,45 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(DEFAULT_PORT);
 
+      // Which server: --server=<url> (kept), QLX_SERVER (this run only), else the kept one, else this PC.
+      let args: Vec<String> = std::env::args().collect();
+      let config_dir = app.path().app_config_dir().ok();
+      let mut problem: Option<String> = None;
+      if let Some(v) = arg_value(&args, "--server") {
+        match normalize_server(&v) {
+          Ok(t) => {
+            if let Some(dir) = &config_dir {
+              if let Err(e) = save_server(dir, t.as_deref()) {
+                problem = Some(e);
+              }
+            }
+          }
+          Err(e) => problem = Some(e),
+        }
+      }
+      let remote = match std::env::var("QLX_SERVER").ok().filter(|s| !s.trim().is_empty()) {
+        Some(v) => normalize_server(&v).unwrap_or_else(|e| {
+          problem = Some(e);
+          None
+        }),
+        None => config_dir.as_deref().and_then(read_saved_server),
+      };
+      let mut connect_page = args.iter().any(|a| a == "--choose-server") || problem.is_some();
+      if let Some(url) = &remote {
+        if !connect_page && !server_answers(url) {
+          problem = Some(format!("NO ANSWER FROM {url}"));
+          connect_page = true;
+        }
+      }
+      if let Ok(mut s) = handle.state::<ServerState>().0.lock() {
+        s.server = remote.clone();
+        s.error = problem.clone();
+      }
+
       // Attach only when an already-running engine matches this shell's version.
       // Otherwise always prefer spawning the sibling qlx-engine next to this app.
-      let attached = attach_or_reject_existing(port)?;
+      // A network server (or the CONNECT page) starts no engine here.
+      let attached = remote.is_some() || connect_page || attach_or_reject_existing(port)?;
       if !attached {
         let engine = resolve_engine(&handle)?;
         let child = spawn_engine(&engine, port)?;
@@ -266,9 +396,12 @@ fn main() {
         }
       }
 
-      let url: url::Url = format!("http://127.0.0.1:{port}/").parse()?;
+      let url: url::Url = match &remote {
+        Some(r) => r.parse()?,
+        None => format!("http://127.0.0.1:{port}/").parse()?,
+      };
       // The main window is "create": false in tauri.conf.json so the link and download handlers can be attached here.
-      let config = app
+      let mut config = app
         .config()
         .app
         .windows
@@ -276,6 +409,9 @@ fn main() {
         .find(|w| w.label == MAIN_WINDOW)
         .ok_or("tauri.conf.json has no main window")?
         .clone();
+      if connect_page {
+        config.url = WebviewUrl::App(PathBuf::from(CONNECT_PAGE));
+      }
       let downloads_dir = app.path().download_dir().ok();
       // No saved window state yet: first run on this machine (or the state file was removed).
       let first_run = app
@@ -306,7 +442,9 @@ fn main() {
         })
         .build()?;
       apply_window_guardrails(&win, first_run);
-      win.navigate(url)?;
+      if !connect_page {
+        win.navigate(url)?;
+      }
       Ok(())
     })
     .build(tauri::generate_context!())
@@ -347,5 +485,34 @@ mod tests {
     for bad in [None, Some(""), Some("abc"), Some("0.2"), Some("4"), Some("NaN")] {
       assert_eq!(zoom_from(bad), None, "{bad:?}");
     }
+  }
+
+  #[test]
+  fn server_addresses_are_normalized() {
+    assert_eq!(normalize_server("10.0.0.140:8080").unwrap(), Some("http://10.0.0.140:8080/".into()));
+    assert_eq!(normalize_server(" http://qlx-b:8080/look/ ").unwrap(), Some("http://qlx-b:8080/".into()));
+    assert_eq!(normalize_server("https://qlx.example").unwrap(), Some("https://qlx.example/".into()));
+    assert_eq!(normalize_server("local").unwrap(), None);
+    assert_eq!(normalize_server("").unwrap(), None);
+    assert!(normalize_server("file:///c:/x").is_err());
+    assert!(normalize_server("http://").is_err());
+  }
+
+  #[test]
+  fn server_args_take_both_forms() {
+    let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(arg_value(&a(&["QLX", "--server=10.0.0.140:8080"]), "--server"), Some("10.0.0.140:8080".into()));
+    assert_eq!(arg_value(&a(&["QLX", "--server", "local"]), "--server"), Some("local".into()));
+    assert_eq!(arg_value(&a(&["QLX"]), "--server"), None);
+  }
+
+  #[test]
+  fn a_kept_server_round_trips() {
+    let dir = std::env::temp_dir().join(format!("qlx-shell-test-{}", std::process::id()));
+    save_server(&dir, Some("http://10.0.0.140:8080/")).unwrap();
+    assert_eq!(read_saved_server(&dir), Some("http://10.0.0.140:8080/".into()));
+    save_server(&dir, None).unwrap();
+    assert_eq!(read_saved_server(&dir), None, "local");
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }

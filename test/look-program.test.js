@@ -7,7 +7,7 @@ import { LookEngine } from '../src/look/engine.js';
 
 const near = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b} (+/- ${eps})`);
 function rig() {
-  const { show, doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { show, doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   let t = 1_000_000;
   const saved = [];
   const e = new LookEngine(show, { now: () => t, doc, onShowChange: d => saved.push(d) });
@@ -85,7 +85,7 @@ test('programmer: a TAKE during an AT TIME fade is followed, and RECORD skips th
 });
 
 test('MANUAL: stays through TAKE when the space says keep, and shows on air', () => {
-  const { show, doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { show, doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   doc.spaces.interview.manualOnTake = 'keep';
   const { show: s2 } = loadShow(doc);
   let t = 0;
@@ -141,7 +141,7 @@ test('programmer: errors name what was wrong', () => {
 });
 
 test('triggers carry playback commands only', () => {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   doc.triggers.gpi['7'] = { op: 'record', space: 'interview', kind: 'look', id: 'x', mode: 'record' };
   const r = loadShow(doc);
   assert.ok(r.errors.some(m => /not a playback command/.test(m)), r.errors.join('; '));
@@ -319,7 +319,7 @@ test('BACK after RELEASE brings the look back; from the first TAKE it goes home;
   run({ op: 'delete', kind: 'look', id: 'n2' });
   assert.equal(run({ op: 'back' }).message, 'NOTHING TO GO BACK TO');
   // Triggers may carry it (a GPI un-take).
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   doc.triggers.gpi['7'] = { op: 'back', space: 'interview' };
   assert.deepEqual(loadShow(doc).errors, []);
 });

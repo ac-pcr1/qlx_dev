@@ -70,6 +70,10 @@ Source: "{#QlxSourceExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags:
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+#if QlxHasShell == "1"
+; Which server the app opens: the network QLX (failover pair) or this PC's own engine (desktop/ui/server.html)
+Name: "{group}\{#MyAppName} - Choose server"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--choose-server"; WorkingDir: "{app}"
+#endif
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: startup

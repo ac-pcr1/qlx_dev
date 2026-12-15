@@ -101,7 +101,7 @@ test('empty bucket: first start imports the station, then the folder is saved; c
 
 test('restore: the bucket copy is the show that loads; a last save runs on close', async () => {
   const s3 = await fakeS3(), dir = path.join(tmp('restore'), 'kgo');
-  const show = JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+  const show = JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
   show.name = 'FROM THE BUCKET';
   const old = Date.now() - 60_000;
   s3.objects.set('qlx/kgo/show.qlx.json', { body: Buffer.from(JSON.stringify(show)), at: old });

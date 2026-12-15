@@ -10,7 +10,7 @@ import { rossTalkCommand } from '../src/look/triggers.js';
 import { showFromStation } from '../src/look/import-station.js';
 import { shapeAt } from '../src/look/fx.js';
 
-const SAMPLE = 'examples/sample-show.qlx.json';
+const SAMPLE = 'test/fixtures/sample-show.qlx.json';
 const { show } = loadShowFile(SAMPLE);
 const sample = () => JSON.parse(fs.readFileSync(SAMPLE, 'utf8'));
 const T0 = 1_000_000;

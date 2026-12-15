@@ -10,7 +10,7 @@ import { LookEngine } from '../src/look/engine.js';
 import { startLookServer } from '../src/look/server.js';
 import { loadShowFile } from '../src/look/showfile.js';
 
-const sample = 'examples/sample-show.qlx.json';
+const sample = 'test/fixtures/sample-show.qlx.json';
 const { show } = loadShowFile(sample);
 const ctx = { space: 'interview', mode: 'edit', selection: ['fix:fill'] };
 

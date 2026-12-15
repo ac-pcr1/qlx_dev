@@ -13,7 +13,7 @@ import { printCommand } from '../src/look/cli/print.js';
 import { CommandLine } from '../src/look/cli/commandline.js';
 import { showFromStation } from '../src/look/import-station.js';
 
-const loaded = loadShowFile('examples/sample-show.qlx.json');
+const loaded = loadShowFile('test/fixtures/sample-show.qlx.json');
 const { show } = loaded;
 const corpus = JSON.parse(fs.readFileSync('test/cli/look-corpus.json', 'utf8'));
 const ctxOf = row => ({ space: 'interview', mode: 'edit', selection: [], open: null, ...(row.ctx || {}) });

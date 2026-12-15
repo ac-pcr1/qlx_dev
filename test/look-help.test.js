@@ -6,7 +6,7 @@ import { loadShowFile } from '../src/look/showfile.js';
 import { parse } from '../src/look/cli/parse.js';
 import { TOPICS, KEYS, findTopic, helpFor, cheatSheetHtml } from '../src/look/cli/help.js';
 
-const { show } = loadShowFile('examples/sample-show.qlx.json');
+const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
 const ctx = { space: 'interview', mode: 'edit', selection: ['group:keys'], open: { kind: 'look', id: 'day' } };
 const p = line => parse(line, ctx, show);
 

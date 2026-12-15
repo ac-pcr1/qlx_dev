@@ -14,7 +14,7 @@ import { boxTls, isPrivate } from '../src/tls.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-https-'));
 const showFile = path.join(tmp, 'show.qlx.json');
-fs.copyFileSync('examples/sample-show.qlx.json', showFile);
+fs.copyFileSync('test/fixtures/sample-show.qlx.json', showFile);
 const s = await startLookServer({ show: showFile, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false, updateCheck: false,
   https: true, httpsPort: 0, tlsDir: path.join(tmp, 'tls') });
 const base = `http://127.0.0.1:${s.port}`;

@@ -269,6 +269,13 @@
               { label: 'EXPORT COMPANION · WITH KEY HEADER', run: () => { location.href = `/api/deck/companion-export?deck=${encodeURIComponent(sDeck)}&page=${sPage}&key=1`; } },
               { label: 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', run: () => deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&key=1`, 'EXPORT COMPANION · ALL PAGES · WITH KEY HEADER', guard, did) },
               { label: 'COMPANION TALLY TRIGGER · WITH KEY HEADER', run: () => { location.href = '/api/deck/companion-poll?key=1'; } },
+              // A deck on a studio PC driving the network server: Companion's "qlx" connection Base URL = that server.
+              { label: 'EXPORT COMPANION · ALL PAGES · FOR SERVER…', run: async () => {
+                const v = await Q.prompt('Server URL for Companion (e.g. http://10.0.0.140:8080):', localStorage.getItem('qlx.companionBase') || location.origin);
+                if (!v || !v.trim()) return;
+                localStorage.setItem('qlx.companionBase', v.trim());
+                deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&pair=0&base=${encodeURIComponent(v.trim())}`, `EXPORT COMPANION · ALL PAGES · ${v.trim()}`, guard, did);
+              } },
               // Paired (SETUP > PAIR): the files above reach both copies; these reach this copy only.
               ...(Q.state?.pair?.paired ? [
                 { label: 'EXPORT COMPANION · ALL PAGES · THIS COPY ONLY', run: () => deckFile(`/api/deck/companion-export-all?deck=${encodeURIComponent(did)}&pair=0`, 'EXPORT COMPANION · ALL PAGES · THIS COPY ONLY', guard, did) },

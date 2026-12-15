@@ -8,7 +8,7 @@ import { allFrames, applyCurve } from '../src/look/output.js';
 
 const near = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b} (+/- ${eps})`);
 function rig(edit = () => {}) {
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   edit(doc);
   const { show, errors } = loadShow(doc);
   assert.deepEqual(errors, []);
@@ -41,7 +41,7 @@ test('BACK fades over 2 s when the space sets no backFade, over backFade when se
   const c = back(doc => { doc.spaces.interview.backFade = 5; }, { fade: 0 });
   near(c.out().fill.intensity, c.day);
 
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   doc.spaces.interview.backFade = -1;
   assert.match(loadShow(doc).errors.join('\n'), /backFade/);
 });
@@ -74,7 +74,7 @@ test('a fixture curve shapes DMX only, after trim and the grand master; levels a
   near(u[8], Math.round(255 * (lvl['back-l'].intensity / 100) ** 2), 1);   // back-l on square
   assert.equal(u[9], lvl['back-r'].intensity >= 100 ? 255 : 0, 'switched: off below full');
   assert.equal(lvl['back-l'].intensity, 70, 'the resolved level is not curved');
-  const { doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   doc.fixtures['key-l'].curve = 'cubic';
   assert.match(loadShow(doc).errors.join('\n'), /Fixture key-l: curve/);
 });

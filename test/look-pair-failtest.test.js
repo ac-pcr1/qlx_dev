@@ -26,7 +26,7 @@ test('CLI: TEST FAILOVER [seconds] is op pairtest, needs the Setup PIN, prints b
 async function copy(name) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `qlx-failtest-${name}-`));
   const show = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
   const call = async (p, body, headers = {}) => {
     const r = await fetch(`http://127.0.0.1:${s.port}${p}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) } : { headers });

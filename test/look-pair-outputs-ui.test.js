@@ -40,7 +40,7 @@ function loadPanel(file, Q) {
 async function server() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-ui-'));
   const show = path.join(dir, 'show.qlx.json');
-  fs.copyFileSync('examples/sample-show.qlx.json', show);
+  fs.copyFileSync('test/fixtures/sample-show.qlx.json', show);
   const s = await startLookServer({ show, port: 0, host: '127.0.0.1', rosstalk: 0, closures: 0, osc: 0, sacn: false, tsl: false, quiet: true, log: false });
   const base = `http://127.0.0.1:${s.port}`;
   const raw = async (method, p, body, headers = {}) => (await fetch(base + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined })).json();

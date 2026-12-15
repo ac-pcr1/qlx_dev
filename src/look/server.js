@@ -58,7 +58,7 @@ import { TslOut, umdFor } from '../tsl.js';
 import { stationFile, stationDir, defaultStation } from '../stations.js';
 import { showFromStation } from './import-station.js';
 import { readImport, mergeShow, review, SECTIONS, detect, FORMATS } from './importers.js';
-import { keyCommand, companionSheet } from './deck.js';
+import { keyCommand, keyFromQuery, companionSheet } from './deck.js';
 import { companionPageExport, companionDeckExport, companionPollExport, fileSlug } from './companion-export.js';
 import { VERSION, buildInfo, updateWatcher } from '../version.js';
 import { rawValues } from './program.js';
@@ -81,7 +81,15 @@ const PUBLIC = path.join(ROOT, 'public');
 const ROOM_FILES = /^(editor\/(index\.html|editor\.js|model\.js)|room\.js|eos\.js|examples\/[a-z0-9-]+\.room\.json)$/;
 // Download names carry the date and the time (this computer's clock), so a new copy doesn't land on an old one.
 // The controller as Companion reaches it: ?base=, else this request's host (https behind a proxy that says so).
-const companionBase = (q, req) => (q.get('base') || `${String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()}://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
+// Companion's Base URL: base= (EXPORT COMPANION · FOR SERVER…, e.g. the network server), else the address this
+// panel reached the controller on. A panel on the engine's own HTTPS port says https (it used to say http with the
+// HTTPS port, which Companion can't reach).
+const companionBase = (q, req) => {
+  const given = String(q.get('base') || '').trim();
+  if (given) return (/^https?:\/\//i.test(given) ? given : `http://${given}`).replace(/\/+$/, '');
+  const proto = String(req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http')).split(',')[0].trim();
+  return `${proto}://${req.headers.host || 'CONTROLLER:8080'}`.replace(/\/$/, '');
+};
 const stamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 export function parseArgs(argv) {
@@ -1057,14 +1065,26 @@ export async function startLookServer(opts = {}) {
       tsl: tsl ? { destinations: tsl.status, spaces: Object.values(engine.show.spaces).filter(S => S.tsl).map(S => S.id) } : { disabled: true }, clients: hub?.clients.size ?? 0, showFile: path.relative(ROOT, path.resolve(showPath)), warnings: warnings.length }),
     // Companion (generic HTTP / JSON): flat variables, one per thing a button wants to light up.
     // ---- Stream Decks (deck.js): a key press from Companion or RUN > DECK, the dials, the Companion build sheet ----
-    'GET /api/deck/press': async q => {
-      const d = engine.show.decks?.[q.get('deck')], pg = d?.pages[Number(q.get('page'))], k = Number(q.get('key')), key = pg?.keys[k];
-      if (!key) return { ok: false, message: 'NO SUCH KEY' };
+    'GET /api/deck/press': async (q, b, req) => {
+      const d = engine.show.decks?.[q.get('deck')], pg = d?.pages[Number(q.get('page'))], k = Number(q.get('key'));
+      // Companion exports since Dec 15 carry the key's action (do=look&id=...): the press does what the button says,
+      // on whichever server Companion points at, even where that server's saved deck layout differs or is missing.
+      const own = keyFromQuery(engine.show, q);
+      const key = own && !own.error ? own : own?.error ? null : pg?.keys[k];
+      if (!key) {
+        // Refused presses are logged (with where they came from) and answer 404, so Companion's connection shows
+        // the error instead of the key silently doing nothing.
+        const message = own?.error || (!d ? `NO DECK ${String(q.get('deck') || '').toUpperCase().slice(0, 40)} ON THIS SERVER` : 'NO SUCH KEY ON THIS SERVER');
+        const from = String(req?.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+        engine._log({ at: engine.now(), input: `DECK ${String(q.get('deck') || '?').slice(0, 40)} PAGE ${Number(q.get('page')) + 1} KEY ${k + 1}`, by: String(q.get('by') || `deck${from ? ` ${from}` : ''}`).slice(0, 60), cmd: null, ok: false, message });
+        return { __status: 404, ok: false, message };
+      }
+      const deckName = d?.name || q.get('deck') || 'COMPANION', pageName = pg?.name || `PAGE ${Number(q.get('page')) + 1}`;
       if (key.do === 'page') return { ok: true, page: key.page, message: `PAGE ${key.page + 1}` };
-      const by = String(q.get('by') || `deck ${d.id}`).slice(0, 60);
+      const by = String(q.get('by') || `deck ${d?.id || q.get('deck') || 'companion'}`).slice(0, 60);
       if (key.do === 'pair') return { ok: true, message: pairText(pairStatus()) };
       if (key.do === 'handover') {
-        const input = `DECK ${d.name} ${pg.name || `PAGE ${Number(q.get('page')) + 1}`} KEY ${k + 1}`;
+        const input = `DECK ${deckName} ${pageName} KEY ${k + 1}`;
         if (!pair) return { ok: false, message: 'NOT PAIRED' };
         if (!handoverArmed()) { handoverArmedAt = Date.now(); return { ok: true, armed: true, message: 'HAND OVER ARMED · PRESS AGAIN' }; }
         handoverArmedAt = 0;
@@ -1073,11 +1093,11 @@ export async function startLookServer(opts = {}) {
         return { ...r, pair: pairStatus() };
       }
       // A saved deck key is set up in advance: no question over 50 channels.
-      if (key.do === 'line') return runLine(barFor(`deck:${d.id}`, by), key.line, { confirmed: true });
+      if (key.do === 'line') return runLine(barFor(`deck:${d?.id || 'companion'}`, by), key.line, { confirmed: true });
       const cmd = keyCommand(engine.show, engine.status(), key);
       if (!cmd) return { ok: false, message: 'NOTHING TO DO' };
       const echo = safePrint(cmd, { mode: 'run', space: q.get('space') });
-      return { ...engine.exec(cmd, { input: `DECK ${d.name} ${pg.name || `PAGE ${Number(q.get('page')) + 1}`} KEY ${k + 1}`, by }), echo };
+      return { ...engine.exec(cmd, { input: `DECK ${deckName} ${pageName} KEY ${k + 1}`, by }), echo };
     },
     // A dial walks a space's looks (turn moves the pointer, nothing changes on stage) and takes the one shown (push).
     'GET /api/deck/dial': q => {
@@ -1100,7 +1120,7 @@ export async function startLookServer(opts = {}) {
     },
     'GET /api/deck/companion': (q, b, req) => {
       const d = engine.show.decks?.[q.get('deck')]; if (!d) return { ok: false, message: 'NO SUCH DECK' };
-      const base = (q.get('base') || `http://${req.headers.host || 'CONTROLLER:8080'}`).replace(/\/$/, '');
+      const base = companionBase(q, req);
       return { download: { name: `companion-${d.id}.md`, type: 'text/markdown; charset=utf-8', body: companionSheet(engine.show, d.id, d, base) } };
     },
     // Companion 5.x import files: one deck page (page = 0-based), and the trigger that polls /api/companion for

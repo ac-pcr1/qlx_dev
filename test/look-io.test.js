@@ -13,7 +13,7 @@ import { rossTalkCommand, handleRossTalkLine, handleClosureInput } from '../src/
 import { SacnOutput, allFrames } from '../src/look/output.js';
 import { parsePacket, multicastAddress } from '../src/sacn.js';
 
-const { show } = loadShowFile('examples/sample-show.qlx.json');
+const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
 const rig = () => { let t = 5000; const e = new LookEngine(show, { now: () => t }); return { e, at: ms => { t = 5000 + ms; } }; };
 
 test('RossTalk: GPI, mapped text (case sensitive) and built-in verbs (not)', () => {
@@ -87,14 +87,14 @@ test('sACN out: every owned universe each frame, at its priority, tagged for syn
 
 test('headless runner: --check, then RossTalk in over TCP and the state saved on the way out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qlx-'));
-  const chk = spawn(process.execPath, ['src/look/headless.js', '--show=examples/sample-show.qlx.json', '--check']);
+  const chk = spawn(process.execPath, ['src/look/headless.js', '--show=test/fixtures/sample-show.qlx.json', '--check']);
   let txt = ''; chk.stdout.on('data', d => { txt += d; });
   assert.equal(await new Promise(r => chk.on('exit', r)), 0);
   assert.match(txt, /OK \(2 spaces, 10 fixtures/);
 
   const port = 20000 + Math.floor(Math.random() * 20000);
   const state = path.join(dir, 'state.json'), log = path.join(dir, 'log.jsonl');
-  const p = spawn(process.execPath, ['src/look/headless.js', '--show=examples/sample-show.qlx.json', `--rosstalk=${port}`, '--closures=0', '--no-sacn', `--state=${state}`, `--log=${log}`]);
+  const p = spawn(process.execPath, ['src/look/headless.js', '--show=test/fixtures/sample-show.qlx.json', `--rosstalk=${port}`, '--closures=0', '--no-sacn', `--state=${state}`, `--log=${log}`]);
   let out = ''; p.stdout.on('data', d => { out += d; });
   for (let i = 0; i < 50 && !/QLX headless/.test(out); i++) await new Promise(r => setTimeout(r, 100));
   await new Promise((res, rej) => { const s = net.connect(port, '127.0.0.1', () => { s.end('GPI 2\r\nHIT interview goal\r\n'); res(); }); s.on('error', rej); });

@@ -101,7 +101,7 @@ test('menus are wired on each page; every item is also a visible button or a com
 test('programmer channel menu words parse on the command line', async () => {
   const { parse } = await import('../src/look/cli/parse.js');
   const { loadShow } = await import('../src/look/show.js');
-  const { show } = loadShow(JSON.parse(read('examples/sample-show.qlx.json')));
+  const { show } = loadShow(JSON.parse(read('test/fixtures/sample-show.qlx.json')));
   const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
   for (const line of ['CH 1', 'CH 1 AT FULL', 'CH 1 AT 50', 'CH 1 AT OUT']) {
     const r = parse(line, ctx, show);

@@ -14,7 +14,7 @@ import { checkCommand } from '../src/look/commands.js';
 import { autoFill, autoFillOne, autoFillDeck, rankSpaces } from '../src/look/deck.js';
 import { startLookServer } from '../src/look/server.js';
 
-const sample = () => JSON.parse(fs.readFileSync('examples/sample-show.qlx.json', 'utf8'));
+const sample = () => JSON.parse(fs.readFileSync('test/fixtures/sample-show.qlx.json', 'utf8'));
 const ctx = { space: 'interview', mode: 'edit', selection: [], open: null };
 
 test('show file: archived is optional; old files load unchanged; a bad value is refused', () => {
@@ -45,7 +45,7 @@ test('CLI: LOOK n ARCHIVE / UNARCHIVE parse, print back and pass the engine chec
 });
 
 test('engine: ARCHIVE writes the flag, UNARCHIVE removes it; an archived look still takes', () => {
-  const { show, doc } = loadShowFile('examples/sample-show.qlx.json');
+  const { show, doc } = loadShowFile('test/fixtures/sample-show.qlx.json');
   const saved = [];
   const e = new LookEngine(show, { now: () => 1_000_000, doc, onShowChange: d => saved.push(d) });
   assert.equal(e.exec({ op: 'fields', kind: 'look', id: 'night', set: { archived: true } }).ok, true);

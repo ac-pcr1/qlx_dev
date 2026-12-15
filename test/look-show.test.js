@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { loadShow, compileShow, migrateShow, SHOW_VERSION } from '../src/look/show.js';
 import { loadShowFile } from '../src/look/showfile.js';
 
-const SAMPLE = 'examples/sample-show.qlx.json';
+const SAMPLE = 'test/fixtures/sample-show.qlx.json';
 const sample = () => JSON.parse(fs.readFileSync(SAMPLE, 'utf8'));
 const errorsOf = mutate => { const d = sample(); mutate(d); return loadShow(d).errors; };
 const has = (errors, re) => assert.ok(errors.some(e => re.test(e)), `expected an error matching ${re}, got:\n  ${errors.join('\n  ')}`);
