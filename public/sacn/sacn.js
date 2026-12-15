@@ -123,9 +123,10 @@
 
   // ---- tables ----
   const rate = n => `${Number(n || 0).toFixed(1)}/s`;
-  // Mini level map (AC, Dec 14): every universe's merged levels in its list row, 64 slots a line, 8 lines, one pixel
-  // per address. Brighter = higher. Click the row for the full grid. Shared with DIAGNOSTICS > sACN (same page).
-  const MINI_W = 64;
+  // Mini level map (AC, Dec 14; enlarged Dec 15): every universe's merged levels in its list row, 32 slots a line,
+  // 16 lines (the same layout as the full grid), one pixel per address, drawn about 7 px per cell.
+  // Brighter = higher. Click the row for the full grid. Shared with DIAGNOSTICS > sACN (same page).
+  const MINI_W = 32;
   function drawMini(cv, mini, hue) {
     if (!cv) return;
     const key = `${mini || ''}|${hue ?? ''}`;
