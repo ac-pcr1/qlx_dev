@@ -3,6 +3,7 @@
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
 ## 0.6.0 (2026-12-14)
+- sACN UNIVERSES list: the selected universe shows a 32 x 16 level grid (square cells, one per address); others keep a 64 x 8 strip.
 - SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
 - SHOW INFO (show name, show type, venue, site, note, notes) moves into the save: SAVE AS shows it under SHOW INFO
   and writes changed fields to the show before the copy is made; EDIT INFO… on the SHOW FILE overview and in the show
