@@ -26,6 +26,7 @@ export class CommandLine {
     this.engine = engine;
     this._space = space ?? Object.keys(engine.show.spaces)[0];
     this._mode = mode;
+    this.ui = null;      // the panel's own mode (run | edit | setup), for page names that exist in two modes
     this.by = by;
     this.historySize = historySize;
     this.selection = [];
@@ -36,7 +37,7 @@ export class CommandLine {
     this.bigOk = null;   // { key, at }: the selection a big level line was confirmed for
   }
 
-  ctx() { return { space: this.space, mode: this.mode, selection: this.selection, open: this.open }; }
+  ctx() { return { space: this.space, mode: this.mode, ui: this.ui, selection: this.selection, open: this.open }; }
   get space() { return this._space; }
   set space(space) { if (space !== this._space) { this._space = space; this.setOpen(null); } }
   get mode() { return this._mode; }
@@ -87,7 +88,7 @@ export class CommandLine {
     if (p.selection) this.selection = p.selection;
     if (p.open) { if (p.space) this.space = p.space; this.setOpen(p.open); }
     else if (p.space && !p.commands.length) this.space = p.space;
-    if (!p.commands.length) { this._remember(p.echo); return { ok: true, echo: p.echo, message: p.echo, ...(p.open ? { opened: p.open } : {}) }; }
+    if (!p.commands.length) { this._remember(p.echo); return { ok: true, echo: p.echo, message: p.echo, ...(p.open ? { opened: p.open } : {}), ...(p.go ? { go: p.go } : {}) }; }
     return this._run(p.commands, p.echo, p.force, p.contextualDelete, extra);
   }
 

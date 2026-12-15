@@ -33,6 +33,8 @@
 //                    | DIRECTION FORWARD|REVERSE|BOUNCE|RANDOM | FADE n | SMOOTH n | SEED n | IN t | OUT t | PRIORITY n
 //                    | DURATION t | LOOP | ONTAKE STOP|KEEP | EXCLUSIVE [name] | STEPS (CP n|IP n|PR n|PALETTE x|FULL|OUT)... up to the next field word
 //                    | LABEL text (last)
+//   page      := TAB [n] | PAGE [BACK | [SETTINGS] [SHOW|SYSTEM|USER] name] | a whole page name alone (src/look/cli/pages.js);
+//                result.go tells the panel where to go; no command runs
 //   t         := 3 | 3/5 (up/down) | 3/ | /5
 // Shorthand as on the keypad: @ or A = AT, T = THRU, F/FL = FULL, O = OUT, G/GR = GROUP, AF = AT FULL, EXCEPT = -,
 // glued keypad strings (101T110A80).
@@ -46,6 +48,7 @@ import { helpFor, findTopic } from './help.js';
 import { ALIAS, KEYPAD } from './aliases.js';
 import { NUMBERED } from '../commands.js';
 import { libraryNumberOk, libraryNumberText } from '../library-numbers.js';
+import { resolvePage, PAGE_VERBS } from './pages.js';
 
 // Short forms: one table, in aliases.js (also HELP, the cheat sheet and the live check).
 // x and y are typed together as XY x y (Y alone is REDO).
@@ -266,6 +269,20 @@ export function parse(line, ctx, show) {
       const text = helpFor(topic);
       if (text == null) fail(`NO HELP FOR ${String(topic).toUpperCase()}`);
       return { ok: true, force, commands: [], echo: `HELP ${String(topic).toUpperCase()}`, help: text, topic };
+    }
+    // Page jump: TAB n, PAGE name, or a bare page name. The panel does the jump (result.go); the line runs no command,
+    // so a selection and an open look stay as they are.
+    {
+      const words = tokens.map(t => word(t));
+      const verb = PAGE_VERBS.has(words[0]);
+      const hit = resolvePage(verb ? words.slice(1) : words, { ui: ctx.ui, exactOnly: !verb });
+      if (hit) {
+        if (!hit.ok) fail(hit.message);
+        if (hit.back) return { ok: true, force, commands: [], echo: 'PAGE BACK', go: { back: true } };
+        const echo = hit.go.num != null ? `TAB ${hit.go.num}` : `PAGE ${hit.go.text}`;
+        return { ok: true, force, commands: [], echo, go: hit.go };
+      }
+      if (verb) fail(`NO PAGE ${words.slice(1).join(' ')}`);
     }
     if (pw() === 'SPACE') {
       next();

@@ -2,6 +2,13 @@
 
 Numbering: `0.<milestone>.<patch>` until the first on-air use, which is 1.0.0. A release is a tag `vX.Y.Z`. See docs/RELEASES.md.
 
+## Unreleased
+- Page jump from the command line. `TAB n` opens a numbered page (TAB 43 = SETTINGS > SYSTEM > FAILOVER; TAB 4 = the
+  SYSTEM group); `TAB` alone goes back to the last page; `PAGE name` takes a start of a name or the full path
+  (`PAGE FAIL`, `PAGE SETTINGS SYSTEM SETUP`); a whole page name alone (`GROUPS`, `OUTPUTS`) also jumps. The numbers show on
+  the header tabs: 1 RUN, 2 EDIT, 3 SHOW, 4 SYSTEM, 5 USER, then 11-12, 21-27, 31-37, 41-45, 51. On an empty line the
+  Tab key types `TAB `. A jump keeps the selection and the open look. See HELP TAB. Table: src/look/cli/pages.js.
+
 ## 0.6.0 (2026-12-14)
 - sACN UNIVERSES list: the selected universe shows a 32 x 16 level grid (square cells, one per address); others keep a 64 x 8 strip.
 - SETTINGS > SHOW has a SHOW FILE tab (the same page as TOOLS > SHOW FILE, same Setup PIN). TOOLS > SHOW FILE stays.
