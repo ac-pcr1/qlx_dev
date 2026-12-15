@@ -123,26 +123,25 @@
 
   // ---- tables ----
   const rate = n => `${Number(n || 0).toFixed(1)}/s`;
-  // Mini level map (AC, Dec 14): every universe's merged levels in its list row, 64 slots a line, 8 lines, one pixel
-  // per address. Brighter = higher. Click the row for the full grid. Shared with DIAGNOSTICS > sACN (same page).
-  const MINI_W = 64;
-  function drawMini(cv, mini, hue) {
+  // Level map per universe in the list (AC, Dec 14; Dec 15: legible). Brighter = higher. Idle rows: 64 x 8 strip.
+  // The selected row: 32 x 16, square cells with a gap, so every address is readable. Shared with DIAGNOSTICS > sACN.
+  function drawMini(cv, mini, hue, big) {
     if (!cv) return;
-    const key = `${mini || ''}|${hue ?? ''}`;
+    const cols = big ? 32 : 64, rows = 512 / cols, cw = big ? 8 : 4, gap = 1;
+    const key = `${mini || ''}|${hue ?? ''}|${big ? 1 : 0}`;
     if (cv.dataset.key === key) return;
     cv.dataset.key = key;
+    if (cv.height !== rows * cw) { cv.width = cols * cw; cv.height = rows * cw; }
     const g = cv.getContext('2d'); if (!g) return;
-    const img = g.createImageData(MINI_W, 512 / MINI_W), lv = mini ? b64(mini) : null;
-    const hh = hue ?? 210;
-    // Off: dark base. On: the space's hue, lightness by level.
-    const rgb = (l, sat) => { const a = sat * Math.min(l, 1 - l), f = n => { const k = (n + hh / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
-    const base = rgb(0.13, 0.1);
+    const lv = mini ? b64(mini) : null, hh = hue ?? 210;
+    const rgb = (l, sat) => { const a = sat * Math.min(l, 1 - l), f = n => { const k = (n + hh / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return `rgb(${f(0)},${f(8)},${f(4)})`; };
+    g.fillStyle = "#0a0d11"; g.fillRect(0, 0, cv.width, cv.height);
+    const base = rgb(0.22, 0.12);
     for (let k = 0; k < 512; k++) {
       const v = lv ? lv[k] : 0;
-      const [r, gg, bb] = v ? rgb(0.25 + 0.55 * v / 255, 0.65) : base;
-      img.data.set([r, gg, bb, 255], k * 4);
+      g.fillStyle = v ? rgb(0.25 + 0.55 * v / 255, 0.65) : base;
+      g.fillRect((k % cols) * cw, Math.floor(k / cols) * cw, cw - gap, cw - gap);
     }
-    g.putImageData(img, 0, 0);
   }
   function universes() {
     const us = snap.universes;
@@ -164,7 +163,7 @@
         b.className = 'ur'; b.dataset.u = String(u.universe);
         if (sp) { b.classList.add('sp'); b.style.setProperty('--sh', sp.hue); }
         b.innerHTML = '<span class="n"></span><span class="src"></span><span class="rate"></span><span class="f"></span>'
-          + `<canvas class="mini" width="${MINI_W}" height="${512 / MINI_W}" aria-hidden="true"></canvas>`;
+          + `<canvas class="mini" width="256" height="32" aria-hidden="true"></canvas>`;
         b.onclick = () => { sel = +b.dataset.u; store.set('qlx.sacn.u', sel); send(); render(); };
         return head ? [head, b] : [b];
       }) : [Object.assign(document.createElement('div'), { className: 'dim', textContent: 'NO UNIVERSES' })]));
@@ -181,7 +180,7 @@
         !u.sources.length && u.discoveredBy.length ? '<span class="flag">DISC</span>' : '', u.watched && !u.joined ? '<span class="flag bad">NOT JOINED</span>' : ''].join('');
       const f = b.querySelector('.f');
       if (f.dataset.fl !== fl) { f.dataset.fl = fl; f.innerHTML = fl || '&nbsp;'; }
-      drawMini(b.querySelector('canvas.mini'), u.mini, spaceOf.get(u.universe)?.hue);
+      drawMini(b.querySelector('canvas.mini'), u.mini, spaceOf.get(u.universe)?.hue, u.universe === sel);
     }
     const sync = snap.syncs.length ? snap.syncs.map(y => `ADDR ${y.address} · ${rate(y.pps)} · ${y.sources.length} SRC`).join('\n') : '—';
     const syncEl = $('#sync');

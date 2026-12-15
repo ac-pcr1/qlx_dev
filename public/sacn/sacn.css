@@ -28,7 +28,8 @@ html.embed #wrap{height:100%}
 #sync{min-height:1.3em;white-space:pre-line;font-variant-numeric:tabular-nums}
 .ur .x{color:var(--mut);cursor:pointer;padding:0 2px}
 .ur.idle{opacity:.55}
-.ur .mini{grid-column:1/-1;display:block;width:100%;height:auto;aspect-ratio:8/1;margin-top:3px;image-rendering:pixelated;border:1px solid var(--ln)}
+.ur .mini{grid-column:1/-1;display:block;width:100%;height:auto;aspect-ratio:8/1;margin-top:3px;border:1px solid var(--ln)}
+.ur.sel .mini{aspect-ratio:2/1}
 .flag{font:600 10px var(--mono);border:1px solid currentColor;border-radius:3px;padding:0 4px;margin-right:4px}
 main{padding:12px 14px;overflow:auto}
 .bar{display:flex;gap:12px;align-items:center;margin-bottom:10px;flex-wrap:wrap}

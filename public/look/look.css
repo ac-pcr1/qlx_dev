@@ -163,7 +163,7 @@ html[data-cmdchips=off] #cmdac{display:none!important}
 #cmdac{position:fixed;left:14px;right:auto;width:min(28rem,calc(100vw - 28px));bottom:calc(var(--cmd-h,86px) + var(--kb,0px) + 4px);display:flex;flex-direction:column;background:color-mix(in srgb,var(--p1) var(--pop),transparent);backdrop-filter:blur(6px);border:1px solid var(--ln);border-radius:6px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;isolation:isolate;z-index:210;max-height:min(28vh,200px);box-shadow:0 6px 18px #000a;pointer-events:auto}
 #cmdac[hidden]{display:none!important;pointer-events:none!important}
 #cmdac button{flex:none;min-height:26px;height:auto;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--ln);color:var(--tx);font:500 11px/1.25 var(--mono);padding:5px 10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cmdac button:hover,#cmdac button[aria-selected=true]{background:#12263d;color:#cfe4ff}
+#cmdac button[aria-selected=true]{background:#12263d;color:#cfe4ff}
 #cmdac button:last-child{border-bottom:0}
 #cmdac .ac-prefix{opacity:var(--cmdac-prefix);font-weight:500;text-transform:uppercase}
 /* Panels share one opacity (SETUP > USER > PANEL OPACITY, --pop): command chips, dialogs, menus and toasts. */
@@ -533,15 +533,14 @@ body.full .board .gm input{height:clamp(24px,2.2cqi,36px)}
 /* A tile reads as one unit: channel number on top, level under it, both large for the tile and white at any level
    or colour (AC, Dec 13). No colour flip and no plate: an 8-way black outline plus a soft shadow keeps white text
    readable on a full white tile. Tile, text and outline all scale with --ui-scale (COMPACT, STANDARD, CONTROL ROOM). */
-.stile{--o:calc(1px * var(--ui-scale,1));width:var(--tile-w);height:calc(40px * var(--ui-scale,1));padding:0 1px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2px * var(--ui-scale,1));
+.stile{width:var(--tile-w);height:calc(40px * var(--ui-scale,1));padding:0 1px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2px * var(--ui-scale,1));
   border:1px solid #2a323b;border-radius:calc(3px * var(--ui-scale,1));overflow:hidden;
-  background:color-mix(in srgb,var(--c,#e8e8e8) calc(var(--a,.1) * 80%),#0b0e12)}
-.stile :is(b,em){max-width:100%;overflow:hidden;white-space:nowrap;line-height:1;color:#fff;
-  text-shadow:calc(var(--o) * -1) 0 0 #000,var(--o) 0 0 #000,0 calc(var(--o) * -1) 0 #000,0 var(--o) 0 #000,
-    calc(var(--o) * -1) calc(var(--o) * -1) 0 #000,var(--o) var(--o) 0 #000,calc(var(--o) * -1) var(--o) 0 #000,var(--o) calc(var(--o) * -1) 0 #000,
-    0 0 calc(3px * var(--ui-scale,1)) #000}
-.stile b{font:800 calc(16px * var(--ui-scale,1)) var(--mono);letter-spacing:-.02em}
-.stile em{font:700 calc(13px * var(--ui-scale,1)) var(--mono);font-style:normal;min-height:calc(13px * var(--ui-scale,1));letter-spacing:-.03em}
+  background:color-mix(in srgb,var(--c,#e8e8e8) calc(var(--a,.1) * 45%),#0b0e12)}
+/* Crisp text (AC, Dec 15: the 8-way outline blurred on most displays). Plain white, no shadow or stroke, whole-pixel
+   sizes. The lit fill tops out at a mid grey so white keeps 5:1 contrast at 100%; level still reads from the fill. */
+.stile :is(b,em){max-width:100%;overflow:hidden;white-space:nowrap;line-height:1;color:#fff;font-variant-numeric:tabular-nums;-webkit-font-smoothing:auto}
+.stile b{font:700 round(calc(16px * var(--ui-scale,1)),1px) var(--mono);letter-spacing:0}
+.stile em{font:600 round(calc(13px * var(--ui-scale,1)),1px) var(--mono);font-style:normal;min-height:round(calc(13px * var(--ui-scale,1)),1px);letter-spacing:0}
 .stile.sel{outline:calc(2px * var(--ui-scale,1)) solid var(--grid);outline-offset:1px;border-color:var(--grid)}
 .smap.placing .fx,.stiles.placing .stile{cursor:grab;touch-action:none}
 .smap.placing{outline:1px dashed var(--grid);outline-offset:-1px}
@@ -1692,3 +1691,7 @@ td.warn,div.warn,span.warn,summary.warn{color:var(--warn)}
 details>summary.hd{cursor:pointer;list-style:revert;padding:6px 0}
 button.danger{color:#ffb4ae;border-color:#5a2a27}
 .pairstat td:first-child{color:var(--dim);white-space:nowrap}
+
+/* Page numbers (TAB n) beside the tab names (AC, Dec 15). */
+#nav button .tabno,.modes button .tabno,.scopes button .tabno{margin-right:5px;font-size:.78em;opacity:.55;font-variant-numeric:tabular-nums}
+#nav button.sel .tabno,.modes button.sel .tabno,.scopes button.sel .tabno{opacity:.8}

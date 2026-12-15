@@ -62,6 +62,12 @@ export const TOPICS = [
     notes: 'RELEASE FX / STOP FX / STOP ALL FX stop effects in the home space (OUT fade). ! cuts that space immediately (no fade). !! cuts every space. The panel STOP ALL FX button cuts the board’s space. EFFECT/EFFECTS are accepted as FX. FX fields: WAVE CHASE RANDOM, PARAM p, SHAPE SINE|TRIANGLE|SQUARE|RAMP|SAW, LOW n, HIGH n, SIZE n, RATE n, BPM n, PERIOD t, SPREAD n, ORDER, DIRECTION, FADE n, SMOOTH n, SEED n, IN t, OUT t, PRIORITY n, DURATION t, LOOP, ONTAKE STOP|KEEP, EXCLUSIVE, STEPS ..., LABEL text.',
   },
   {
+    id: 'page', title: 'Pages: TAB n, PAGE name', words: ['TAB', 'PAGE', 'PAGES'],
+    syntax: ['TAB n   (n = the number shown on the tab)', 'TAB   (nothing after: the last page)', 'PAGE name   |   PAGE [SETTINGS] [SHOW | SYSTEM | USER] name', 'name   (a whole page name alone: FAILOVER, GROUPS; TALENT and FX need PAGE)'],
+    examples: [['TAB 43', 'SETTINGS > SYSTEM > FAILOVER'], ['TAB 4', 'SETTINGS > SYSTEM, the last tab used there'], ['TAB', 'back to the page before this one'], ['PAGE FAIL', 'FAILOVER (a start of the name is enough)'], ['PAGE SETTINGS SYSTEM SETUP', 'the full path'], ['GROUPS', 'EDIT > GROUPS']],
+    notes: 'Numbers: 1 RUN (11 PLAYBACK, 12 STAGE), 2 EDIT (21 PROGRAMMER, 22 PLAYBACK, 23 STAGE, 24 TALENT, 25 GROUPS, 26 PALETTES, 27 FX), 3 SHOW (31-37: SHOW FILE, CONFIG, TRIGGERS, TSL, PATCH, KIOSKS, DECKS), 4 SYSTEM (41 SETUP, 42 OUTPUTS, 43 FAILOVER, 44 STORAGE, 45 PATHS), 5 USER (51 PREFERENCES). While TAB or PAGE is on the line, each page it could mean is a chip with its number: Tab or Up / Down highlight one, Enter puts it on the line, Enter again jumps. A start of a name that fits more than one page lists them when Enter is pressed too: pick with TAB n. A page name in the mode you are in wins. A page jump keeps the selection and the open look. BACK is the cue command; the last page is TAB alone.',
+  },
+  {
     id: 'safe', title: 'SAFE, GM, blackout, on air', words: ['SAFE', 'PANIC', 'GM', 'BLACKOUT', 'ONAIR', 'AIR'],
     syntax: ['SAFE [ALL] [OFF]   (PANIC = SAFE)', 'GM [ALL] level [TIME t]', 'BLACKOUT [ALL] [OFF]', 'ONAIR [ALL] [OFF]'],
     examples: [['SAFE', 'the work look on this space'], ['SAFE ALL OFF', 'SAFE off everywhere'], ['GM 80 TIME 2', 'grand master to 80% in 2 s'], ['ONAIR', 'mark the space on air']],
@@ -107,8 +113,9 @@ export const TOPICS = [
 export const SHORT = [...shortList(), ['101T110A80', 'glued keypad string'], ['? ', 'HELP']];
 
 export const KEYS = [['F1 or ?', 'help (this panel)'], ['command ?  or  command HELP', 'help for that command'],
-  ['Up / Down', 'suggestion chips when the list is open; otherwise command history (last 100 lines)'],
-  ['Tab', 'accept the highlighted suggestion when chips are open; otherwise next field'],
+  ['Up / Down', 'move the highlight in the suggestion list when it is open; otherwise command history (last 100 lines)'],
+  ['Tab / Shift+Tab', 'move the highlight down / up the suggestion list; on an empty line types TAB (then a page number, Enter)'],
+  ['Enter on a highlighted suggestion', 'put it on the line without running it; Enter again runs the line'],
   ['Escape', 'clear the line, then close help'],
   ['Shift+Backspace', 'clear the command line (same as Escape / CLEAR)'],
   ['Click / Ctrl+click / Shift+click', 'select one, toggle one, select the range'], ['ONE / ADD / THRU', 'the same three, for a touch screen'],

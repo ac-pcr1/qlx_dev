@@ -453,7 +453,7 @@
     const wantSpace = () => ('space' in fields ? fields.space : Q.space) || undefined;
     const request = barQueue.then(() => {
       if (!shouldSend()) return null;
-      const body = { client, mode: Q.mode === 'run' ? 'run' : 'edit', space: Q.space || undefined, ...fields };
+      const body = { client, mode: Q.mode === 'run' ? 'run' : 'edit', ui: Q.mode, space: Q.space || undefined, ...fields };
       return Q.call('POST', '/api/cmd', body).then(r => ({ r, sentSpace: body.space, want: wantSpace() }));
     });
     barQueue = request.catch(() => {});
@@ -475,6 +475,7 @@
     applyBar(r, sentSpace);
     if (r.recall != null) { const i = $('#cmd input'); if (i) { i.value = r.recall; i.dispatchEvent(new Event('input')); i.focus(); } return r; }
     if (r.help) Q.help?.(r.topic || '');
+    if (r.go) Q.goPage(r.go);
     if (!quiet || r.ok === false) Q.showResult(r.echo ?? line, r.help ? { ...r, message: 'HELP' } : r);
     renderQuestion(r.ask);
     if (Q.space === space && r.bar?.space && r.bar.space !== space) Q.setSpace(r.bar.space, false);
@@ -906,6 +907,7 @@
     return { ok: true, ...r };
   };
   async function load() {
+    try { Q.pageTable = await import('/qlx-src/cli/pages.js'); } catch { /* no numbers shown; names still jump */ }
     const r = await Q.refreshLook();
     if (!r.ok) {
       document.body.replaceChildren(h('div', { class: 'pad m' },
@@ -930,6 +932,7 @@
     const page = landingFor(mode);
     if (!changed && Q.page === page) return true;
     if (!await Q.resolveUnsaved()) { Q.syncBar(); Q.render(); return false; }
+    prevPage = { mode: Q.mode, id: Q.page };
     Q.mode = mode; session.set('qlx.mode', mode);
     Q.page = page;
     built = false; Q.syncBar(); Q.render(true);
@@ -938,6 +941,26 @@
   };
   // Pages that moved: RUN > DECK is now SETTINGS > SHOW > DECKS.
   const MOVED = { deck: 'decks' };
+  // Page jump from the command line (TAB 41, PAGE FAILOVER, TAB alone for the last page). The parser resolved the
+  // words (src/look/cli/pages.js); this opens the mode, the scope or the page. A half-typed line is not touched:
+  // the line was already taken by Enter, and the selection lives on the server, so a jump keeps both.
+  let prevPage = null;
+  Q.goPage = async go => {
+    let t = go;
+    if (go?.back) {
+      if (!prevPage) { Q.feedback('NO PREVIOUS PAGE', true); return false; }
+      t = prevPage;
+    }
+    // One jump is one step back, even when it crosses a mode (the landing page of the new mode is not a stop).
+    const before = { mode: Q.mode, id: Q.page };
+    if (t.mode && Q.mode !== t.mode && !await Q.setMode(t.mode)) return false;
+    if (t.id) await Q.go(t.id);
+    else if (t.scope) Q.goScope(String(t.scope).toLowerCase());
+    if (Q.mode !== before.mode || Q.page !== before.id) prevPage = before;
+    return true;
+  };
+  // The page numbers (TAB n) come from the parser's table; the header shows them beside the tab names.
+  Q.pageNumber = id => Q.pageTable?.numberOf(id, Q.mode) ?? '';
   Q.go = id => {
     if (MOVED[id]) id = MOVED[id];
     // A SETUP page asked for from RUN or EDIT (TOOLS > SETTINGS, the PAIR chip, older links): switch mode first.
@@ -951,6 +974,7 @@
   };
   const goTo = id => {
     const changed = Q.page !== id;
+    if (changed) prevPage = { mode: Q.mode, id: Q.page };
     const scopeBefore = Q.mode === 'setup' ? scopeOf(Q.page) : null;
     Q.page = id;
     if (isModePage(Q.mode, id)) session.set(`qlx.page.${Q.mode}`, id);
@@ -1272,7 +1296,7 @@
   // SETUP's scope switch, left of the tab row.
   const scopeSwitch = () => (Q.mode !== 'setup' ? null
     : h('div', { class: 'seg scopes', id: 'scopesel', role: 'group', 'aria-label': 'Settings scope' }, Q.SETUP_SCOPES.map(([id, l]) =>
-      h('button', { 'data-g': id, class: scopeOf(Q.page) === id ? 'sel' : '', title: SCOPE_TITLE[id], onclick: () => Q.goScope(id) }, l))));
+      h('button', { 'data-g': id, class: scopeOf(Q.page) === id ? 'sel' : '', title: SCOPE_TITLE[id], onclick: () => Q.goScope(id) }, h('span', { class: 'tabno', 'aria-hidden': 'true' }, { show: 3, system: 4, user: 5 }[id]), l))));
   const SCOPE_TITLE = { show: 'Saved in the show file (Setup PIN)', system: 'This machine: setup, outputs, failover, storage, paths (Setup PIN)', user: 'This browser only' };
   let navLayoutQueued = false;
   let navLayoutObs;
@@ -1418,13 +1442,14 @@
           h('div', { class: 'tb-left' },
             h('button', { class: 'appmark', id: 'aboutnav', title: 'ABOUT', onclick: () => Q.go('about') }, 'QLX'),
             h('div', { class: 'seg modes', role: 'group', 'aria-label': 'Mode' }, [['run', 'RUN'], ['edit', 'EDIT'], ['setup', 'SETTINGS']].map(([id, l]) =>
-              h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, l))),
+              h('button', { class: Q.mode === id ? 'sel' : '', 'data-mode': id, 'aria-pressed': String(Q.mode === id), title: MODE_TITLE[id], onclick: () => Q.setMode(id) }, { run: h('span', { class: 'tabno', 'aria-hidden': 'true' }, '1'), edit: h('span', { class: 'tabno', 'aria-hidden': 'true' }, '2') }[id] || null, l))),
             // MODE › SCOPE › TAB (AC, Dec 14): each level steps down in weight (filled, outlined, text) and a chevron
             // leads into the next, so SHOW / SYSTEM / USER read as the parent of their tabs. RUN and EDIT: MODE › TAB.
             Q.mode === 'setup' ? [h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›'), scopeSwitch()] : null,
             nav.length ? h('span', { class: 'lvl', 'aria-hidden': 'true' }, '›') : null),
           h('nav', { id: 'nav', class: 'view-links', 'aria-label': `${modeLabel[Q.mode]} pages` },
-            nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) }, l))),
+            nav.map(([id, l]) => h('button', { 'data-p': id, title: l, onclick: () => Q.go(id) },
+              Q.pageNumber(id) ? h('span', { class: 'tabno', 'aria-hidden': 'true' }, Q.pageNumber(id)) : null, l))),
           // Centre: status only; never shrinks. #topbanner is the slot for the LIVE / STANDBY / OUTPUT OFF banner.
           h('div', { class: 'tb-status', id: 'tbstatus', role: 'status', 'aria-label': 'Status' },
             h('div', { id: 'topbanner', class: 'topbanner', hidden: true }),
