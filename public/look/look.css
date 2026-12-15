@@ -1692,3 +1692,7 @@ td.warn,div.warn,span.warn,summary.warn{color:var(--warn)}
 details>summary.hd{cursor:pointer;list-style:revert;padding:6px 0}
 button.danger{color:#ffb4ae;border-color:#5a2a27}
 .pairstat td:first-child{color:var(--dim);white-space:nowrap}
+
+/* Page numbers (TAB n) beside the tab names (AC, Dec 15). */
+#nav button .tabno,.modes button .tabno,.scopes button .tabno{margin-right:5px;font-size:.78em;opacity:.55;font-variant-numeric:tabular-nums}
+#nav button.sel .tabno,.modes button.sel .tabno,.scopes button.sel .tabno{opacity:.8}

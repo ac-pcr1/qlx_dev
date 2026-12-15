@@ -42,7 +42,7 @@ async function showFor() {
 Q.check = line => {
   if (!String(line).trim()) return { state: 'empty' };
   if (!compiled || compiledSeq !== Q.show?.seq) { showFor(); if (!compiled) return { state: 'unknown' }; }
-  const ctx = { space: Q.bar?.space || Q.space, mode: Q.mode === 'run' ? 'run' : 'edit', selection: Q.bar?.targets || [], open: Q.bar?.open || null };
+  const ctx = { space: Q.bar?.space || Q.space, mode: Q.mode === 'run' ? 'run' : 'edit', ui: Q.mode, selection: Q.bar?.targets || [], open: Q.bar?.open || null };
   let p;
   try { p = parse(line, ctx, compiled); } catch { return { state: 'unknown' }; }
   if (p.ok) {
@@ -271,6 +271,12 @@ function wire() {
       acceptAc(acIndex < 0 ? 0 : acIndex);
       return;
     }
+    // Tab on an empty line types TAB (as on Eos: Tab, a number, Enter). With text on the line it is left alone.
+    if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !inp.value) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      inp.value = 'TAB '; inp.dispatchEvent(new Event('input'));
+      return;
+    }
     if (e.key === 'Escape' && armed != null) { armed = null; paint(); }
     if (e.key !== 'Enter') return;
     const r = Q.check(inp.value);
@@ -321,6 +327,12 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || inField) return;
   if (e.key === 'Delete') { const pg = Q.pages[Q.page]; if (pg?.del) { e.preventDefault(); pg.del(); } return; }
   if (e.key === 'Escape') { closeHelp(); return; }
+  // Tab with nothing focused: TAB n on the command line (same as Tab on its empty line).
+  if (e.key === 'Tab' && !e.shiftKey && (t === document.body || !t)) {
+    const inp = $('#cmdline');
+    if (inp && !inp.value && !document.querySelector('dialog[open]')) { e.preventDefault(); inp.focus(); inp.value = 'TAB '; inp.dispatchEvent(new Event('input')); Q.cmdEngaged = true; }
+    return;
+  }
   if (e.key.length !== 1 || e.key === ' ') return;
   const inp = $('#cmdline');
   if (!inp) return;
