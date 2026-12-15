@@ -333,8 +333,8 @@ test('command line: one faint example per page, no running suggestions while typ
   assert.match(css, /\.stiles\{--tile-w:calc\(46px \* var\(--ui-scale,1\)\);/, 'tiles scale with the density');
   assert.match(css, /\.stile :is\(b,em\)\{[^}]*color:#fff;/, 'tile text white');
   assert.doesNotMatch(css.match(/\.stile :is\(b,em\)\{[^}]*\}/)[0], /text-shadow|text-stroke/, 'crisp tile text: no outline or shadow');
-  assert.match(css, /\.stile b\{font:800 calc\(16px \* var\(--ui-scale,1\)\),1px\)/, 'channel number large for the tile');
-  assert.match(css, /\.stile em\{font:700 calc\(13px \* var\(--ui-scale,1\)\),1px\)/, 'level large for the tile');
+  assert.match(css, /\.stile b\{font:700 round\(calc\(16px \* var\(--ui-scale,1\)\),1px\)/, 'channel number large for the tile');
+  assert.match(css, /\.stile em\{font:600 round\(calc\(13px \* var\(--ui-scale,1\)\),1px\)/, 'level large for the tile');
   // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
   assert.match(app, /edit: \[\['programmer', 'PROGRAMMER'\], \['library', 'PLAYBACK'\], \['stage', 'STAGE'\], \['talent', 'TALENT'\], \['groups', 'GROUPS'\], \['palettes', 'PALETTES'\], \['bus', 'FX'\]\]/, 'EDIT tab order');
   assert.match(app, /run: \[\['playback', 'PLAYBACK'\], \['stage', 'STAGE'\]/, 'STAGE second in RUN');
