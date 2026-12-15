@@ -143,6 +143,40 @@
       }));
   }
 
+  // ---- SETUP > SYSTEM > MACHINE > SERVER (desktop app only) ----
+  // Which QLX this app opens: a server on the network (the failover pair) or this PC's own engine. Kept by the
+  // shell in server.json (desktop/README.md). Not part of the show or the pair: it is this app's. TEST asks the server for its version; CONNECT keeps it and restarts the app.
+  const shellCall = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+  let serverState = null; // { server, version, note, bad, busy }
+  async function loadServer() {
+    if (!Q.desktopShell || !window.__TAURI_INTERNALS__?.invoke) return;
+    try { const i = await shellCall('server_info'); serverState = { ...(serverState || {}), server: i.server || null, version: i.version }; }
+    catch (e) { serverState = { ...(serverState || {}), note: String(e), bad: true }; }
+  }
+  function serverPanel() {
+    if (!Q.desktopShell || !serverState) return null;
+    const st = serverState, input = h('input', { type: 'text', style: { width: '100%', maxWidth: '420px' }, placeholder: '10.0.0.140:8080', spellcheck: 'false', autocomplete: 'off', value: st.draft ?? (st.server ? st.server.replace(/\/$/, '') : '') });
+    const say = (note, bad = false, busy = false) => { Object.assign(st, { note, bad, busy, draft: input.value }); Q.render(true); };
+    const run = async (kind, target) => {
+      const label = target.trim() ? target.trim() : 'THIS PC';
+      say(kind === 'test' ? `TESTING ${label}…` : `CONNECTING ${label}…`, false, true);
+      try {
+        if (kind === 'test') say(`${label} ANSWERS · ${(await shellCall('test_server', { server: target })).replace(/^(\d)/, 'v$1')}`);
+        else await shellCall('connect_server', { server: target });
+      } catch (e) { say(String(e), true); }
+    };
+    const dis = st.busy ? { disabled: 'disabled' } : {};
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) run('connect', input.value); } });
+    return h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'SERVER', h('span', { class: 'r dim m' }, 'THIS APP')),
+      kv([['OPENS', st.server ? st.server.replace(/\/$/, '') : 'THIS PC'], ['APP', st.version ? `v${st.version}` : null]]),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, input),
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        h('button', { class: 'on', ...dis, onclick: () => (input.value.trim() ? run('connect', input.value) : say('TYPE THE SERVER ADDRESS', true)) }, 'CONNECT'),
+        h('button', { ...dis, onclick: () => (input.value.trim() ? run('test', input.value) : say('TYPE THE SERVER ADDRESS', true)) }, 'TEST'),
+        h('button', { ...dis, onclick: () => run('connect', 'local') }, 'THIS PC')),
+      st.note ? h('div', { class: st.bad ? 'warn m' : 'dim m', style: { marginTop: '8px' } }, st.note) : null);
+  }
+
   // ---- SETUP > SYSTEM > MACHINE ----
   let machine = null;
   async function loadMachine() {
@@ -151,6 +185,7 @@
       Q.call('GET', '/api/outputs').catch(() => ({})), Q.call('GET', '/api/locations/config').catch(() => ({})),
     ]);
     machine = { about, who, outFile: outs?.file || null, locFile: locs?.file || null };
+    await loadServer();
   }
   const kv = rows => h('div', { class: 'kv' }, ...rows.filter(r => r && r[1] != null && r[1] !== '').flatMap(([k, v]) => [h('span', {}, k), h('b', {}, String(v))]));
   function machinePanels() {
@@ -169,6 +204,7 @@
       ['HTTPS CA', t ? (t.own ? 'OWN CERTIFICATE (--cert, --key)' : '~/QLX/tls or --tls-dir') : 'OFF', 'MACHINE'],
     ];
     return [
+      serverPanel(),
       h('div', { class: 'panel setpanel' }, h('div', { class: 'hd' }, 'SETUP PIN'),
         kv([['PIN', machine.who?.pinSet ? 'SET' : 'NOT SET'], ['THIS BROWSER', Q.setupOk ? 'UNLOCKED' : 'LOCKED'], ['GUARDS', 'SHOW AND SYSTEM PAGES, TABLET DEFAULTS, SHOW FILE']]),
         h('div', { class: 'row', style: { marginTop: '10px' } }, Q.setupOk ? h('button', { onclick: () => Q.lock() }, 'LOCK') : null)),

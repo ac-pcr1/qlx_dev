@@ -131,9 +131,13 @@ fn resolve_engine(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn http_get(port: u16, path: &str, tries: u32) -> Option<String> {
-  let req = format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+  http_get_host("127.0.0.1", port, path, tries)
+}
+
+fn http_get_host(host: &str, port: u16, path: &str, tries: u32) -> Option<String> {
+  let req = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n");
   for _ in 0..tries {
-    if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+    if let Ok(mut s) = TcpStream::connect((host, port)) {
       let _ = s.set_read_timeout(Some(Duration::from_millis(800)));
       let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
       if s.write_all(req.as_bytes()).is_ok() {
@@ -300,6 +304,32 @@ fn server_answers(server: &str) -> bool {
   }
 }
 
+// TEST: the server's QLX version, so the panel can show it against this app's. An https server only gets the
+// TCP check (its certificate isn't trusted by the webview until the QLX CA is installed, and neither by this).
+fn probe_server(server: &str) -> Result<String, String> {
+  if !server_answers(server) {
+    return Err(format!("NO ANSWER FROM {server}"));
+  }
+  let u: url::Url = server.parse().map_err(|_| format!("NOT AN ADDRESS: {server}"))?;
+  if u.scheme() != "http" {
+    return Ok("ANSWERS".into());
+  }
+  let host = u.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_string();
+  let port = u.port_or_known_default().unwrap_or(DEFAULT_PORT);
+  let body = http_get_host(&host, port, "/api/about", 2).ok_or_else(|| format!("NOT A QLX: {server}"))?;
+  let v: serde_json::Value = serde_json::from_str(body.trim()).map_err(|_| format!("NOT A QLX: {server}"))?;
+  v.get("version").and_then(|x| x.as_str()).map(|s| s.to_string()).ok_or_else(|| format!("NOT A QLX: {server}"))
+}
+
+// TEST without keeping: "10.0.0.140:8080" -> the server's version. Blank or "local" -> this PC's own engine.
+#[tauri::command]
+async fn test_server(server: String) -> Result<String, String> {
+  match normalize_server(&server)? {
+    Some(url) => probe_server(&url),
+    None => about_version(DEFAULT_PORT).ok_or_else(|| "THIS PC'S ENGINE DOESN'T ANSWER".to_string()),
+  }
+}
+
 #[tauri::command]
 fn server_info(state: tauri::State<ServerState>) -> ServerInfo {
   state.0.lock().map(|s| s.clone()).unwrap_or_default()
@@ -307,7 +337,7 @@ fn server_info(state: tauri::State<ServerState>) -> ServerInfo {
 
 // CONNECT: check the server answers, keep it, and start again on it. "local" goes back to this PC's engine.
 #[tauri::command]
-fn connect_server(app: AppHandle, server: String) -> Result<(), String> {
+async fn connect_server(app: AppHandle, server: String) -> Result<(), String> {
   let target = normalize_server(&server)?;
   if let Some(url) = &target {
     if !server_answers(url) {
@@ -328,7 +358,7 @@ fn main() {
     )
     .manage(EngineState(Mutex::new(None)))
     .manage(ServerState(Mutex::new(ServerInfo { version: SHELL_VERSION, ..Default::default() })))
-    .invoke_handler(tauri::generate_handler![server_info, connect_server])
+    .invoke_handler(tauri::generate_handler![server_info, connect_server, test_server])
     .setup(|app| {
       let handle = app.handle().clone();
       let port: u16 = std::env::var("QLX_PORT")
@@ -504,6 +534,13 @@ mod tests {
     assert_eq!(arg_value(&a(&["QLX", "--server=10.0.0.140:8080"]), "--server"), Some("10.0.0.140:8080".into()));
     assert_eq!(arg_value(&a(&["QLX", "--server", "local"]), "--server"), Some("local".into()));
     assert_eq!(arg_value(&a(&["QLX"]), "--server"), None);
+  }
+
+  #[test]
+  fn an_unreachable_server_fails_the_test() {
+    // port 1 on loopback: nothing listens
+    let e = probe_server("http://127.0.0.1:1/").unwrap_err();
+    assert!(e.starts_with("NO ANSWER FROM"), "{e}");
   }
 
   #[test]
