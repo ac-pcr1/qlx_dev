@@ -331,9 +331,10 @@ test('command line: one faint example per page, no running suggestions while typ
   assert.doesNotMatch(css, /\.smode[^{]*\{[^}]*animation/, 'the corner label never blinks');
   // Tile text stays white with an outline at any level and scales with the density (AC, Dec 13).
   assert.match(css, /\.stiles\{--tile-w:calc\(46px \* var\(--ui-scale,1\)\);/, 'tiles scale with the density');
-  assert.match(css, /\.stile :is\(b,em\)\{[^}]*color:#fff;\s*text-shadow:calc\(var\(--o\) \* -1\) 0 0 #000,/, 'tile text white with an 8-way outline');
-  assert.match(css, /\.stile b\{font:800 calc\(16px \* var\(--ui-scale,1\)\)/, 'channel number large for the tile');
-  assert.match(css, /\.stile em\{font:700 calc\(13px \* var\(--ui-scale,1\)\)/, 'level large for the tile');
+  assert.match(css, /\.stile :is\(b,em\)\{[^}]*color:#fff;/, 'tile text white');
+  assert.doesNotMatch(css.match(/\.stile :is\(b,em\)\{[^}]*\}/)[0], /text-shadow|text-stroke/, 'crisp tile text: no outline or shadow');
+  assert.match(css, /\.stile b\{font:800 calc\(16px \* var\(--ui-scale,1\)\),1px\)/, 'channel number large for the tile');
+  assert.match(css, /\.stile em\{font:700 calc\(13px \* var\(--ui-scale,1\)\),1px\)/, 'level large for the tile');
   // EDIT tabs (AC, Dec 13): STAGE third, FX BUS shortened to FX (page id stays 'bus').
   assert.match(app, /edit: \[\['programmer', 'PROGRAMMER'\], \['library', 'PLAYBACK'\], \['stage', 'STAGE'\], \['talent', 'TALENT'\], \['groups', 'GROUPS'\], \['palettes', 'PALETTES'\], \['bus', 'FX'\]\]/, 'EDIT tab order');
   assert.match(app, /run: \[\['playback', 'PLAYBACK'\], \['stage', 'STAGE'\]/, 'STAGE second in RUN');
