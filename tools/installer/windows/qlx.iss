@@ -50,6 +50,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#MyAppName} {#QlxVersion}
 VersionInfoVersion={#QlxVersion}.0
+ChangesEnvironment=yes
 CloseApplications=yes
 RestartApplications=no
 
@@ -58,6 +59,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+Name: "addtopath"; Description: "Add QLX to the &PATH (QLX.exe --server=..., --choose-server from any command prompt)"; GroupDescription: "Command line:"
 Name: "startup"; Description: "Start QLX when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
@@ -82,6 +84,107 @@ Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch QLX now"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// PATH. A per-user install (the default) edits HKCU\Environment, an all-users install (admin) edits HKLM. Setup
+// and update run the same code: the folder is added only when it is not already there (case and trailing \
+// ignored), and an older install in a different folder is taken out first. Uninstall removes the folder. The
+// remembered server (server.json) and show data live outside the install folder and are never touched.
+const
+  UserEnvKey = 'Environment';
+  SystemEnvKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+function EnvRoot: Integer;
+begin
+  if IsAdminInstallMode then Result := HKEY_LOCAL_MACHINE else Result := HKEY_CURRENT_USER;
+end;
+
+function EnvKey: String;
+begin
+  if IsAdminInstallMode then Result := SystemEnvKey else Result := UserEnvKey;
+end;
+
+function NormDir(const D: String): String;
+begin
+  Result := Lowercase(Trim(D));
+  while (Length(Result) > 3) and (Result[Length(Result)] = '\') do
+    Delete(Result, Length(Result), 1);
+end;
+
+// The Path value without the folder Dir. Other entries are kept as they are.
+function PathWithout(const Path, Dir: String): String;
+var
+  Rest, Item: String;
+  N: Integer;
+begin
+  Result := '';
+  Rest := Path;
+  while Rest <> '' do
+  begin
+    N := Pos(';', Rest);
+    if N = 0 then begin Item := Rest; Rest := ''; end
+    else begin Item := Copy(Rest, 1, N - 1); Rest := Copy(Rest, N + 1, MaxInt); end;
+    if (Item <> '') and (NormDir(Item) <> NormDir(Dir)) then
+    begin
+      if Result <> '' then Result := Result + ';';
+      Result := Result + Item;
+    end;
+  end;
+end;
+
+function PathHas(const Path, Dir: String): Boolean;
+begin
+  Result := PathWithout(Path, Dir) <> Path;
+end;
+
+procedure PathRemove(const Dir: String);
+var
+  Old, New: String;
+begin
+  if Dir = '' then exit;
+  if not RegQueryStringValue(EnvRoot, EnvKey, 'Path', Old) then exit;
+  New := PathWithout(Old, Dir);
+  if New <> Old then
+    RegWriteExpandStringValue(EnvRoot, EnvKey, 'Path', New);
+end;
+
+procedure PathAdd(const Dir: String);
+var
+  Old: String;
+begin
+  if not RegQueryStringValue(EnvRoot, EnvKey, 'Path', Old) then Old := '';
+  if PathHas(Old, Dir) then exit;
+  if (Old <> '') and (Old[Length(Old)] <> ';') then Old := Old + ';';
+  RegWriteExpandStringValue(EnvRoot, EnvKey, 'Path', Old + Dir);
+end;
+
+// Where the installed copy lives, if any (Inno's uninstall record for this AppId). Empty on a fresh install.
+function PreviousDir: String;
+var
+  Key: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A8F3C2E1-5B6D-4A91-9E2F-7C4D1B0A8E33}_is1';
+  Result := '';
+  if not RegQueryStringValue(HKEY_CURRENT_USER, Key, 'InstallLocation', Result) then
+    if not RegQueryStringValue(HKEY_LOCAL_MACHINE, Key, 'InstallLocation', Result) then
+      Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Prev: String;
+begin
+  if CurStep <> ssPostInstall then exit;
+  Prev := PreviousDir;
+  // An update into another folder: the old folder leaves the PATH.
+  if (Prev <> '') and (NormDir(Prev) <> NormDir(ExpandConstant('{app}'))) then PathRemove(Prev);
+  if WizardIsTaskSelected('addtopath') then PathAdd(ExpandConstant('{app}'))
+  else PathRemove(ExpandConstant('{app}'));   // an update with the box cleared takes it out
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then PathRemove(ExpandConstant('{app}'));
+end;
+
 procedure InitializeWizard;
 begin
   WizardForm.LicenseAcceptedRadio.Checked := False;

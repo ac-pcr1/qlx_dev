@@ -38,7 +38,7 @@ test('network server: --server / QLX_SERVER / kept server.json; the CONNECT page
   assert.match(main, /arg_value\(&args, "--server"\)/);
   assert.match(main, /std::env::var\("QLX_SERVER"\)/);
   assert.match(main, /let attached = remote\.is_some\(\) \|\| connect_page \|\| attach_or_reject_existing\(port\)\?;/);
-  assert.match(main, /generate_handler!\[server_info, connect_server\]/);
+  assert.match(main, /generate_handler!\[server_info, connect_server, test_server\]/);
   const page = fs.readFileSync('desktop/ui/server.html', 'utf8');
   assert.match(page, /invoke\('connect_server', \{ server \}\)/);
   assert.match(page, /invoke\('server_info'\)/);

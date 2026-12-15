@@ -26,6 +26,8 @@ then; the window is just the panel of that server.
 | `QLX.exe --choose-server` (Start menu: **QLX - Choose server**) | The CONNECT page: type an address, CONNECT or THIS PC |
 | `QLX_SERVER=http://10.0.0.140:8080` | That server for this run only, nothing kept |
 
+From inside the app: SETUP > SYSTEM > SETUP > **SERVER** shows the server in use, and takes an address with CONNECT (keeps it and restarts the app), TEST (checks the server answers and shows its version, keeps nothing) or THIS PC. It works from the network server's own panel too; only the app's `server_info`, `connect_server` and `test_server` commands are open to it (`capabilities/network-server.json`).
+
 The choice is kept in `server.json` in the app config folder (Windows: `%APPDATA%\io.wds.qlx.desktop`). If the kept
 server doesn't answer within 3 s at start, the CONNECT page opens with the error, so CONNECT (again, or to another address) or THIS PC is one click.
 Use the server's `http://` address (port 8080): its HTTPS port has a certificate the webview doesn't trust until the
