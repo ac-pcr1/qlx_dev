@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadShowFile } from '../src/look/showfile.js';
 import { parse } from '../src/look/cli/parse.js';
-import { PAGES, resolvePage } from '../src/look/cli/pages.js';
+import { PAGES, resolvePage, pageChoices } from '../src/look/cli/pages.js';
 import { helpFor } from '../src/look/cli/help.js';
 
 const { show } = loadShowFile('test/fixtures/sample-show.qlx.json');
@@ -76,4 +76,12 @@ test('every page is numbered once, and the panel header still names them', () =>
 test('help and F1 list the page commands', () => {
   assert.match(helpFor('TAB'), /TAB n/);
   assert.match(helpFor('PAGE'), /43 FAILOVER/);
+});
+
+test('chips: every page a half-typed TAB / PAGE line could mean, the mode you are in first', () => {
+  assert.deepEqual(pageChoices([]).map(i => i.line), ['TAB 1', 'TAB 2', 'TAB 3', 'TAB 4', 'TAB 5']);
+  assert.deepEqual(pageChoices(['4']).map(i => i.line), ['TAB 4', 'TAB 41', 'TAB 42', 'TAB 43', 'TAB 44', 'TAB 45']);
+  assert.deepEqual(pageChoices(['PLAY'], { ui: 'edit' }).map(i => i.line), ['TAB 22', 'TAB 11']);
+  assert.deepEqual(pageChoices(['PLAY'], { ui: 'run' }).map(i => i.line), ['TAB 11', 'TAB 22']);
+  assert.equal(pageChoices(['FAIL'])[0].text, 'SETTINGS SYSTEM FAILOVER');
 });

@@ -100,3 +100,27 @@ function matches(w, levels, starts) {
 const NOT_BARE = new Set(['TALENT', 'FX', 'LABS']);
 
 export const PAGE_VERBS = new Set(['TAB', 'PAGE']);
+
+// Every page a half-typed TAB / PAGE line could still mean, for the command bar's chips (arrow keys pick one).
+// words: the words typed after TAB / PAGE. Returns [{ line: 'TAB 26', num, text }], the current mode's pages first.
+export function pageChoices(words, { ui = null } = {}) {
+  const w = words.map(x => String(x).toUpperCase());
+  const items = [];
+  const add = (num, text, key) => { if (num != null && !items.some(i => i.num === num)) items.push({ line: `TAB ${num}`, num, text, key }); };
+  if (!w.length) { for (const g of GROUPS) add(g.num, g.name); return items; }
+  if (w.length === 1 && /^\d+$/.test(w[0])) {
+    for (const g of GROUPS) if (String(g.num).startsWith(w[0])) add(g.num, g.name);
+    for (const p of PAGES) if (p.num != null && String(p.num).startsWith(w[0])) add(p.num, pageText(p));
+    return items;
+  }
+  const starts = (word, name) => name.startsWith(word);
+  for (const p of PAGES) {
+    const hit = [p.label, ...(ALIAS[p.id] || [])].find(name => matches(w, [p.mode ? MODE_WORD[p.mode] : null, p.scope, name], starts));
+    if (hit) add(p.num, pageText(p), p.mode === ui ? 0 : 1);
+  }
+  for (const g of GROUPS) {
+    if (g.scope !== null && matches(w, [MODE_WORD[g.mode], g.scope], starts)) add(g.num, g.name, 1);
+    else if (g.scope === null && w.length === 1 && g.name.startsWith(w[0])) add(g.num, g.name, 1);
+  }
+  return items.sort((a, b) => a.key - b.key || a.num - b.num);
+}

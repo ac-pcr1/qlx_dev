@@ -17,6 +17,7 @@ import { TOPICS, KEYS, SHORT, findTopic, commandCatalog } from '/qlx-src/cli/hel
 import { ALIAS } from '/qlx-src/cli/aliases.js';
 import { previewLine, needsSecondEnter } from '/qlx-src/cli/preview.js';
 import { expandTargets, recipeTargetsFromSelection } from '/qlx-src/targets.js';
+import { pageChoices } from '/qlx-src/cli/pages.js';
 
 const Q = window.QLX;
 const { h, $ } = Q;
@@ -143,6 +144,7 @@ function wire() {
     return el;
   };
   let acIndex = -1;
+  let acArrowed = false;   // Up / Down moved the highlight (a page chip is only taken on Enter then)
   const asItem = s => {
     if (s && typeof s === 'object' && s.line) return s;
     const line = String(s || '');
@@ -165,6 +167,13 @@ function wire() {
     // Empty line: no chips — Up/Down belong to command history (placeholder is the page hint).
     const q = String(line || '').trim().toUpperCase();
     if (!q) return [];
+    // TAB / PAGE: the pages the words could still mean, one chip each (Up / Down highlight, Enter jumps).
+    const pm = /^(TAB|PAGE)(?:\s+(.*))?$/i.exec(String(line).trim());
+    if (pm && (pm[2] || /\s$/.test(line) || q === 'TAB' || q === 'PAGE')) {
+      const cap = (typeof innerWidth === 'number' && (innerWidth < 700 || innerHeight < 700)) ? 5 : 8;
+      return pageChoices((pm[2] || '').split(/\s+/).filter(Boolean), { ui: Q.mode }).slice(0, cap)
+        .map(i => ({ line: i.line, prefix: '', sug: `${i.num} ${i.text}`, page: true }));
+    }
     // History browse (app.js ArrowUp/Down): keep chips closed so arrows keep walking hist.
     if (Q.cmdHistNav) return [];
     let names = [];
@@ -215,15 +224,15 @@ function wire() {
     const items = focused ? suggestions(inp.value) : [];
     ac.hidden = !items.length;
     acIndex = items.length ? Math.min(Math.max(acIndex, 0), items.length - 1) : -1;
-    if (!items.length) acIndex = -1;
+    if (!items.length || (items[0].page && !acArrowed)) acIndex = -1;
     ac.replaceChildren(...items.map((it, i) => h('button', {
-      type: 'button', 'aria-selected': String(i === acIndex), 'data-line': it.line, title: it.line,
+      type: 'button', 'aria-selected': String(i === acIndex), 'data-line': it.line, title: it.line, ...(it.page ? { 'data-page': '1' } : {}),
       onmousedown: e => { e.preventDefault(); acceptAc(i); },
     }, it.prefix ? [h('span', { class: 'ac-prefix' }, it.prefix), h('span', { class: 'ac-sug' }, it.sug)] : it.sug)));
   };
   inp.addEventListener('focus', () => { acIndex = 0; fillAc(); });
-  inp.addEventListener('blur', () => { const ac = acEl(); if (ac) ac.hidden = true; acIndex = -1; });
-  inp.addEventListener('input', () => { acIndex = 0; paint(); });
+  inp.addEventListener('blur', () => { const ac = acEl(); if (ac) ac.hidden = true; acIndex = -1; acArrowed = false; });
+  inp.addEventListener('input', () => { acIndex = 0; acArrowed = false; paint(); });
   inp.addEventListener('scroll', () => { mark.scrollLeft = inp.scrollLeft; });
   document.addEventListener('qlx-cmdchips', () => { acIndex = 0; fillAc(); });
   // Dismiss chips on a board/press outside the bar so the list cannot sit on WORK LIGHTS / BLACKOUT.
@@ -262,6 +271,7 @@ function wire() {
       e.preventDefault(); e.stopImmediatePropagation();
       const n = acButtons().length;
       acIndex = e.key === 'ArrowDown' ? (acIndex + 1) % n : (acIndex <= 0 ? n - 1 : acIndex - 1);
+      acArrowed = true;
       paintAcSel();
       return;
     }
@@ -279,6 +289,9 @@ function wire() {
     }
     if (e.key === 'Escape' && armed != null) { armed = null; paint(); }
     if (e.key !== 'Enter') return;
+    // A page chip highlighted with the arrows: Enter jumps to it (the line becomes TAB n).
+    const hot = chipsOpen && acArrowed ? acButtons()[acIndex] : null;
+    if (hot?.dataset.page) { inp.value = hot.dataset.line; acArrowed = false; }
     const r = Q.check(inp.value);
     if (r.state === 'error' || r.state === 'incomplete') {
       e.preventDefault(); e.stopImmediatePropagation();
